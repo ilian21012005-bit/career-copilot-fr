@@ -1,9 +1,9 @@
-/** Safe DOM construction helpers (textContent + addEventListener), badges, toasts, drawer. */
+/** Safe DOM helpers (textContent + addEventListener), status labels, toasts, drawer focus trap. */
 
-const STATUS_META = {
+export const STATUS_META = {
   new: ["Nouvelle", "accent"],
   shortlist: ["Shortlist", "accent"],
-  prepared: ["Préparée", "warning"],
+  prepared: ["Kit prêt", "warning"],
   to_finish: ["À finaliser", "warning"],
   applied: ["Envoyée", "success"],
   sent: ["Envoyée", "success"],
@@ -28,6 +28,8 @@ const STATUS_META = {
   error: ["Erreur", "danger"],
 };
 
+export const statusLabel = (value) => (STATUS_META[String(value || "").toLowerCase()] || [String(value || "—")])[0];
+
 export function safeHttpUrl(raw) {
   if (!raw || typeof raw !== "string") return null;
   try {
@@ -43,11 +45,9 @@ export function el(tag, attrs = null, ...children) {
   if (attrs) {
     for (const [key, val] of Object.entries(attrs)) {
       if (val === null || val === undefined || val === false) continue;
-      if (key === "className") {
-        node.className = String(val);
-      } else if (key === "text") {
-        node.textContent = String(val);
-      } else if (key === "dataset" && typeof val === "object") {
+      if (key === "className") node.className = String(val);
+      else if (key === "text") node.textContent = String(val);
+      else if (key === "dataset" && typeof val === "object") {
         for (const [dk, dv] of Object.entries(val)) {
           if (dv !== undefined && dv !== null) node.dataset[dk] = String(dv);
         }
@@ -57,11 +57,8 @@ export function el(tag, attrs = null, ...children) {
         }
       } else if (key === "value" || key === "checked" || key === "disabled" || key === "selected") {
         node[key] = val;
-      } else if (val === true) {
-        node.setAttribute(key, "");
-      } else {
-        node.setAttribute(key, String(val));
-      }
+      } else if (val === true) node.setAttribute(key, "");
+      else node.setAttribute(key, String(val));
     }
   }
   for (const child of children.flat()) {
@@ -71,21 +68,13 @@ export function el(tag, attrs = null, ...children) {
   return node;
 }
 
-export function externalLink(rawUrl, label, className = "") {
+export function externalLink(rawUrl, label, className = "cell-link") {
   const safe = safeHttpUrl(rawUrl);
   if (!safe) return null;
-  return el("a", {
-    href: safe,
-    target: "_blank",
-    rel: "noopener noreferrer",
-    className,
-    text: label,
-  });
+  return el("a", { href: safe, target: "_blank", rel: "noopener noreferrer", className, text: label });
 }
 
-export function badge(text, tone = "neutral") {
-  return el("span", { className: `badge badge-${tone}`, text });
-}
+export const badge = (text, tone = "neutral") => el("span", { className: `badge badge-${tone}`, text });
 
 export function statusBadge(value) {
   const key = String(value || "unknown").toLowerCase();
@@ -97,43 +86,50 @@ export function formatDate(iso) {
   if (!iso) return "—";
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return String(iso).slice(0, 16);
-  return parsed.toLocaleString("fr-FR", {
-    day: "2-digit",
-    month: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  return parsed.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 }
 
 export function stateBox(kind, message, actionNode = null) {
-  const cls = kind === "error" ? "state-box is-error" : "state-box";
-  return el("div", { className: cls }, el("p", { text: message }), actionNode);
+  return el("div", { className: kind === "error" ? "state-box is-error" : "state-box" }, el("p", { text: message }), actionNode);
 }
 
 export function showToast(message, tone = "success") {
   const region = document.getElementById("toast-region");
   if (!region) return;
-  const item = el("div", { className: `toast toast-${tone}`, text: message });
+  const closeBtn = el("button", { type: "button", className: "toast-close", "aria-label": "Fermer la notification", text: "×" });
+  const item = el("div", { className: `toast toast-${tone}` }, el("span", { text: message }), closeBtn);
+  const timer = window.setTimeout(() => item.remove(), 4500);
+  closeBtn.addEventListener("click", () => {
+    window.clearTimeout(timer);
+    item.remove();
+  });
   region.appendChild(item);
-  window.setTimeout(() => item.remove(), 4200);
 }
+
+const FOCUSABLE_SEL = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function createDrawerController() {
   const backdrop = document.getElementById("detail-drawer");
   const titleEl = document.getElementById("drawer-title");
   const bodyEl = document.getElementById("drawer-body");
   const closeBtn = document.getElementById("drawer-close");
+  let previousFocus = null;
 
   const close = () => {
-    if (!backdrop) return;
+    if (!backdrop || backdrop.hidden) return;
     backdrop.hidden = true;
+    document.body.classList.remove("has-drawer-open");
     if (bodyEl) bodyEl.replaceChildren();
+    if (previousFocus && typeof previousFocus.focus === "function") previousFocus.focus();
+    previousFocus = null;
   };
   const open = (title, contentNode) => {
     if (!backdrop || !titleEl || !bodyEl) return;
+    if (backdrop.hidden) previousFocus = document.activeElement;
     titleEl.textContent = title;
     bodyEl.replaceChildren(contentNode);
     backdrop.hidden = false;
+    document.body.classList.add("has-drawer-open");
     closeBtn?.focus();
   };
 
@@ -142,7 +138,15 @@ export function createDrawerController() {
     if (ev.target === backdrop) close();
   });
   document.addEventListener("keydown", (ev) => {
-    if (ev.key === "Escape" && backdrop && !backdrop.hidden) close();
+    if (!backdrop || backdrop.hidden) return;
+    if (ev.key === "Escape") { ev.preventDefault(); close(); return; }
+    if (ev.key !== "Tab") return;
+    const focusables = [...backdrop.querySelectorAll(FOCUSABLE_SEL)].filter((n) => n.offsetParent !== null);
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
+    else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
   });
-  return { open, close };
+  return { open, close, isOpen: () => Boolean(backdrop && !backdrop.hidden) };
 }

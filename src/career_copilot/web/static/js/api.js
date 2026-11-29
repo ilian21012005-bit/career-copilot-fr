@@ -122,6 +122,10 @@ export const careerApi = {
     apiRequest(`/api/v1/offers/${enc(offerId)}/letter`, { token }),
   getOfferLetterPdf: (token = "", offerId) =>
     apiBlobRequest(`/api/v1/offers/${enc(offerId)}/letter.pdf`, { token }),
+  getOfferCvPdf: (token = "", offerId) =>
+    apiBlobRequest(`/api/v1/offers/${enc(offerId)}/cv.pdf`, { token }),
+  generateOfferKit: (token = "", offerId) =>
+    apiRequest(`/api/v1/offers/${enc(offerId)}/kit`, { method: "POST", token }),
 
   listKits: (token = "", params = {}) =>
     apiRequest("/api/v1/kits", { token, query: params }),
