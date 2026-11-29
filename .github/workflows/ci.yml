@@ -69,3 +69,72 @@ jobs:
           DISABLE_AI: "1"
           STANDALONE_CAREER_MODE: "1"
         run: uv run python scripts/verify_oss_export.py --source .
+
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Check and build Docker image
+        run: |
+          docker build --check .
+          docker build -t career-copilot-fr:ci .
+
+      - name: Container health, security headers, and 503 runs smoke check
+        run: |
+          set -euo pipefail
+          TOKEN="ci-docker-smoke-token-0123456789abcdef"
+          CONTAINER_NAME="career-copilot-ci-smoke"
+          cleanup() {
+            docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run -d --name "$CONTAINER_NAME" \
+            -p 127.0.0.1:18765:8765 \
+            -e DISABLE_AI=1 \
+            -e AUTOPILOT_SEND=0 \
+            -e STANDALONE_CAREER_MODE=1 \
+            -e CAREER_COPILOT_TOKEN="$TOKEN" \
+            career-copilot-fr:ci
+          python3 - <<'PY'
+          import os, time, urllib.error, urllib.request
+          base = "http://127.0.0.1:18765"
+          token = "ci-docker-smoke-token-0123456789abcdef"
+          deadline = time.monotonic() + 30.0
+          last_err = None
+          headers = {}
+          while time.monotonic() < deadline:
+              try:
+                  with urllib.request.urlopen(f"{base}/healthz", timeout=3) as resp:
+                      if resp.status == 200:
+                          headers = {k.lower(): v for k, v in resp.headers.items()}
+                          break
+              except Exception as exc:
+                  last_err = exc
+                  time.sleep(0.5)
+          else:
+              raise SystemExit(f"Container /healthz unreachable: {last_err}")
+          for required in (
+              "content-security-policy",
+              "x-content-type-options",
+              "x-frame-options",
+              "referrer-policy",
+          ):
+              assert required in headers, f"Missing security header: {required}"
+          req = urllib.request.Request(
+              f"{base}/api/v1/runs/daily",
+              data=b"{}",
+              headers={
+                  "Content-Type": "application/json",
+                  "Authorization": f"Bearer {token}",
+              },
+              method="POST",
+          )
+          try:
+              urllib.request.urlopen(req, timeout=5)
+              raise SystemExit("Expected 503 for unconfigured daily runner")
+          except urllib.error.HTTPError as exc:
+              assert exc.code == 503, f"Expected 503, got {exc.code}"
+          print("DOCKER_SMOKE_OK")
+          PY
