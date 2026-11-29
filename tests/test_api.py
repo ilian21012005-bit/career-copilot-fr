@@ -230,6 +230,8 @@ class CareerApiContractTest(unittest.TestCase):
             ("PATCH", "/api/v1/offers/{offer_id}/status"),
             ("GET", "/api/v1/offers/{offer_id}/letter"),
             ("GET", "/api/v1/offers/{offer_id}/letter.pdf"),
+            ("GET", "/api/v1/offers/{offer_id}/cv.pdf"),
+            ("POST", "/api/v1/offers/{offer_id}/kit"),
             ("GET", "/api/v1/kits"),
             ("GET", "/api/v1/applications"),
             ("POST", "/api/v1/applications"),
@@ -261,7 +263,7 @@ class CareerApiContractTest(unittest.TestCase):
         self.assertEqual(health.status, "ok")
         self.assertEqual(health.checks.sqlite_wal.status, "ok")
         self.assertEqual(health.checks.migrations.status, "ok")
-        self.assertGreaterEqual(health.checks.migrations.user_version, 4)
+        self.assertGreaterEqual(health.checks.migrations.user_version, 5)
 
         hw_dir = self.data_dir / "hellowork"
         hw_dir.mkdir(parents=True, exist_ok=True)
@@ -366,6 +368,95 @@ class CareerApiContractTest(unittest.TestCase):
         self.assertEqual(all_kits.total, 2)
         self.assertEqual(ready_kits.total, 1)
         self.assertEqual(ready_kits.items[0].company, "Exemple Infra SAS")
+
+        # cv.pdf download + traversal/symlink refusal
+        cv_res = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
+        self.assertEqual(cv_res.media_type, "application/pdf")
+        self.assertTrue(cv_res.content.startswith(b"%PDF-1.4"))
+        self.assertIn('filename="cv-offer-101.pdf"', cv_res.headers["Content-Disposition"])
+
+        with self.assertRaises(_StubHTTPException) as missing_cv:
+            self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-alt")
+        self.assertEqual(missing_cv.exception.status_code, 404)
+        self.assertEqual(getattr(missing_cv.exception, "code", ""), "cv_pdf_not_found")
+
+        # Traversal in stored cv_path must be blocked
+        outside = Path(self.tmp.name) / "outside.pdf"
+        outside.write_bytes(b"%PDF-1.4\nsecret")
+        with self.service.handle.db() as conn:
+            conn.execute(
+                "UPDATE kits SET cv_path = ? WHERE offer_id = 'offer-101'",
+                (str(outside),),
+            )
+        with self.assertRaises(_StubHTTPException) as traversal_cv:
+            self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
+        self.assertEqual(traversal_cv.exception.status_code, 404)
+
+    def test_fts5_search_pagination_beyond_500_and_on_demand_kit_generation(self) -> None:
+        # Diacritics + special FTS5 characters must never raise OperationalError
+        offers_store.save_offer(
+            self.service.handle,
+            _StubOffer(
+                id="offer-cpp",
+                url="https://example.org/jobs/cpp",
+                title="Développeur C++ / Node.js",
+                company="Studio Alp",
+                city="Grenoble",
+                contract="Stage",
+                description="Développement C++ et services Node.js.",
+            ),
+            _StubScore(value=91),
+        )
+        res_diacritic = self.stub.routes[("GET", "/api/v1/offers")](q="developpeur")
+        self.assertEqual([i.id for i in res_diacritic.items], ["offer-cpp"])
+
+        for tricky in ("C++", "Node.js", '"Développeur"', "OR AND NOT", "title:foo", "---", "***"):
+            tricky_res = self.stub.routes[("GET", "/api/v1/offers")](q=tricky)
+            self.assertGreaterEqual(tricky_res.total, 0)
+
+        # Insert >500 offers to prove Python 500-row cap is removed and SQL offset/limit works
+        with self.service.handle.db() as conn:
+            conn.executemany(
+                "INSERT INTO offers (id, url, title, company, city, contract, score, status, first_seen, last_seen) "
+                "VALUES (?, ?, ?, 'BulkCorp', 'Paris', 'Stage', ?, 'new', '2026-11-01', '2026-11-01')",
+                [
+                    (f"bulk-{idx:03d}", f"https://example.org/bulk/{idx}", f"Stage Infra {idx}", 55)
+                    for idx in range(510)
+                ],
+            )
+        page1 = self.stub.routes[("GET", "/api/v1/offers")](company="BulkCorp", limit=10, offset=0)
+        page2 = self.stub.routes[("GET", "/api/v1/offers")](
+            company="BulkCorp", limit=10, offset=505
+        )
+        self.assertEqual(page1.total, 510)
+        self.assertEqual(page1.offset, 0)
+        self.assertEqual(len(page1.items), 10)
+        self.assertEqual(page2.total, 510)
+        self.assertEqual(page2.offset, 505)
+        self.assertEqual(len(page2.items), 5)
+
+        # On-demand kit generation: 404 unknown, 201 create, 200 regenerate, then cv.pdf/letter work
+        with self.assertRaises(_StubHTTPException) as missing_kit:
+            self.stub.routes[("POST", "/api/v1/offers/{offer_id}/kit")]("unknown-id")
+        self.assertEqual(missing_kit.exception.status_code, 404)
+
+        example = build_example_profile_v2(cities=("lyon",))
+        self.stub.routes[("PUT", "/api/v1/setup")](SetupProfileUpdateRequest(**example))
+        created_kit = self.stub.routes[("POST", "/api/v1/offers/{offer_id}/kit")]("offer-cpp")
+        self.assertEqual(created_kit.status_code, 201)
+        self.assertEqual(created_kit.content["offer_id"], "offer-cpp")
+        self.assertTrue(created_kit.content["has_letter"])
+        self.assertTrue(created_kit.content["has_dossier"])
+
+        regen_kit = self.stub.routes[("POST", "/api/v1/offers/{offer_id}/kit")]("offer-cpp")
+        self.assertEqual(regen_kit.status_code, 200)
+        self.assertTrue(regen_kit.content["is_current"])
+
+        letter_after = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/letter")]("offer-cpp")
+        self.assertTrue(letter_after.letter.strip())
+        if created_kit.content["has_cv"]:
+            cv_after = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-cpp")
+            self.assertTrue(cv_after.content.startswith(b"%PDF-"))
 
     def test_manual_applications_withdraw_followups_analytics_and_runs(self) -> None:
         # Declare manual application (201) then idempotent repeat (200)

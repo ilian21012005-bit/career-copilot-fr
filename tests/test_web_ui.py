@@ -105,6 +105,7 @@ class _HtmlInspector(HTMLParser):
         self.module_scripts: list[str] = []
         self.html_lang: str | None = None
         self.inline_handlers: list[str] = []
+        self.inline_styles: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         self.tags.append(tag)
@@ -120,6 +121,8 @@ class _HtmlInspector(HTMLParser):
         for key in attr_map:
             if key.lower().startswith("on"):
                 self.inline_handlers.append(f"<{tag} {key}=...>")
+            if key.lower() == "style":
+                self.inline_styles.append(f"<{tag} style=...>")
 
 
 class WebUiIntegrityTest(unittest.TestCase):
@@ -139,12 +142,19 @@ class WebUiIntegrityTest(unittest.TestCase):
             )
 
     def test_zero_xss_sinks_zero_pii_and_zero_external_couplings(self) -> None:
-        for rel_path in EXPECTED_WEB_FILES:
-            content = (WEB_ROOT / rel_path).read_text(encoding="utf-8")
+        all_web_files = sorted(p for p in WEB_ROOT.rglob("*") if p.is_file())
+        for path in all_web_files:
+            rel_path = str(path.relative_to(WEB_ROOT))
+            content = path.read_text(encoding="utf-8")
             for pattern, reason in FORBIDDEN_XSS_PATTERNS:
                 self.assertIsNone(
                     pattern.search(content),
                     f"{reason} détecté dans {rel_path}",
+                )
+            if path.suffix in {".html", ".js"}:
+                self.assertIsNone(
+                    re.search(r"""\bstyle\s*:|\bstyle\s*=|\.style\.""", content),
+                    f"CSS inline interdit (CSP style-src 'self') dans {rel_path}",
                 )
             lowered = content.lower()
             for forbidden in FORBIDDEN_PII_AND_COUPLING:
@@ -153,6 +163,9 @@ class WebUiIntegrityTest(unittest.TestCase):
                     lowered,
                     f"Chaîne interdite ({forbidden}) détectée dans {rel_path}",
                 )
+        views_ops_js = (WEB_ROOT / "static" / "js" / "views_ops.js").read_text(encoding="utf-8")
+        self.assertIn("bar-progress", views_ops_js)
+        self.assertIn('"progress"', views_ops_js)
 
     def test_html_structure_landmarks_assets_and_unique_ids(self) -> None:
         html_text = (WEB_ROOT / "templates" / "index.html").read_text(encoding="utf-8")
@@ -162,7 +175,8 @@ class WebUiIntegrityTest(unittest.TestCase):
         inspector.feed(html_text)
         self.assertEqual(inspector.html_lang, "fr")
         self.assertEqual(inspector.inline_handlers, [])
-        for landmark in ("header", "nav", "main"):
+        self.assertEqual(inspector.inline_styles, [])
+        for landmark in ("header", "nav", "main", "h1"):
             self.assertIn(landmark, inspector.tags, f"Balise sémantique <{landmark}> manquante")
         self.assertIn("/static/css/app.css", inspector.stylesheets)
         self.assertIn("/static/js/app.js", inspector.module_scripts)
@@ -179,6 +193,7 @@ class WebUiIntegrityTest(unittest.TestCase):
             "panel-content",
             "toast-region",
             "detail-drawer",
+            "confirm-dialog",
         ):
             self.assertIn(required_id, inspector.ids, f"ID requis manquant : {required_id}")
 
@@ -242,6 +257,8 @@ class WebUiIntegrityTest(unittest.TestCase):
             ("PATCH", "/api/v1/offers/{param}/status"),
             ("GET", "/api/v1/offers/{param}/letter"),
             ("GET", "/api/v1/offers/{param}/letter.pdf"),
+            ("GET", "/api/v1/offers/{param}/cv.pdf"),
+            ("POST", "/api/v1/offers/{param}/kit"),
             ("GET", "/api/v1/applications"),
             ("POST", "/api/v1/applications/manual"),
             ("DELETE", "/api/v1/applications/manual/{param}"),

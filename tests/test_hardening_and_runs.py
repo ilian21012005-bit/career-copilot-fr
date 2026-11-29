@@ -473,5 +473,113 @@ class PackagingAndBotRssSecurityTest(unittest.TestCase):
                     sys.path.remove(item)
 
 
+class FranceTravailAndStandaloneDaemonTest(unittest.TestCase):
+    def test_france_travail_handles_204_no_content_and_429_retry_after(self) -> None:
+        bot_dir = str(REPO_ROOT / "bot")
+        added = []
+        if bot_dir not in sys.path:
+            sys.path.insert(0, bot_dir)
+            added.append(bot_dir)
+        try:
+            offres_mod = importlib.import_module("offres")
+            calls: list[str] = []
+
+            def fake_fetch(url: str, **_kwargs: object):
+                calls.append(url)
+                if "access_token" in url:
+                    return (
+                        200,
+                        json.dumps({"access_token": "tok", "expires_in": 600}).encode(),
+                        url,
+                        {},
+                    )
+                if len(calls) == 2:
+                    return 429, b"", url, {"retry-after": "0.1"}
+                return 204, b"", url, {}
+
+            with (
+                mock.patch.object(offres_mod, "_TOKEN", {"value": "", "expires_at": 0.0}),
+                mock.patch.object(offres_mod.public_network, "fetch", side_effect=fake_fetch),
+                mock.patch("offres.time.sleep") as sleep_mock,
+            ):
+                rows = offres_mod.search(
+                    {"FT_CLIENT_ID": "id", "FT_CLIENT_SECRET": "sec"},
+                    "reseau",
+                    {"name": "Lyon", "km": 10},
+                )
+            self.assertEqual(rows, [])
+            self.assertTrue(
+                any(call.args and call.args[0] == 0.1 for call in sleep_mock.call_args_list)
+            )
+
+            # 200 with valid item after 429
+            calls.clear()
+
+            def fake_fetch_ok(url: str, **_kwargs: object):
+                calls.append(url)
+                if len(calls) == 1:
+                    return 429, b"", url, {"Retry-After": "0.2"}
+                return (
+                    200,
+                    json.dumps(
+                        {
+                            "resultats": [
+                                {
+                                    "id": "ft-1",
+                                    "intitule": "Stage Réseau",
+                                    "entreprise": {"nom": "Exemple SAS"},
+                                    "lieuTravail": {
+                                        "libelle": "69 - Lyon",
+                                        "latitude": 45.76,
+                                        "longitude": 4.83,
+                                    },
+                                }
+                            ]
+                        }
+                    ).encode("utf-8"),
+                    url,
+                    {},
+                )
+
+            with (
+                mock.patch.object(
+                    offres_mod, "_TOKEN", {"value": "tok", "expires_at": 9999999999.0}
+                ),
+                mock.patch.object(offres_mod.public_network, "fetch", side_effect=fake_fetch_ok),
+                mock.patch("offres.time.sleep"),
+            ):
+                items = offres_mod.search(
+                    {"FT_CLIENT_ID": "id", "FT_CLIENT_SECRET": "sec"},
+                    "reseau",
+                    {"name": "Lyon", "km": 10},
+                )
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["id"], "ft-1")
+        finally:
+            for item in added:
+                if item in sys.path:
+                    sys.path.remove(item)
+
+    def test_standalone_daemon_module_and_cli_fallback_when_bot_absent(self) -> None:
+        from career_copilot import daemon as standalone_daemon
+
+        help_text = standalone_daemon.build_parser().format_help()
+        self.assertIn("--once", help_text)
+        self.assertIn("--skip-initial", help_text)
+        self.assertEqual(
+            standalone_daemon.parse_schedule_times("12:00,06:30,12:00"), ["06:30", "12:00"]
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "data"
+            with mock.patch("career_copilot.cli._resolve_daemon_script", return_value=None):
+                rc = career_cli.main(
+                    ["--data-dir", str(data_dir), "daemon", "--once", "--skip-initial"]
+                )
+            self.assertEqual(rc, 0)
+            self.assertTrue((data_dir / "hellowork.db").is_file())
+            self.assertTrue((data_dir / "hellowork" / "last-run.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

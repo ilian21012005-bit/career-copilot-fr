@@ -60,6 +60,7 @@ class MigrationsTest(unittest.TestCase):
                 }
                 for expected in (
                     "offers",
+                    "offers_fts",
                     "kits",
                     "applications",
                     "events",
@@ -69,8 +70,41 @@ class MigrationsTest(unittest.TestCase):
                     "plan",
                     "email_submission_claims",
                     "application_excel_projection",
+                    "runs",
                 ):
                     self.assertIn(expected, tables)
+
+    def test_v5_fts5_backfill_triggers_and_diacritics(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "fts5.db"
+            ensure_migrated(db_path)
+            with wal_session(db_path) as conn:
+                conn.execute(
+                    "INSERT INTO offers (id, title, company, city, description, missions, profile, score, status, first_seen, last_seen) "
+                    "VALUES ('o-fts', 'Développeur Systèmes & Réseaux', 'TechLyon', 'Lyon', 'Infrastructure Linux', 'Déploiement', 'Bac+3', 90, 'new', '2026-11-01', '2026-11-01')"
+                )
+                matched = conn.execute(
+                    "SELECT o.id FROM offers o JOIN offers_fts ON offers_fts.rowid = o.rowid "
+                    "WHERE offers_fts MATCH 'developpeur'"
+                ).fetchall()
+                self.assertEqual([r["id"] for r in matched], ["o-fts"])
+
+                conn.execute("UPDATE offers SET status = 'shortlist' WHERE id = 'o-fts'")
+                conn.execute("UPDATE offers SET title = 'Ingénieur Sécurité' WHERE id = 'o-fts'")
+                after_upd = conn.execute(
+                    "SELECT o.id FROM offers o JOIN offers_fts ON offers_fts.rowid = o.rowid "
+                    "WHERE offers_fts MATCH 'securite'"
+                ).fetchall()
+                self.assertEqual([r["id"] for r in after_upd], ["o-fts"])
+                conn.execute("INSERT INTO offers_fts(offers_fts) VALUES('integrity-check')")
+
+                conn.execute("DELETE FROM offers WHERE id = 'o-fts'")
+                after_del = conn.execute(
+                    "SELECT o.id FROM offers o JOIN offers_fts ON offers_fts.rowid = o.rowid "
+                    "WHERE offers_fts MATCH 'securite'"
+                ).fetchall()
+                self.assertEqual(after_del, [])
+                conn.execute("INSERT INTO offers_fts(offers_fts) VALUES('integrity-check')")
 
     def test_legacy_unversioned_db_upgrades_cleanly_without_data_loss(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -126,6 +160,11 @@ class MigrationsTest(unittest.TestCase):
                     "SELECT status FROM applications WHERE offer_id = 'o-1'"
                 ).fetchone()
                 self.assertEqual(app_row["status"], "to_finish")
+                fts_hit = upgraded.execute(
+                    "SELECT o.id FROM offers o JOIN offers_fts ON offers_fts.rowid = o.rowid "
+                    "WHERE offers_fts MATCH 'reseau'"
+                ).fetchall()
+                self.assertEqual([r["id"] for r in fts_hit], ["o-1"])
 
     def test_failed_migration_rolls_back_atomically(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
