@@ -12,6 +12,7 @@ from pathlib import Path
 from career_copilot import __version__
 from career_copilot.api.app import FASTAPI_AVAILABLE, run_server
 from career_copilot.api.service import CareerApiService
+from career_copilot.daemon import main as run_standalone_daemon
 from career_copilot.db.migrations import ensure_migrated
 from career_copilot.profile import build_example_profile_v2, save_profile_payload
 
@@ -57,17 +58,27 @@ def _build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Ne pas exécuter de cycle immédiat au démarrage.",
     )
+    daemon_cmd.add_argument(
+        "--once",
+        action="store_true",
+        help="Exécuter un cycle standalone unique puis quitter.",
+    )
+    daemon_cmd.add_argument(
+        "--standalone",
+        action="store_true",
+        help="Utiliser le runner standalone src/ même si bot/daemon.py existe.",
+    )
     return parser
 
 
-def _resolve_daemon_script() -> Path:
+def _resolve_daemon_script() -> Path | None:
     repo_script = Path(__file__).resolve().parents[2] / "bot" / "daemon.py"
     if repo_script.is_file():
         return repo_script
     cwd_script = Path.cwd() / "bot" / "daemon.py"
     if cwd_script.is_file():
         return cwd_script
-    raise FileNotFoundError(f"Script daemon introuvable : {repo_script}")
+    return None
 
 
 def _run_daemon(
@@ -75,7 +86,6 @@ def _run_daemon(
     *,
     exec_fn: Callable[[str, list[str]], object] | None = None,
 ) -> int:
-    daemon_script = _resolve_daemon_script()
     forward_args: list[str] = []
     if args.send:
         forward_args.append("--send")
@@ -83,9 +93,17 @@ def _run_daemon(
         forward_args.extend(["--time", str(args.time)])
     if args.skip_initial:
         forward_args.append("--skip-initial")
-    launcher = os.execv if exec_fn is None else exec_fn
-    launcher(sys.executable, [sys.executable, str(daemon_script), *forward_args])
-    return 0
+    use_standalone = bool(getattr(args, "standalone", False) or getattr(args, "once", False))
+    daemon_script = None if use_standalone else _resolve_daemon_script()
+    if daemon_script is not None:
+        launcher = os.execv if exec_fn is None else exec_fn
+        launcher(sys.executable, [sys.executable, str(daemon_script), *forward_args])
+        return 0
+    standalone_args = list(forward_args)
+    if getattr(args, "once", False):
+        standalone_args.append("--once")
+    standalone_args.extend(["--data-dir", str(_resolve_data_dir(args.data_dir))])
+    return run_standalone_daemon(standalone_args)
 
 
 def _resolve_data_dir(cli_data_dir: Path | None) -> Path:

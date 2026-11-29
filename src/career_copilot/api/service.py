@@ -22,8 +22,10 @@ from career_copilot.api.applications_service import (
     list_applications,
     withdraw_manual_application,
 )
+from career_copilot.api.kit_generator import generate_offer_kit
 from career_copilot.api.offers_service import (
     decode_json_list,
+    get_offer_cv_pdf,
     get_offer_letter,
     get_offer_letter_pdf,
     list_kits,
@@ -52,6 +54,7 @@ from career_copilot.api.schemas import (
     HealthWalCheck,
     InterviewPrepBrief,
     KitListResponse,
+    KitSummary,
     ManualApplicationRequest,
     ManualApplicationResponse,
     ManualWithdrawalResponse,
@@ -242,6 +245,7 @@ class CareerApiService:
         zone: str | None = None,
         eligible: bool = False,
         limit: int = 50,
+        offset: int = 0,
     ) -> OfferListResponse:
         return list_offers(
             self.handle,
@@ -254,6 +258,7 @@ class CareerApiService:
             zone=zone,
             eligible=eligible,
             limit=limit,
+            offset=offset,
         )
 
     def get_offer(self, offer_id: str) -> OfferDetail | None:
@@ -272,6 +277,12 @@ class CareerApiService:
 
     def get_offer_letter_pdf(self, offer_id: str) -> tuple[bytes, str]:
         return get_offer_letter_pdf(self.handle, self.data_dir, offer_id)
+
+    def get_offer_cv_pdf(self, offer_id: str) -> tuple[bytes, str]:
+        return get_offer_cv_pdf(self.handle, self.data_dir, offer_id)
+
+    def generate_offer_kit(self, offer_id: str) -> tuple[bool, KitSummary]:
+        return generate_offer_kit(self.handle, self.data_dir, self.profile_file, offer_id)
 
     def list_kits(self, *, ready_only: bool = False, limit: int = 100) -> KitListResponse:
         return list_kits(self.handle, ready_only=ready_only, limit=limit)

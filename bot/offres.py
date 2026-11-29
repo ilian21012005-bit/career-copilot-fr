@@ -35,6 +35,47 @@ def enabled(env: dict[str, str]) -> bool:
     return bool(env.get("FT_CLIENT_ID") and env.get("FT_CLIENT_SECRET"))
 
 
+def _parse_retry_after(value: str | None, *, default: float = 1.0) -> float:
+    if not value:
+        return default
+    try:
+        delay = float(str(value).strip())
+    except ValueError:
+        return default
+    return max(0.05, min(delay, 15.0))
+
+
+def _fetch_ft(
+    url: str,
+    *,
+    headers: dict[str, str],
+    method: str = "GET",
+    body: bytes | None = None,
+    max_bytes: int = 4 * 1024 * 1024,
+) -> tuple[int, bytes]:
+    for attempt in range(2):
+        result = public_network.fetch(
+            url,
+            headers=headers,
+            timeout=30,
+            max_bytes=max_bytes,
+            method=method,
+            body=body,
+            include_headers=True,
+        )
+        if len(result) == 2:
+            status, raw_bytes = result
+            resp_headers: dict[str, str] = {}
+        else:
+            status, raw_bytes, _final_url, resp_headers = result
+        if status == 429 and attempt == 0:
+            lowered = {str(k).lower(): str(v) for k, v in resp_headers.items()}
+            time.sleep(_parse_retry_after(lowered.get("retry-after")))
+            continue
+        return int(status), bytes(raw_bytes)
+    return 429, b""
+
+
 def search(env: dict[str, str], what: str, zone: dict) -> list[dict]:
     insee = str(zone.get("insee") or "").strip()
     city_name = str(zone.get("name") or "").strip()
@@ -47,18 +88,19 @@ def search(env: dict[str, str], what: str, zone: dict) -> list[dict]:
     if insee:
         params["commune"] = insee
     try:
-        status, raw_bytes = public_network.fetch(
+        status, raw_bytes = _fetch_ft(
             SEARCH_URL + "?" + urllib.parse.urlencode(params),
             headers={
                 "Authorization": f"Bearer {_token(env)}",
                 "Accept": "application/json",
             },
-            timeout=30,
             max_bytes=4 * 1024 * 1024,
         )
+        if status == 204:
+            return []
         if status >= 400:
             raise RuntimeError(f"France Travail HTTP {status}")
-        raw = raw_bytes.decode("utf-8")
+        raw = raw_bytes.decode("utf-8").strip()
     finally:
         time.sleep(0.15)
     if not raw:
@@ -150,10 +192,9 @@ def _token(env: dict[str, str]) -> str:
             "scope": SCOPE,
         }
     ).encode()
-    status, raw_bytes = public_network.fetch(
+    status, raw_bytes = _fetch_ft(
         TOKEN_URL,
         headers={"Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json"},
-        timeout=30,
         max_bytes=1 * 1024 * 1024,
         method="POST",
         body=body,

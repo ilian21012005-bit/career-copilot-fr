@@ -134,39 +134,6 @@ def _safe_data_file(data_dir: Path, raw_path: Path) -> Path | None:
     return resolved if resolved.is_relative_to(root) else None
 
 
-def _matches_offer_filters(
-    summary: OfferSummary,
-    *,
-    track: str | None,
-    q: str | None,
-    company: str | None,
-    exact_company: bool,
-) -> bool:
-    if track and track.lower() not in ("all", ""):
-        wanted = track.lower()
-        if wanted == "stage" and not summary.is_stage:
-            return False
-        if wanted == "alternance" and not summary.is_alternance:
-            return False
-        if wanted == "job" and (summary.is_stage or summary.is_alternance):
-            return False
-    if company:
-        needle = company.strip().lower()
-        cand = summary.company.strip().lower()
-        if exact_company and cand != needle:
-            return False
-        if not exact_company and needle not in cand:
-            return False
-    if q:
-        needle = q.strip().lower()
-        hay = " ".join(
-            (summary.id, summary.company, summary.title, summary.city, summary.url)
-        ).lower()
-        if needle not in hay:
-            return False
-    return True
-
-
 def list_offers(
     handle: DatabaseHandle,
     *,
@@ -179,31 +146,42 @@ def list_offers(
     zone: str | None = None,
     eligible: bool = False,
     limit: int = 50,
+    offset: int = 0,
 ) -> OfferListResponse:
-    bounded = max(1, min(int(limit), 200))
-    fetch_limit = 500 if any((track, q, company)) else bounded
-    rows = offers_store.list_offers(
+    bounded_limit = max(1, min(int(limit), 200))
+    bounded_offset = max(0, int(offset))
+    rows, total = offers_store.search_offers(
         handle,
         status=status,
         min_score=int(min_score) if min_score is not None else 0,
         zone=zone,
         eligible=eligible,
-        limit=fetch_limit,
+        track=track,
+        company=company,
+        exact_company=bool(exact_company),
+        q=q,
+        limit=bounded_limit,
+        offset=bounded_offset,
     )
     kit_map = kits_store.kits_for(handle, [str(r["id"]) for r in rows])
-    exact = bool(exact_company)
-    filtered = [
-        item
-        for row in rows
-        if _matches_offer_filters(
-            (item := row_to_offer_summary(row, has_kit=str(row["id"]) in kit_map)),
-            track=track,
-            q=q,
-            company=company,
-            exact_company=exact,
-        )
-    ]
-    return OfferListResponse(total=len(filtered), items=filtered[:bounded])
+    items = [row_to_offer_summary(row, has_kit=str(row["id"]) in kit_map) for row in rows]
+    return OfferListResponse(total=total, offset=bounded_offset, items=items)
+
+
+def _read_letter_from_json(json_path: Path, offer_id: str) -> OfferLetterResponse | None:
+    try:
+        data = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    letter_text = str(data.get("letter") or "").strip() if isinstance(data, dict) else ""
+    if not letter_text:
+        return None
+    mtime = datetime.fromtimestamp(json_path.stat().st_mtime).astimezone()
+    return OfferLetterResponse(
+        offer_id=offer_id,
+        letter=letter_text,
+        updated_at=mtime.isoformat(timespec="seconds"),
+    )
 
 
 def get_offer_letter(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> OfferLetterResponse:
@@ -214,29 +192,31 @@ def get_offer_letter(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> O
     if url:
         json_path = _safe_data_file(data_dir, data_dir / "lettres" / f"{_letter_key(url)}.json")
         if json_path is not None:
-            try:
-                data = json.loads(json_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                data = {}
-            letter_text = str(data.get("letter") or "").strip() if isinstance(data, dict) else ""
-            if letter_text:
-                mtime = datetime.fromtimestamp(json_path.stat().st_mtime).astimezone()
-                return OfferLetterResponse(
-                    offer_id=offer_id,
-                    letter=letter_text,
-                    updated_at=mtime.isoformat(timespec="seconds"),
-                )
+            found = _read_letter_from_json(json_path, offer_id)
+            if found is not None:
+                return found
     kit = kits_store.kit_for(handle, offer_id)
     if kit and kit.get("letter_path"):
-        letter_file = _safe_data_file(data_dir, Path(str(kit["letter_path"])))
-        if letter_file is not None and letter_file.suffix.lower() in {".txt", ".md"}:
-            text = letter_file.read_text(encoding="utf-8").strip()
-            if text:
-                return OfferLetterResponse(
-                    offer_id=offer_id,
-                    letter=text,
-                    updated_at=str(kit.get("created_at") or "") or None,
-                )
+        raw_letter_path = Path(str(kit["letter_path"]))
+        candidates = (raw_letter_path, raw_letter_path.with_name("lettre.txt"))
+        for candidate in candidates:
+            letter_file = _safe_data_file(data_dir, candidate)
+            if letter_file is not None and letter_file.suffix.lower() in {".txt", ".md"}:
+                text = letter_file.read_text(encoding="utf-8").strip()
+                if text:
+                    return OfferLetterResponse(
+                        offer_id=offer_id,
+                        letter=text,
+                        updated_at=str(kit.get("created_at") or "") or None,
+                    )
+    safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
+    fallback_json = _safe_data_file(
+        data_dir, data_dir / "lettres" / f"{_letter_key(f'offer://{safe_id}')}.json"
+    )
+    if fallback_json is not None:
+        found = _read_letter_from_json(fallback_json, offer_id)
+        if found is not None:
+            return found
     raise ApiServiceError(404, "Lettre introuvable pour cette offre", code="letter_not_found")
 
 
@@ -259,6 +239,19 @@ def get_offer_letter_pdf(
             safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
             return safe.read_bytes(), f"lettre-{safe_id}.pdf"
     raise ApiServiceError(404, "PDF de lettre introuvable", code="letter_pdf_not_found")
+
+
+def get_offer_cv_pdf(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> tuple[bytes, str]:
+    row = offers_store.get(handle, offer_id)
+    if row is None:
+        raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
+    kit = kits_store.kit_for(handle, offer_id)
+    if kit and kit.get("cv_path"):
+        safe = _safe_data_file(data_dir, Path(str(kit["cv_path"])))
+        if safe is not None and safe.suffix.lower() == ".pdf":
+            safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
+            return safe.read_bytes(), f"cv-{safe_id}.pdf"
+    raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
 
 
 def list_kits(

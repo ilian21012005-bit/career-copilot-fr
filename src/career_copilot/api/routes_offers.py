@@ -8,6 +8,7 @@ from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import (
     HealthResponse,
     KitListResponse,
+    KitSummary,
     OfferDetail,
     OfferLetterResponse,
     OfferListResponse,
@@ -71,13 +72,23 @@ def _register_health_and_status_routes(
         return service.quality_summary()
 
 
+def _pdf_response(
+    pdf_bytes: bytes,
+    filename: str,
+    response_cls: Any | None,
+) -> Any:
+    headers = {"Content-Disposition": f'inline; filename="{filename}"'}
+    if response_cls is not None:
+        return response_cls(content=pdf_bytes, media_type="application/pdf", headers=headers)
+    return {"content": pdf_bytes, "media_type": "application/pdf", "headers": headers}
+
+
 def _register_offer_and_kit_routes(
     app: Any,
     service: CareerApiService,
     *,
     auth_dep: list[Any],
     http_exception_cls: type[Exception],
-    response_cls: Any | None = None,
 ) -> None:
     @app.get(
         "/api/v1/offers",
@@ -95,6 +106,7 @@ def _register_offer_and_kit_routes(
         zone: str | None = None,
         eligible: bool = False,
         limit: int = 50,
+        offset: int = 0,
     ) -> OfferListResponse:
         return service.list_offers(
             track=track,
@@ -106,6 +118,7 @@ def _register_offer_and_kit_routes(
             zone=zone,
             eligible=eligible,
             limit=limit,
+            offset=offset,
         )
 
     @app.get(
@@ -142,6 +155,16 @@ def _register_offer_and_kit_routes(
             )
         return updated
 
+
+def _register_kit_and_document_routes(
+    app: Any,
+    service: CareerApiService,
+    *,
+    auth_dep: list[Any],
+    http_exception_cls: type[Exception],
+    response_cls: Any | None = None,
+    json_response_cls: Any | None = None,
+) -> None:
     @app.get(
         "/api/v1/offers/{offer_id}/letter",
         response_model=OfferLetterResponse,
@@ -174,10 +197,47 @@ def _register_offer_and_kit_routes(
                 detail=exc.detail,
                 code=exc.code,
             ) from exc
-        headers = {"Content-Disposition": f'inline; filename="{filename}"'}
-        if response_cls is not None:
-            return response_cls(content=pdf_bytes, media_type="application/pdf", headers=headers)
-        return {"content": pdf_bytes, "media_type": "application/pdf", "headers": headers}
+        return _pdf_response(pdf_bytes, filename, response_cls)
+
+    @app.get(
+        "/api/v1/offers/{offer_id}/cv.pdf",
+        dependencies=auth_dep,
+        tags=["offers"],
+    )
+    def get_offer_cv_pdf(offer_id: str) -> Any:
+        try:
+            pdf_bytes, filename = service.get_offer_cv_pdf(offer_id)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
+        return _pdf_response(pdf_bytes, filename, response_cls)
+
+    @app.post(
+        "/api/v1/offers/{offer_id}/kit",
+        response_model=KitSummary,
+        dependencies=auth_dep,
+        tags=["offers", "kits"],
+    )
+    def generate_offer_kit(offer_id: str) -> Any:
+        try:
+            created, summary = service.generate_offer_kit(offer_id)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
+        if json_response_cls is not None:
+            return json_response_cls(
+                status_code=201 if created else 200,
+                content=summary.model_dump(),
+            )
+        return summary
 
     @app.get(
         "/api/v1/kits",
@@ -211,5 +271,12 @@ def register_core_and_offer_routes(
         service,
         auth_dep=auth_dep,
         http_exception_cls=http_exception_cls,
+    )
+    _register_kit_and_document_routes(
+        app,
+        service,
+        auth_dep=auth_dep,
+        http_exception_cls=http_exception_cls,
         response_cls=response_cls,
+        json_response_cls=json_response_cls,
     )

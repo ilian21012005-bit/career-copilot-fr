@@ -144,6 +144,7 @@ class OfferListResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     total: int = Field(ge=0)
+    offset: int = Field(default=0, ge=0)
     items: list[OfferSummary]
 
 

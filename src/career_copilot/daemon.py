@@ -1,0 +1,325 @@
+"""Standalone scheduled daemon runner for Career Copilot FR (zero bot/ coupling)."""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import datetime
+import json
+import os
+import signal
+import sqlite3
+import sys
+import threading
+from collections.abc import Callable, Sequence
+from pathlib import Path
+from typing import Any
+
+from career_copilot.api.runs_service import ApiServiceError
+from career_copilot.api.schemas import DailyRunTriggerRequest
+from career_copilot.api.service import CareerApiService
+from career_copilot.fs_privacy import ensure_private_directory, write_private_text
+from career_copilot.store import now_iso
+from career_copilot.store import offers as offers_store
+
+DEFAULT_SCHEDULE = "06:30,12:00,18:00"
+MAX_SCHEDULE_SLOTS = 8
+
+
+def _default_data_dir() -> Path:
+    env_dir = os.getenv("CAREER_COPILOT_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).expanduser()
+    return Path.cwd() / "data"
+
+
+def parse_schedule_times(raw: str | None) -> list[str]:
+    """Parse ``HH:MM`` or ``HH:MM,HH:MM,...`` into sorted unique slots."""
+    text = (raw or "").strip() or DEFAULT_SCHEDULE
+    slots: list[str] = []
+    seen: set[str] = set()
+    for part in text.replace(";", ",").split(","):
+        piece = part.strip()
+        if ":" not in piece:
+            continue
+        chunks = piece.split(":", 1)
+        try:
+            hour, minute = int(chunks[0]), int(chunks[1])
+        except ValueError:
+            continue
+        if not (0 <= hour <= 23 and 0 <= minute <= 59):
+            continue
+        label = f"{hour:02d}:{minute:02d}"
+        if label not in seen:
+            seen.add(label)
+            slots.append(label)
+        if len(slots) >= MAX_SCHEDULE_SLOTS:
+            break
+    slots.sort()
+    return slots or ["06:30"]
+
+
+def _slot_reached(now: datetime.datetime, slot: str) -> bool:
+    hour, minute = (int(p) for p in slot.split(":", 1))
+    return now.hour > hour or (now.hour == hour and now.minute >= minute)
+
+
+def _state_path(data_dir: Path) -> Path:
+    return data_dir / "daemon-state.json"
+
+
+def _load_slots_done(data_dir: Path, day: datetime.date) -> list[str]:
+    path = _state_path(data_dir)
+    if not path.is_file():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    raw = (data.get("slots_done") or {}).get(day.isoformat()) or []
+    return [str(item) for item in raw if isinstance(item, str)]
+
+
+def _mark_slot_done(data_dir: Path, day: datetime.date, slot: str) -> None:
+    path = _state_path(data_dir)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+    except (OSError, ValueError):
+        data = {}
+    if not isinstance(data, dict):
+        data = {}
+    slots_done = dict(data.get("slots_done") or {})
+    key = day.isoformat()
+    current = list(slots_done.get(key) or [])
+    if slot not in current:
+        current.append(slot)
+    slots_done[key] = current
+    if len(slots_done) > 14:
+        for old in sorted(slots_done.keys())[:-14]:
+            slots_done.pop(old, None)
+    data["slots_done"] = slots_done
+    data["last_run_date"] = key
+    data["last_slot"] = slot
+    write_private_text(
+        path, json.dumps(data, ensure_ascii=False, indent=2) + "\n", trusted_root=data_dir
+    )
+
+
+def _acquire_lock(data_dir: Path) -> Any:
+    ensure_private_directory(data_dir, trusted_root=data_dir)
+    lock_path = data_dir / "daemon.lock"
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    if os.name != "nt":
+        os.chmod(lock_path, 0o600)
+    lock_fh = os.fdopen(lock_fd, "w+", encoding="utf-8")
+    try:
+        import fcntl
+
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except ImportError:
+        return lock_fh
+    except BlockingIOError:
+        lock_fh.close()
+        return None
+    return lock_fh
+
+
+def _release_lock(lock_fh: Any) -> None:
+    try:
+        import fcntl
+
+        with contextlib.suppress(OSError):
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+    except ImportError:
+        pass
+    finally:
+        lock_fh.close()
+
+
+def _record_last_run(data_dir: Path, summary: dict[str, Any]) -> None:
+    hw_dir = data_dir / "hellowork"
+    ensure_private_directory(hw_dir, trusted_root=data_dir)
+    payload = {
+        "last_run_at": now_iso(),
+        "last_auto_success_at": now_iso(),
+        "last_summary": summary,
+    }
+    write_private_text(
+        hw_dir / "last-run.json",
+        json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
+        trusted_root=data_dir,
+    )
+
+
+def run_standalone_cycle(
+    data_dir: Path,
+    *,
+    auto_submit: bool = False,
+    prepare_kits: bool = True,
+    cycle_fn: Callable[[Path, bool], dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Execute one bounded standalone career cycle recorded in SQLite `runs`."""
+    ensure_private_directory(data_dir, trusted_root=data_dir)
+
+    def _runner(_run_id: int, auto: bool) -> dict[str, Any]:
+        if cycle_fn is not None:
+            return cycle_fn(data_dir, auto)
+        cfg = service._profile()
+        eligible = offers_store.list_offers(
+            service.handle,
+            eligible=True,
+            min_score=cfg.min_score,
+            limit=cfg.daily_target,
+        )
+        prepared = 0
+        errors: list[str] = []
+        if prepare_kits and cfg.configured:
+            for row in eligible:
+                if row["status"] in ("new", "shortlist"):
+                    try:
+                        service.generate_offer_kit(str(row["id"]))
+                        prepared += 1
+                    except (
+                        ApiServiceError,
+                        OSError,
+                        ValueError,
+                        RuntimeError,
+                        sqlite3.Error,
+                    ) as exc:
+                        errors.append(f"{row['id']}: {type(exc).__name__}")
+        summary_data = {
+            "eligible": len(eligible),
+            "kits_generated": prepared,
+            "auto_submit": bool(auto),
+            "errors": errors,
+        }
+        _record_last_run(data_dir, summary_data)
+        return {
+            "summary": (
+                f"Cycle standalone OK ({len(eligible)} éligible(s), "
+                f"{prepared} dossier(s) généré(s))"
+            ),
+            **summary_data,
+        }
+
+    service = CareerApiService(data_dir=data_dir, daily_runner=_runner)
+    triggered = service.trigger_daily_run(DailyRunTriggerRequest(auto_submit=auto_submit))
+    service.wait_for_runs(timeout=120.0)
+    detail = service.get_run(triggered.run_id)
+    return {
+        "run_id": detail.run_id,
+        "status": detail.status,
+        "summary": detail.summary,
+        "error_code": detail.error_code,
+    }
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """Create CLI parser for `career-copilot daemon` standalone runner."""
+    parser = argparse.ArgumentParser(
+        prog="career-copilot-daemon",
+        description="Daemon standalone Career Copilot FR (planification périodique sans bot/).",
+    )
+    parser.add_argument(
+        "--data-dir",
+        type=Path,
+        default=None,
+        help="Répertoire de données local (défaut : CAREER_COPILOT_DATA_DIR ou ./data).",
+    )
+    parser.add_argument(
+        "--send",
+        action="store_true",
+        help="Active le drapeau auto_submit lors des cycles planifiés.",
+    )
+    parser.add_argument(
+        "--time",
+        default=os.getenv("SCHEDULE_TIME", DEFAULT_SCHEDULE),
+        help="Créneau(x) quotidien(s) HH:MM ou HH:MM,HH:MM,...",
+    )
+    parser.add_argument(
+        "--skip-initial",
+        action="store_true",
+        help="Ne pas exécuter de cycle immédiat au démarrage.",
+    )
+    parser.add_argument(
+        "--once",
+        action="store_true",
+        help="Exécuter un cycle unique puis quitter proprement.",
+    )
+    parser.add_argument(
+        "--interval-seconds",
+        type=float,
+        default=30.0,
+        help="Intervalle de vérification des créneaux en secondes (défaut : 30).",
+    )
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    cycle_fn: Callable[[Path, bool], dict[str, Any]] | None = None,
+) -> int:
+    """Run the standalone scheduled daemon with clean SIGINT/SIGTERM shutdown."""
+    args = build_parser().parse_args(argv)
+    data_dir = args.data_dir.expanduser() if args.data_dir is not None else _default_data_dir()
+    auto_submit = bool(args.send or os.getenv("AUTOPILOT_SEND") == "1")
+    schedule = parse_schedule_times(args.time)
+
+    lock_fh = _acquire_lock(data_dir)
+    if lock_fh is None:
+        print("[career-copilot-daemon] Une autre instance tourne déjà.", flush=True)
+        return 1
+
+    stop_event = threading.Event()
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+
+    def _on_signal(signum: int, _frame: Any) -> None:
+        sig_name = signal.Signals(signum).name
+        print(f"\n[career-copilot-daemon] Signal {sig_name} reçu, arrêt propre.", flush=True)
+        stop_event.set()
+
+    signal.signal(signal.SIGINT, _on_signal)
+    signal.signal(signal.SIGTERM, _on_signal)
+
+    try:
+        if args.once:
+            res = run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+            print(json.dumps(res, ensure_ascii=False), flush=True)
+            return 0 if res.get("status") == "succeeded" else 1
+
+        now = datetime.datetime.now()
+        today = now.date()
+        if args.skip_initial:
+            for slot in schedule:
+                if _slot_reached(now, slot):
+                    _mark_slot_done(data_dir, today, slot)
+        else:
+            done = _load_slots_done(data_dir, today)
+            due = [slot for slot in schedule if slot not in done and _slot_reached(now, slot)]
+            if due:
+                for slot in due:
+                    _mark_slot_done(data_dir, today, slot)
+                run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+
+        tick = max(0.05, float(args.interval_seconds))
+        while not stop_event.is_set():
+            now = datetime.datetime.now()
+            today = now.date()
+            done = _load_slots_done(data_dir, today)
+            due = [slot for slot in schedule if slot not in done and _slot_reached(now, slot)]
+            if due:
+                for slot in due:
+                    _mark_slot_done(data_dir, today, slot)
+                run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+            stop_event.wait(timeout=tick)
+    finally:
+        signal.signal(signal.SIGINT, prev_sigint)
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        _release_lock(lock_fh)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

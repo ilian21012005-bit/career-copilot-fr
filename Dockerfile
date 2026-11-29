@@ -16,7 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CAREER_COPILOT_HOST=0.0.0.0 \
     CAREER_COPILOT_PORT=8765
 
-# Dépendances système pour WeasyPrint (Pango + HarfBuzz subset + GLib + Fontconfig + polices Liberation).
+# Dépendances système pour WeasyPrint (Pango + HarfBuzz subset + GLib + Fontconfig + polices).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         libpango-1.0-0 \
@@ -24,6 +24,7 @@ RUN apt-get update \
         libharfbuzz-subset0 \
         libglib2.0-0 \
         libfontconfig1 \
+        fonts-dejavu-core \
         fonts-liberation \
     && rm -rf /var/lib/apt/lists/*
 
