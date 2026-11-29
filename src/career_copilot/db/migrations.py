@@ -303,6 +303,81 @@ CREATE INDEX IF NOT EXISTS runs_by_started_at
     ON runs(started_at DESC, id DESC);
 """
 
+_V5_FTS5_SQL = """
+CREATE VIRTUAL TABLE IF NOT EXISTS offers_fts USING fts5(
+    title,
+    company,
+    city,
+    description,
+    missions,
+    profile,
+    content='offers',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+
+CREATE TRIGGER IF NOT EXISTS offers_fts_ai AFTER INSERT ON offers BEGIN
+    INSERT INTO offers_fts(rowid, title, company, city, description, missions, profile)
+    VALUES (
+        new.rowid,
+        COALESCE(new.title, ''),
+        COALESCE(new.company, ''),
+        COALESCE(new.city, ''),
+        COALESCE(new.description, ''),
+        COALESCE(new.missions, ''),
+        COALESCE(new.profile, '')
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS offers_fts_ad AFTER DELETE ON offers BEGIN
+    INSERT INTO offers_fts(offers_fts, rowid, title, company, city, description, missions, profile)
+    VALUES (
+        'delete',
+        old.rowid,
+        COALESCE(old.title, ''),
+        COALESCE(old.company, ''),
+        COALESCE(old.city, ''),
+        COALESCE(old.description, ''),
+        COALESCE(old.missions, ''),
+        COALESCE(old.profile, '')
+    );
+END;
+
+CREATE TRIGGER IF NOT EXISTS offers_fts_au
+AFTER UPDATE OF title, company, city, description, missions, profile ON offers BEGIN
+    INSERT INTO offers_fts(offers_fts, rowid, title, company, city, description, missions, profile)
+    VALUES (
+        'delete',
+        old.rowid,
+        COALESCE(old.title, ''),
+        COALESCE(old.company, ''),
+        COALESCE(old.city, ''),
+        COALESCE(old.description, ''),
+        COALESCE(old.missions, ''),
+        COALESCE(old.profile, '')
+    );
+    INSERT INTO offers_fts(rowid, title, company, city, description, missions, profile)
+    VALUES (
+        new.rowid,
+        COALESCE(new.title, ''),
+        COALESCE(new.company, ''),
+        COALESCE(new.city, ''),
+        COALESCE(new.description, ''),
+        COALESCE(new.missions, ''),
+        COALESCE(new.profile, '')
+    );
+END;
+"""
+
+
+def _migrate_v5_fts5(conn: sqlite3.Connection) -> None:
+    """Create FTS5 virtual table, sync triggers, and backfill existing offers."""
+    for column in ("city", "description", "missions", "profile"):
+        _ensure_column(conn, "offers", column, "TEXT")
+    _apply_sql_statements(conn, _V5_FTS5_SQL)
+    conn.execute("INSERT INTO offers_fts(offers_fts) VALUES('rebuild')")
+
+
 CAREER_MIGRATIONS: tuple[Migration, ...] = (
     Migration(version=1, name="core_tables", sql=_V1_CORE_TABLES_SQL),
     Migration(
@@ -312,6 +387,7 @@ CAREER_MIGRATIONS: tuple[Migration, ...] = (
     ),
     Migration(version=3, name="query_indexes", sql=_V3_INDEXES_SQL),
     Migration(version=4, name="runs_table", sql=_V4_RUNS_TABLE_SQL),
+    Migration(version=5, name="offers_fts5", apply_fn=_migrate_v5_fts5),
 )
 
 LATEST_SCHEMA_VERSION = CAREER_MIGRATIONS[-1].version

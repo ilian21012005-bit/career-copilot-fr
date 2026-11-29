@@ -8,6 +8,7 @@ from collections.abc import Callable
 from typing import Any
 
 from career_copilot.store.connection import STATUSES, DatabaseHandle, now_iso
+from career_copilot.store.offers_search import search_offers
 
 
 def event(
@@ -166,36 +167,22 @@ def list_offers(
     require_kit: bool = False,
     exclude_capabilities: tuple[str, ...] = (),
     after: tuple[int, str, str] | None = None,
+    offset: int = 0,
 ) -> list[sqlite3.Row]:
-    query = "SELECT * FROM offers WHERE score >= ?"
-    params: list[Any] = [min_score]
-    if status:
-        query += " AND status = ?"
-        params.append(status)
-    if zone:
-        query += " AND zone = ? AND location_status = 'in_zone'"
-        params.append(zone)
-    if location:
-        query += " AND location_status = ?"
-        params.append(location)
-    if eligible:
-        query += """ AND status IN ('new', 'shortlist', 'prepared')
-                     AND NOT EXISTS (SELECT 1 FROM applications a
-                                     WHERE a.offer_id = offers.id AND a.status != 'withdrawn')
-                     AND NOT EXISTS (SELECT 1 FROM email_submission_claims c WHERE c.offer_id = offers.id)"""
-    if require_kit:
-        query += " AND EXISTS (SELECT 1 FROM kits k WHERE k.offer_id = offers.id)"
-    if exclude_capabilities:
-        placeholders = ",".join("?" for _ in exclude_capabilities)
-        query += f" AND COALESCE(apply_capability, '') NOT IN ({placeholders})"
-        params.extend(exclude_capabilities)
-    if after is not None:
-        query += " AND (score, first_seen, id) < (?, ?, ?)"
-        params.extend(after)
-    query += " ORDER BY score DESC, first_seen DESC, id DESC LIMIT ?"
-    params.append(limit)
-    with handle.db() as conn:
-        return list(conn.execute(query, params))
+    rows, _ = search_offers(
+        handle,
+        status=status,
+        min_score=min_score,
+        limit=limit,
+        offset=offset,
+        zone=zone,
+        location=location,
+        eligible=eligible,
+        require_kit=require_kit,
+        exclude_capabilities=exclude_capabilities,
+        after=after,
+    )
+    return rows
 
 
 def zone_counts(handle: DatabaseHandle) -> dict[str, int]:
