@@ -1,0 +1,31 @@
+.env
+.env.*
+!.env.example
+bot/.env
+bot/.env.*
+!bot/.env.example
+bot/data/
+data/
+.venv/
+.venv.*/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite*
+*.egg-info/
+*.pdf
+*.docx
+*.png
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+dist/
+build/
+# uv n'est pas installé dans certains environnements hors-ligne ;
+# générer et commiter uv.lock via `uv lock` si vous activez le verrouillage versionné.
+uv.lock
+AGY_AUDIT_STATE.md

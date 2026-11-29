@@ -1,0 +1,26 @@
+# Données runtime, secrets et artefacts locaux : jamais dans l'image.
+**/data/**
+**/.env*
+**/*.db*
+**/__pycache__/**
+**/.venv/**
+**/node_modules/**
+*.egg-info/**
+
+# Contexte de build inutile.
+.git/**
+.github/**
+.agents/**
+.cursor/**
+.ruff_cache/**
+.pytest_cache/**
+.mypy_cache/**
+bot/**
+docs/**
+scripts/**
+tests/**
+dist/**
+build/**
+*.pdf
+*.docx
+*.png

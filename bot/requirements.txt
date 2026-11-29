@@ -1,0 +1,2 @@
+# Délègue au requirements-standalone.txt à la racine du dépôt
+-r ../requirements-standalone.txt
