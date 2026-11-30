@@ -1,7 +1,8 @@
-/** Profile, separate stage/job zones, and student-job availability setup view. */
+/** Guided Profil & Zones view: 3 numbered steps, zone editors, and advanced disclosure. */
 
 import { careerApi } from "./api.js";
 import { badge, el, showToast, stateBox } from "./dom.js";
+import { createZoneEditor } from "./setup_zones.js";
 
 const PRESETS = [
   ["it_infra_cyber", "IT Infra, Réseaux & Cyber"],
@@ -17,87 +18,18 @@ const CONTRACTS = [
   ["job", "Job étudiant"],
 ];
 
-function createZoneEditor(title, initialZones, defaultKm) {
-  const listNode = el("div", { className: "record-list" });
-  const rows = [];
-
-  const renderRows = () => {
-    listNode.replaceChildren(
-      ...rows.map((row, idx) =>
-        el(
-          "div",
-          { className: "record-item" },
-          el(
-            "div",
-            { className: "form-grid" },
-            el("div", { className: "field field-grow" }, el("label", { text: "Ville / Bassin" }), row.name),
-            el("div", { className: "field field-sm" }, el("label", { text: "Dépt." }), row.dept),
-            el("div", { className: "field field-sm" }, el("label", { text: "Latitude" }), row.lat),
-            el("div", { className: "field field-sm" }, el("label", { text: "Longitude" }), row.lon),
-            el("div", { className: "field field-sm" }, el("label", { text: "Rayon (km)" }), row.km),
-          ),
-          el("button", {
-            type: "button",
-            className: "btn btn-danger btn-sm",
-            text: "Retirer",
-            on: { click: () => { rows.splice(idx, 1); renderRows(); } },
-          }),
-        ),
-      ),
-    );
-  };
-
-  const addRow = (z = {}) => {
-    rows.push({
-      name: el("input", { className: "input", type: "text", placeholder: "Ex: Paris", value: z.name || "" }),
-      dept: el("input", { className: "input", type: "text", placeholder: "75", value: z.department || "" }),
-      lat: el("input", { className: "input", type: "number", step: "0.0001", value: z.lat ?? "" }),
-      lon: el("input", { className: "input", type: "number", step: "0.0001", value: z.lon ?? "" }),
-      km: el("input", { className: "input", type: "number", min: "1", max: "150", step: "1", value: z.km ?? defaultKm }),
-      insee: z.insee || "",
-      label: z.label || "",
-    });
-    renderRows();
-  };
-
-  (initialZones || []).forEach(addRow);
-
-  const section = el(
-    "div",
-    { className: "section-block" },
+function stepCard(num, title, ...body) {
+  return el(
+    "section",
+    { className: "step-card" },
     el(
       "div",
-      { className: "section-head" },
-      el("h3", { text: title }),
-      el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "+ Ajouter une zone", on: { click: () => addRow() } }),
+      { className: "step-header" },
+      el("span", { className: "step-badge", "aria-hidden": "true", text: String(num) }),
+      el("h2", { text: title }),
     ),
-    listNode,
+    ...body,
   );
-
-  const readZones = () =>
-    rows
-      .map((r) => {
-        const name = r.name.value.trim();
-        const latRaw = r.lat.value.trim();
-        const lonRaw = r.lon.value.trim();
-        if (!name || latRaw === "" || lonRaw === "") return null;
-        const lat = Number(latRaw);
-        const lon = Number(lonRaw);
-        const km = Number(r.km.value) || defaultKm;
-        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-        return {
-          name,
-          department: r.dept.value.trim(),
-          insee: r.insee,
-          lat,
-          lon,
-          km,
-          label: r.label || (r.dept.value.trim() ? `${name} (${r.dept.value.trim()})` : name),
-        };
-      })
-      .filter(Boolean);
-
-  return { section, readZones, addRow, hasRows: () => rows.length > 0 };
 }
 
 export function buildSetupSummaryChips(setup) {
@@ -128,10 +60,22 @@ export function buildSetupSummaryChips(setup) {
   );
 }
 
+function parseNumField(input, label, min, max, integer = true) {
+  const raw = input.value.trim();
+  const val = raw === "" ? Number.NaN : Number(raw);
+  const valid = Number.isFinite(val) && val >= min && val <= max && (!integer || Number.isInteger(val));
+  if (!valid) {
+    showToast(`${label} doit être ${integer ? "un entier" : "un nombre"} entre ${min} et ${max}.`, "warning");
+    return null;
+  }
+  return val;
+}
+
 export async function renderSetupView(container, ctx) {
   container.replaceChildren(stateBox("loading", "Chargement du profil…"));
   const token = ctx.getToken();
   const setup = await careerApi.getSetup(token);
+  if (ctx.isStale?.()) return;
   const avail = setup.job_availability || {};
 
   const presetSel = el(
@@ -143,11 +87,12 @@ export async function renderSetupView(container, ctx) {
     const input = el("input", { type: "checkbox", value: id, checked: setup.contracts.includes(id) });
     return { id, input, node: el("label", { className: "field-check" }, input, label) };
   });
+
   const zoneInput = el("input", { id: "s-zone", className: "input", value: setup.zone_preset || "standalone_example" });
-  const radiusInput = el("input", { id: "s-radius", className: "input", type: "number", min: "1", max: "150", value: String(setup.job_radius_km) });
+  const radiusInput = el("input", { id: "s-radius", className: "input", type: "number", min: "1", max: "150", step: "any", value: String(setup.job_radius_km) });
   const minScoreInput = el("input", { id: "s-minscore", className: "input", type: "number", min: "0", max: "100", value: String(setup.min_score) });
-  const targetInput = el("input", { id: "s-target", className: "input", type: "number", min: "1", max: "50", value: String(setup.daily_target) });
-  const maxInput = el("input", { id: "s-max", className: "input", type: "number", min: "1", max: "50", value: String(setup.daily_max) });
+  const targetInput = el("input", { id: "s-target", className: "input", type: "number", min: "1", max: "100", value: String(setup.daily_target) });
+  const maxInput = el("input", { id: "s-max", className: "input", type: "number", min: "1", max: "200", value: String(setup.daily_max) });
 
   const stageZonesEd = createZoneEditor("Zones Stage / Alternance", setup.zones, 30);
   const hasSeparateJob = Array.isArray(setup.job_zones) && setup.job_zones.length > 0;
@@ -166,21 +111,22 @@ export async function renderSetupView(container, ctx) {
   });
 
   const availChecks = [
-    ["exclude_sunday", "Exclure travail le dimanche", Boolean(avail.exclude_sunday)],
-    ["exclude_long_weekday_shifts", "Exclure horaires journée lun–ven", Boolean(avail.exclude_long_weekday_shifts)],
+    ["exclude_sunday", "Pas de travail le dimanche", Boolean(avail.exclude_sunday)],
+    ["exclude_long_weekday_shifts", "Pas de journées complètes lun–ven", Boolean(avail.exclude_long_weekday_shifts)],
     ["part_time_only", "Temps partiel uniquement", avail.part_time_only !== false],
-    ["allow_seasonal_full_time", "Autoriser 35h saisonnier / vacances", avail.allow_seasonal_full_time !== false],
+    ["allow_seasonal_full_time", "Autoriser 35h pendant les vacances", avail.allow_seasonal_full_time !== false],
   ].map(([key, label, checked]) => {
     const input = el("input", { type: "checkbox", checked });
     return { key, input, node: el("label", { className: "field-check" }, input, label) };
   });
+
   const maxHoursInput = el("input", {
     id: "s-maxhours", className: "input", type: "number", min: "4", max: "40",
     value: String(avail.max_weekly_hours ?? 24),
   });
   const extraRejectInput = el("input", {
     id: "s-job-reject", className: "input", type: "text",
-    placeholder: "Mots-clés exclus job (séparés par des virgules)",
+    placeholder: "Mots-clés à éviter (séparés par des virgules)",
     value: (avail.extra_reject_keywords || []).join(", "),
   });
   const factsArea = el("textarea", {
@@ -191,24 +137,43 @@ export async function renderSetupView(container, ctx) {
   const form = el(
     "form",
     {
-      className: "card-box",
+      className: "setup-stack",
+      novalidate: true,
       on: {
         submit: async (ev) => {
           ev.preventDefault();
           const contracts = contractChecks.filter((c) => c.input.checked).map((c) => c.id);
           if (!contracts.length) { showToast("Sélectionnez au moins un type de contrat.", "warning"); return; }
-          const zones = stageZonesEd.readZones();
-          if (!zones.length) {
-            showToast("Renseignez au moins une zone stage valide (nom, lat, lon).", "warning");
+          const stageRes = stageZonesEd.readZonesDetailed();
+          if (stageRes.incompleteCount > 0) {
+            showToast("Complétez ou retirez les zones incomplètes (ville, latitude, longitude, rayon).", "warning");
             return;
           }
-          const jobZones = sepJobChk.checked ? jobZonesEd.readZones() : [];
-          if (sepJobChk.checked && !jobZones.length) {
-            showToast("Renseignez au moins une zone job étudiant valide (nom, lat, lon).", "warning");
+          if (!stageRes.zones.length) {
+            showToast("Renseignez au moins une zone stage valide (ville et coordonnées GPS).", "warning");
+            return;
+          }
+          const jobRes = sepJobChk.checked ? jobZonesEd.readZonesDetailed() : { zones: [], incompleteCount: 0 };
+          if (sepJobChk.checked && jobRes.incompleteCount > 0) {
+            showToast("Complétez ou retirez les zones incomplètes (ville, latitude, longitude, rayon).", "warning");
+            return;
+          }
+          if (sepJobChk.checked && !jobRes.zones.length) {
+            showToast("Renseignez au moins une zone job étudiant valide (ville et coordonnées GPS).", "warning");
+            return;
+          }
+          const maxHours = parseNumField(maxHoursInput, "Heures max / semaine", 4, 40, true);
+          const jobRadius = parseNumField(radiusInput, "Rayon job par défaut", 1, 150, false);
+          const minScore = parseNumField(minScoreInput, "Score minimum", 0, 100, true);
+          const dailyTarget = parseNumField(targetInput, "Cible / jour", 1, 100, true);
+          const dailyMax = parseNumField(maxInput, "Plafond / jour", 1, 200, true);
+          if ([maxHours, jobRadius, minScore, dailyTarget, dailyMax].some((v) => v === null)) return;
+          if (dailyMax < dailyTarget) {
+            showToast("Le plafond / jour doit être supérieur ou égal à la cible / jour.", "warning");
             return;
           }
           const jobAvail = {
-            max_weekly_hours: Number(maxHoursInput.value) || 24,
+            max_weekly_hours: maxHours,
             extra_reject_keywords: extraRejectInput.value.split(",").map((s) => s.trim()).filter(Boolean),
           };
           availChecks.forEach((c) => { jobAvail[c.key] = c.input.checked; });
@@ -216,45 +181,72 @@ export async function renderSetupView(container, ctx) {
             preset: presetSel.value,
             contracts,
             zone_preset: zoneInput.value.trim() || "standalone_example",
-            job_radius_km: Number(radiusInput.value),
-            job_zones: jobZones,
+            job_radius_km: jobRadius,
+            job_zones: jobRes.zones,
             job_availability: jobAvail,
-            preferences: {
-              min_score: Number(minScoreInput.value),
-              daily_target: Number(targetInput.value),
-              daily_max: Number(maxInput.value),
-            },
+            preferences: { min_score: minScore, daily_target: dailyTarget, daily_max: dailyMax },
           };
-          if (zones.length) payload.zones = zones;
+          if (stageRes.zones.length) payload.zones = stageRes.zones;
           const rawFacts = factsArea.value.split("\n").map((l) => l.trim()).filter(Boolean);
           if (rawFacts.length) payload.facts = rawFacts;
           try {
             await careerApi.updateSetup(token, payload);
-            showToast("Profil enregistré (mode privé 0600).");
+            showToast("Préférences enregistrées.");
             await ctx.refreshAll();
           } catch (err) {
-            ctx.handleError(err, "Enregistrement du profil refusé");
+            ctx.handleError(err, "Enregistrement refusé");
           }
         },
       },
     },
-    el("div", { className: "form-grid" }, el("div", { className: "field field-grow" }, el("label", { for: "s-preset", text: "Preset métier" }), presetSel), el("div", { className: "field field-grow" }, el("label", { for: "s-zone", text: "Preset de zone" }), zoneInput)),
-    el("div", { className: "section-block action-row" }, ...contractChecks.map((c) => c.node)),
-    el("div", { className: "section-block form-grid" }, el("div", { className: "field" }, el("label", { for: "s-radius", text: "Rayon job (km)" }), radiusInput), el("div", { className: "field" }, el("label", { for: "s-minscore", text: "Score min" }), minScoreInput), el("div", { className: "field" }, el("label", { for: "s-target", text: "Cible / jour" }), targetInput), el("div", { className: "field" }, el("label", { for: "s-max", text: "Plafond / jour" }), maxInput)),
-    stageZonesEd.section,
-    el("div", { className: "section-block" }, el("label", { className: "field-check" }, sepJobChk, "Utiliser des zones distinctes pour le job étudiant")),
-    jobZonesEd.section,
-    el("div", { className: "section-block" }, el("h3", { text: "Disponibilités Job étudiant" }), el("div", { className: "action-row" }, ...availChecks.map((c) => c.node)), el("div", { className: "form-grid" }, el("div", { className: "field field-sm" }, el("label", { for: "s-maxhours", text: "Heures max / sem." }), maxHoursInput), el("div", { className: "field field-grow" }, el("label", { for: "s-job-reject", text: "Exclusions job" }), extraRejectInput))),
-    el("div", { className: "section-block field" }, el("label", { for: "s-facts", text: "Faits vérifiés du candidat (optionnel)" }), factsArea),
-    el("div", { className: "section-block action-row" }, el("button", { type: "submit", className: "btn btn-primary", text: "Enregistrer le profil" })),
+    stepCard(
+      1,
+      "Ce que je recherche",
+      el("div", { className: "field field-grow" }, el("label", { for: "s-preset", text: "Domaine métier" }), presetSel),
+      el("div", { className: "section-block action-row" }, ...contractChecks.map((c) => c.node)),
+    ),
+    stepCard(
+      2,
+      "Où je cherche",
+      stageZonesEd.section,
+      el("div", { className: "section-block" }, el("label", { className: "field-check" }, sepJobChk, "Utiliser une zone différente pour le job étudiant")),
+      jobZonesEd.section,
+    ),
+    stepCard(
+      3,
+      "Mes disponibilités Job étudiant",
+      el("div", { className: "action-row" }, ...availChecks.map((c) => c.node)),
+      el("div", { className: "field field-sm section-block" }, el("label", { for: "s-maxhours", text: "Heures max / semaine" }), maxHoursInput),
+    ),
+    el(
+      "details",
+      { className: "disclosure" },
+      el("summary", { text: "Réglages avancés" }),
+      el(
+        "div",
+        { className: "disclosure-body" },
+        el(
+          "div",
+          { className: "form-grid" },
+          el("div", { className: "field field-grow" }, el("label", { for: "s-zone", text: "Preset de zone" }), zoneInput),
+          el("div", { className: "field field-sm" }, el("label", { for: "s-radius", text: "Rayon job par défaut (km)" }), radiusInput),
+          el("div", { className: "field field-sm" }, el("label", { for: "s-minscore", text: "Score minimum" }), minScoreInput),
+          el("div", { className: "field field-sm" }, el("label", { for: "s-target", text: "Cible / jour" }), targetInput),
+          el("div", { className: "field field-sm" }, el("label", { for: "s-max", text: "Plafond / jour" }), maxInput),
+        ),
+        el("div", { className: "section-block field" }, el("label", { for: "s-job-reject", text: "Mots-clés exclus job" }), extraRejectInput),
+        el("div", { className: "section-block field" }, el("label", { for: "s-facts", text: "Faits vérifiés du candidat (optionnel)" }), factsArea),
+      ),
+    ),
+    el("div", { className: "action-row" }, el("button", { type: "submit", className: "btn btn-primary", text: "Enregistrer mes préférences" })),
   );
 
   container.replaceChildren(
     el(
       "div",
       { className: "section-head" },
-      el("div", null, el("h1", { text: "Profil & Préférences" }), el("p", { className: "muted tabular", text: `Schéma v${setup.schema_version} · ${setup.facts_count} fait(s) · ${setup.skills_count} compétence(s)` })),
-      badge(setup.configured ? "Profil configuré" : "Non configuré", setup.configured ? "success" : "warning"),
+      el("div", null, el("h1", { text: "Profil & Zones" }), el("p", { className: "muted tabular", text: `${setup.facts_count} fait(s) vérifié(s) · ${setup.skills_count} compétence(s)` })),
+      badge(setup.configured ? "Profil complet" : "Profil à régler", setup.configured ? "success" : "warning"),
     ),
     buildSetupSummaryChips(setup),
     ...(setup.load_error ? [stateBox("error", setup.load_error)] : []),

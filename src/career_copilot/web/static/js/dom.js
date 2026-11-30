@@ -90,7 +90,7 @@ export function formatDate(iso) {
 }
 
 export function stateBox(kind, message, actionNode = null) {
-  return el("div", { className: kind === "error" ? "state-box is-error" : "state-box" }, el("p", { text: message }), actionNode);
+  return el("div", { className: kind === "error" ? "state-box is-error" : "state-box" }, el("p", { text: message }), ...(actionNode ? [actionNode] : []));
 }
 
 export function showToast(message, tone = "success") {
@@ -113,10 +113,11 @@ export function createDrawerController() {
   const titleEl = document.getElementById("drawer-title");
   const bodyEl = document.getElementById("drawer-body");
   const closeBtn = document.getElementById("drawer-close");
-  let previousFocus = null;
+  let previousFocus = null, openSeq = 0;
 
   const close = () => {
     if (!backdrop || backdrop.hidden) return;
+    openSeq += 1;
     backdrop.hidden = true;
     document.body.classList.remove("has-drawer-open");
     if (bodyEl) bodyEl.replaceChildren();
@@ -127,13 +128,16 @@ export function createDrawerController() {
     previousFocus = null;
   };
   const open = (title, contentNode) => {
-    if (!backdrop || !titleEl || !bodyEl) return;
+    if (!backdrop || !titleEl || !bodyEl) return 0;
+    openSeq += 1;
     if (backdrop.hidden) previousFocus = document.activeElement;
     titleEl.textContent = title;
-    bodyEl.replaceChildren(contentNode);
+    if (contentNode) bodyEl.replaceChildren(contentNode);
+    else bodyEl.replaceChildren();
     backdrop.hidden = false;
     document.body.classList.add("has-drawer-open");
     closeBtn?.focus();
+    return openSeq;
   };
 
   closeBtn?.addEventListener("click", close);
@@ -151,5 +155,5 @@ export function createDrawerController() {
     if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
     else if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); }
   });
-  return { open, close, isOpen: () => Boolean(backdrop && !backdrop.hidden) };
+  return { open, close, isOpen: () => Boolean(backdrop && !backdrop.hidden), getSeq: () => openSeq };
 }

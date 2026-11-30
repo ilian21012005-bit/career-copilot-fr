@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Career Copilot — Console de candidatures</title>
+    <title>Career Copilot — Mes candidatures</title>
     <link rel="stylesheet" href="/static/css/app.css" />
+    <link rel="stylesheet" href="/static/css/views.css" />
   </head>
   <body>
     <a class="skip-link" href="#main-content">Aller au contenu principal</a>
@@ -14,7 +15,14 @@
         <div class="topbar-brand">
           <span class="brand-mark" aria-hidden="true">CC</span>
           <span class="brand-name">Career Copilot</span>
-          <span id="health-pill" class="badge badge-neutral" aria-live="polite">Vérification…</span>
+          <span
+            id="health-pill"
+            class="badge badge-neutral"
+            aria-live="polite"
+            title="Vérification de l'état local"
+          >
+            ● Vérification…
+          </span>
         </div>
         <div class="topbar-tools">
           <button type="button" id="btn-refresh" class="btn btn-secondary btn-sm">Actualiser</button>
@@ -25,7 +33,10 @@
             aria-expanded="false"
             aria-controls="auth-bar"
           >
-            Jeton API
+            Clé d'accès
+          </button>
+          <button type="button" id="btn-help" class="btn btn-ghost btn-sm" aria-haspopup="dialog">
+            ? Aide
           </button>
           <button type="button" id="btn-theme-toggle" class="btn btn-ghost btn-sm" aria-pressed="false">
             Thème sombre
@@ -44,7 +55,7 @@
           tabindex="0"
           data-view="overview"
         >
-          Vue d'ensemble
+          Accueil
         </button>
         <button
           type="button"
@@ -84,18 +95,6 @@
         </button>
         <button
           type="button"
-          id="tab-runs"
-          class="nav-btn"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-content"
-          tabindex="-1"
-          data-view="runs"
-        >
-          Cycles &amp; Analytique
-        </button>
-        <button
-          type="button"
           id="tab-setup"
           class="nav-btn"
           role="tab"
@@ -104,27 +103,39 @@
           tabindex="-1"
           data-view="setup"
         >
-          Profil
+          Profil &amp; Zones
+        </button>
+        <button
+          type="button"
+          id="tab-runs"
+          class="nav-btn"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-content"
+          tabindex="-1"
+          data-view="runs"
+        >
+          Activité
         </button>
       </nav>
     </header>
 
-    <section id="auth-bar" class="auth-bar" aria-label="Authentification API" hidden>
+    <section id="auth-bar" class="auth-bar" aria-label="Clé d'accès locale" hidden>
       <div class="auth-bar-inner">
         <div class="auth-copy">
-          <strong>Accès API local protégé</strong>
+          <strong>Clé d'accès locale</strong>
           <p id="auth-hint" class="muted">
-            Saisissez le jeton Bearer généré dans le dossier de données local (stocké uniquement en session).
+            Collez la clé générée sur votre ordinateur (<code>cat bot/data/career-copilot-token</code>). Elle reste uniquement dans cette session.
           </p>
         </div>
         <form id="auth-form" class="auth-form" novalidate>
-          <label class="sr-only" for="token-input">Jeton Bearer</label>
+          <label class="sr-only" for="token-input">Clé d'accès</label>
           <input
             id="token-input"
             name="token"
             type="password"
             class="input"
-            placeholder="Coller le jeton API…"
+            placeholder="Coller la clé d'accès…"
             autocomplete="off"
             spellcheck="false"
           />
@@ -135,27 +146,27 @@
     </section>
 
     <main id="main-content" class="workspace">
-      <section class="summary-strip" aria-label="Indicateurs opérationnels">
-        <article class="metric-card">
-          <span class="metric-label">Offres actives</span>
+      <section class="summary-strip" aria-label="Indicateurs clés">
+        <button type="button" class="metric-card metric-card-btn" data-go-view="offers">
+          <span class="metric-label">Offres à voir</span>
           <strong id="metric-offers" class="metric-value">—</strong>
           <span id="metric-offers-sub" class="metric-sub">Total suivi : —</span>
-        </article>
-        <article class="metric-card">
+        </button>
+        <button type="button" class="metric-card metric-card-btn" data-go-view="kits">
           <span class="metric-label">Dossiers prêts</span>
           <strong id="metric-kits" class="metric-value">—</strong>
-          <span id="metric-profile-sub" class="metric-sub">Profil : —</span>
-        </article>
-        <article class="metric-card">
-          <span class="metric-label">Candidatures envoyées</span>
+          <span id="metric-profile-sub" class="metric-sub">Profil à régler</span>
+        </button>
+        <button type="button" class="metric-card metric-card-btn" data-go-view="applications">
+          <span class="metric-label">Candidatures</span>
           <strong id="metric-sent" class="metric-value">—</strong>
-          <span id="metric-reconcile-sub" class="metric-sub">Réconciliation : —</span>
-        </article>
-        <article class="metric-card">
+          <span id="metric-reconcile-sub" class="metric-sub">Suivi OK</span>
+        </button>
+        <button type="button" class="metric-card metric-card-btn" data-go-view="runs">
           <span class="metric-label">Aujourd'hui</span>
           <strong id="metric-today" class="metric-value">—</strong>
           <span id="metric-planned-sub" class="metric-sub">Planifiées : —</span>
-        </article>
+        </button>
       </section>
 
       <section
@@ -167,10 +178,10 @@
         aria-live="polite"
       >
         <div class="section-head">
-          <h1>Console de candidatures</h1>
+          <h1>Tableau de bord</h1>
         </div>
         <div class="state-box">
-          <p class="muted">Chargement de l'espace de travail…</p>
+          <p class="muted">Chargement de votre espace…</p>
         </div>
       </section>
     </main>
@@ -198,6 +209,32 @@
           <button type="submit" value="confirm" id="confirm-accept" class="btn btn-danger">Confirmer</button>
         </div>
       </form>
+    </dialog>
+
+    <dialog id="help-dialog" class="help-dialog" aria-labelledby="help-title">
+      <div class="help-box">
+        <div class="help-header">
+          <h2 id="help-title">Prise en main rapide</h2>
+          <button type="button" id="help-close" class="btn btn-secondary btn-sm" aria-label="Fermer l'aide">
+            Fermer
+          </button>
+        </div>
+        <ol class="help-steps">
+          <li>
+            <strong>1. Récupérer votre clé d'accès locale</strong>
+            <p class="muted">Dans un terminal du projet, lisez votre clé puis collez-la via « Clé d'accès » :</p>
+            <pre class="code-block mono">cat bot/data/career-copilot-token</pre>
+          </li>
+          <li>
+            <strong>2. Trier facilement Stage, Alternance et Job étudiant</strong>
+            <p class="muted">Dans l'onglet <strong>Offres</strong>, cliquez sur les filtres rapides en haut ou tapez <kbd>/</kbd> pour rechercher un poste, une entreprise ou une ville.</p>
+          </li>
+          <li>
+            <strong>3. Régler vos zones et suivre vos dossiers</strong>
+            <p class="muted">Définissez vos villes dans <strong>Profil &amp; Zones</strong>, puis lancez une recherche ou vérifiez vos relances depuis <strong>Accueil</strong>.</p>
+          </li>
+        </ol>
+      </div>
     </dialog>
 
     <script type="module" src="/static/js/app.js"></script>

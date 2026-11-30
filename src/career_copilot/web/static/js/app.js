@@ -1,24 +1,16 @@
-/** Main Career Copilot standalone UI orchestrator (tabs, URL hash, auth token, theme, state). */
+/** Main Career Copilot standalone UI orchestrator (tabs, KPI nav, auth, help, theme). */
 
 import { ApiError, careerApi, getStoredToken, setStoredToken } from "./api.js";
-import { applyTheme, initTheme } from "./components.js";
+import { applyTheme, buildWelcomeCard, createHelpDialogController, initTheme } from "./components.js";
 import { createDrawerController, el, showToast, stateBox } from "./dom.js";
+import { renderOverviewView } from "./views_home.js";
 import { renderOffersView } from "./views_offers.js";
-import {
-  renderApplicationsView,
-  renderKitsView,
-  renderOverviewView,
-  renderRunsView,
-} from "./views_ops.js";
+import { renderApplicationsView, renderKitsView, renderRunsView } from "./views_ops.js";
 import { renderSetupView } from "./views_setup.js";
 
 const VIEW_RENDERERS = {
-  overview: renderOverviewView,
-  offers: renderOffersView,
-  applications: renderApplicationsView,
-  kits: renderKitsView,
-  runs: renderRunsView,
-  setup: renderSetupView,
+  overview: renderOverviewView, offers: renderOffersView, applications: renderApplicationsView,
+  kits: renderKitsView, runs: renderRunsView, setup: renderSetupView,
 };
 
 const state = {
@@ -28,9 +20,11 @@ const state = {
   offerFilters: { track: "", status: "", zone: "", company: "", q: "", min_score: "", eligible: false, offset: 0, limit: 25 },
   appSinceDays: 30,
   kitsReadyOnly: false,
+  renderSeq: 0,
 };
 
 let drawer = null;
+let helpDialog = null;
 
 function viewFromHash() {
   const raw = String(window.location.hash || "").replace(/^#/, "").trim().toLowerCase();
@@ -61,7 +55,10 @@ function updateHealthPill(health) {
   const schemaVer = health?.checks?.migrations?.user_version ?? "?";
   const isOk = health?.status === "ok" && walStatus === "ok";
   pill.className = `badge ${isOk ? "badge-success" : "badge-warning"}`;
-  pill.textContent = isOk ? `WAL OK · v${schemaVer}` : `Santé : ${health?.status || "dégradée"}`;
+  pill.textContent = isOk ? "● Prêt" : "● À surveiller";
+  pill.title = isOk
+    ? `Base locale prête (WAL OK · schéma v${schemaVer})`
+    : `État local : ${health?.status || "dégradé"}`;
 }
 
 function updateSummaryStrip(status) {
@@ -70,28 +67,25 @@ function updateSummaryStrip(status) {
   updateText("metric-offers", status?.offers_active ?? 0);
   updateText("metric-offers-sub", `Total suivi : ${counts.offers_total ?? 0}`);
   updateText("metric-kits", counts.kits_total ?? 0);
-  updateText("metric-profile-sub", status?.profile_configured ? `Preset : ${status.preset_id}` : "Profil à configurer");
+  updateText("metric-profile-sub", status?.profile_configured ? "Profil complet" : "Profil à régler");
   updateText("metric-sent", counts.applications_sent ?? 0);
-  updateText("metric-reconcile-sub", counts.unreconciled_submissions ? "À réconcilier" : "Réconciliation OK");
+  updateText("metric-reconcile-sub", counts.unreconciled_submissions ? "À vérifier" : "Suivi OK");
   updateText("metric-today", counts.applied_today ?? 0);
   updateText("metric-planned-sub", `Planifiées : ${counts.planned_today ?? 0}`);
 }
 
-function handleError(err, prefix = "Erreur API") {
+function handleError(err, prefix = "Erreur") {
   if (err instanceof ApiError && err.status === 401) {
-    setAuthBarOpen(true, "Jeton API requis ou invalide (HTTP 401). Collez le jeton Bearer local.");
-    showToast("Authentification requise (HTTP 401).", "warning");
+    setAuthBarOpen(true, "Clé d'accès requise ou expirée. Collez votre clé locale pour continuer.");
+    showToast("Clé d'accès requise pour cette action.", "warning");
     return;
   }
   const detail = err?.detail || err?.message || "Erreur inattendue";
   showToast(`${prefix} : ${detail}`, "danger");
 }
 
-function renderUnauthenticatedPanel(panel, message) {
-  panel.replaceChildren(
-    el("div", { className: "section-head" }, el("h1", { text: "Console de candidatures" })),
-    stateBox("empty", message, el("button", { type: "button", className: "btn btn-primary", text: "Saisir le jeton", on: { click: () => setAuthBarOpen(true) } })),
-  );
+function renderUnauthenticatedPanel(panel) {
+  panel.replaceChildren(buildWelcomeCard({ onOpenAuth: () => setAuthBarOpen(true), onOpenHelp: () => helpDialog?.open() }));
 }
 
 async function refreshChrome() {
@@ -99,14 +93,18 @@ async function refreshChrome() {
     updateHealthPill(await careerApi.healthz());
   } catch {
     const pill = document.getElementById("health-pill");
-    if (pill) { pill.className = "badge badge-danger"; pill.textContent = "API hors ligne"; }
+    if (pill) {
+      pill.className = "badge badge-danger";
+      pill.textContent = "● Hors ligne";
+      pill.title = "API locale inaccessible";
+    }
   }
   try {
     updateSummaryStrip(await careerApi.status(state.token));
     return true;
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) {
-      setAuthBarOpen(true, "Authentification requise pour charger les données protégées.");
+      setAuthBarOpen(true, "Collez votre clé d'accès locale pour ouvrir votre espace.");
       return false;
     }
     throw err;
@@ -116,38 +114,52 @@ async function refreshChrome() {
 async function renderActiveView() {
   const panel = document.getElementById("panel-content");
   if (!panel) return;
+  const seq = ++state.renderSeq;
   const renderer = VIEW_RENDERERS[state.activeView] || renderOverviewView;
   try {
-    await renderer(panel, buildContext());
+    await renderer(panel, buildContext(seq));
   } catch (err) {
+    if (seq !== state.renderSeq) return;
     if (err instanceof ApiError && err.status === 401) {
-      setAuthBarOpen(true, "Saisissez le jeton API Bearer pour accéder à cet onglet.");
-      renderUnauthenticatedPanel(panel, "Authentification requise (HTTP 401).");
+      setAuthBarOpen(true, "Clé d'accès requise pour accéder à cet onglet.");
+      renderUnauthenticatedPanel(panel);
       return;
     }
     const retryBtn = el("button", { type: "button", className: "btn btn-secondary", text: "Réessayer", on: { click: () => refreshAll() } });
     panel.replaceChildren(
-      el("div", { className: "section-head" }, el("h1", { text: "Erreur de chargement" })),
-      stateBox("error", `Chargement impossible : ${err?.detail || err?.message || err}`, retryBtn),
+      el("div", { className: "section-head" }, el("h1", { text: "Chargement impossible" })),
+      stateBox("error", `Impossible d'afficher cette vue : ${err?.detail || err?.message || err}`, retryBtn),
     );
   }
 }
 
 async function refreshAll() {
+  const seq = ++state.renderSeq;
   try {
     const ok = await refreshChrome();
+    if (seq !== state.renderSeq) return;
     if (ok) await renderActiveView();
     else {
       const panel = document.getElementById("panel-content");
-      if (panel) renderUnauthenticatedPanel(panel, "Connectez un jeton Bearer local dans le bandeau ci-dessus pour ouvrir la console.");
+      if (panel) renderUnauthenticatedPanel(panel);
     }
   } catch (err) {
-    handleError(err, "Actualisation impossible");
+    if (seq === state.renderSeq) handleError(err, "Actualisation impossible");
   }
 }
 
-function buildContext() {
-  return { state, drawer, getToken: () => state.token, refreshChrome, renderActiveView, refreshAll, handleError };
+function buildContext(seq = state.renderSeq) {
+  return {
+    state,
+    drawer,
+    getToken: () => state.token,
+    isStale: () => seq !== state.renderSeq,
+    navigate: (viewName) => setActiveTab(viewName),
+    refreshChrome,
+    renderActiveView,
+    refreshAll,
+    handleError,
+  };
 }
 
 function syncTabChrome(viewName) {
@@ -182,11 +194,15 @@ function bindEvents() {
       if (nextIdx >= 0) { ev.preventDefault(); tabs[nextIdx].focus(); setActiveTab(tabs[nextIdx].dataset.view); }
     });
   });
+  for (const kpiBtn of document.querySelectorAll(".metric-card-btn[data-go-view]")) {
+    kpiBtn.addEventListener("click", () => setActiveTab(kpiBtn.dataset.goView));
+  }
   window.addEventListener("hashchange", () => {
     const target = viewFromHash();
     if (target !== state.activeView) setActiveTab(target, { updateHash: false });
   });
   document.getElementById("btn-refresh")?.addEventListener("click", () => refreshAll());
+  document.getElementById("btn-help")?.addEventListener("click", () => helpDialog?.open());
   document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
     applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
   });
@@ -198,7 +214,7 @@ function bindEvents() {
     state.token = setStoredToken("");
     const input = document.getElementById("token-input");
     if (input) input.value = "";
-    showToast("Jeton effacé de la session.", "warning");
+    showToast("Clé d'accès effacée de la session.", "warning");
     refreshAll();
   });
   document.getElementById("auth-form")?.addEventListener("submit", (ev) => {
@@ -206,14 +222,23 @@ function bindEvents() {
     const input = document.getElementById("token-input");
     state.token = setStoredToken(input ? input.value : "");
     setAuthBarOpen(false);
-    showToast("Jeton de session mis à jour.");
+    showToast("Clé d'accès enregistrée pour cette session.");
     refreshAll();
+  });
+  document.addEventListener("keydown", (ev) => {
+    const active = document.activeElement;
+    if (ev.key !== "?" || ev.ctrlKey || ev.metaKey || ev.altKey || active?.isContentEditable) return;
+    if (["input", "textarea", "select"].includes((active?.tagName || "").toLowerCase())) return;
+    if (drawer?.isOpen() || helpDialog?.isOpen() || document.getElementById("confirm-dialog")?.open) return;
+    ev.preventDefault();
+    helpDialog?.open();
   });
 }
 
 function bootstrap() {
   initTheme();
   drawer = createDrawerController();
+  helpDialog = createHelpDialogController();
   const initialView = viewFromHash();
   state.activeView = initialView;
   syncTabChrome(initialView);

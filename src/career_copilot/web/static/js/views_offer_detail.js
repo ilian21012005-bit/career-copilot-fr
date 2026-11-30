@@ -58,10 +58,18 @@ function buildWorkflowStepper(offer) {
   );
 }
 
+let detailSeq = 0;
+
+function isDrawerStale(seq, dSeq, drawer) {
+  return seq !== detailSeq || !drawer.isOpen() || (typeof drawer.getSeq === "function" && dSeq !== drawer.getSeq());
+}
+
 export async function openLetterDrawer(offerId, ctx) {
-  ctx.drawer.open(`Lettre — ${offerId}`, stateBox("loading", "Chargement de la lettre…"));
+  const seq = ++detailSeq;
+  const dSeq = ctx.drawer.open(`Lettre — ${offerId}`, stateBox("loading", "Chargement de la lettre…"));
   try {
     const data = await careerApi.getOfferLetter(ctx.getToken(), offerId);
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
     const copyBtn = el("button", {
       type: "button", className: "btn btn-primary btn-sm", text: "Copier la lettre",
       on: {
@@ -98,14 +106,17 @@ export async function openLetterDrawer(offerId, ctx) {
       ),
     );
   } catch (err) {
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
     ctx.drawer.open(`Lettre — ${offerId}`, stateBox("error", err.detail || err.message));
   }
 }
 
 export async function openInterviewPrepDrawer(offerId, ctx) {
-  ctx.drawer.open("Préparation d'entretien", stateBox("loading", "Génération du brief…"));
+  const seq = ++detailSeq;
+  const dSeq = ctx.drawer.open("Préparation d'entretien", stateBox("loading", "Génération du brief…"));
   try {
     const prep = await careerApi.getInterviewPrep(ctx.getToken(), offerId);
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
     ctx.drawer.open(
       `Entretien — ${prep.company}`,
       el(
@@ -119,6 +130,7 @@ export async function openInterviewPrepDrawer(offerId, ctx) {
       ),
     );
   } catch (err) {
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
     ctx.drawer.open("Préparation d'entretien", stateBox("error", err.detail || err.message));
   }
 }
@@ -175,10 +187,13 @@ function buildApplicationForm(offer, ctx, reloadDrawer) {
 }
 
 export async function openOfferDetailDrawer(offerId, ctx) {
-  ctx.drawer.open("Détail de l'offre", stateBox("loading", "Chargement de l'offre…"));
+  const seq = ++detailSeq;
+  const dSeq = ctx.drawer.open("Détail de l'offre", stateBox("loading", "Chargement de l'offre…"));
   try {
     const offer = await careerApi.getOffer(ctx.getToken(), offerId);
-    const reload = () => openOfferDetailDrawer(offer.id, ctx);
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
+    let contentSeq = null;
+    const reload = () => (seq === detailSeq && ctx.drawer.isOpen() && (contentSeq == null || contentSeq === ctx.drawer.getSeq?.()) ? openOfferDetailDrawer(offer.id, ctx) : undefined);
 
     const statusSel = el("select", { className: "select", id: "drawer-offer-status" }, ...statusOptions(offer.status));
     const noteInput = el("input", {
@@ -261,7 +276,7 @@ export async function openOfferDetailDrawer(offerId, ctx) {
     const textBlock = (heading, val) =>
       val ? el("div", { className: "section-block" }, el("h3", { text: heading }), el("p", { text: val })) : null;
 
-    ctx.drawer.open(
+    contentSeq = ctx.drawer.open(
       `${offer.company || "Entreprise"} — ${offer.title}`,
       el(
         "div", null,
@@ -314,6 +329,7 @@ export async function openOfferDetailDrawer(offerId, ctx) {
       ),
     );
   } catch (err) {
+    if (isDrawerStale(seq, dSeq, ctx.drawer)) return;
     ctx.drawer.open("Détail de l'offre", stateBox("error", err.detail || err.message));
   }
 }

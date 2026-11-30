@@ -422,6 +422,226 @@ assert.deepEqual(
         )
         self.assertEqual(proc.returncode, 0, f"Échec test Node views_setup.js : {proc.stderr}")
 
+    def _run_node(self, script: str, label: str) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, f"Node.js requis pour tester {label}")
+        proc = subprocess.run(  # noqa: S603
+            [str(node_bin), "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Échec test Node {label} :\n{proc.stderr}")
+
+    def test_setup_zones_labels_and_incomplete_validation(self) -> None:
+        zones_js_path = WEB_ROOT / "static" / "js" / "setup_zones.js"
+        script = f"""
+import assert from "node:assert/strict";
+const makeNode = (tag) => {{
+  let _val = "";
+  return {{
+    tag, tagName: tag.toUpperCase(), className: "", textContent: "",
+    get value() {{ return _val; }},
+    set value(v) {{ _val = v == null ? "" : String(v); }},
+    attrs: {{}}, children: [],
+    setAttribute(k, v) {{ this.attrs[k] = v; if (k === "id") this.id = v; }},
+    appendChild(c) {{ this.children.push(c); }},
+    replaceChildren(...items) {{ this.children = items; }},
+    addEventListener() {{}},
+  }};
+}};
+const walk = (n, out = []) => {{
+  if (!n || typeof n !== "object") return out;
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}};
+globalThis.document = {{ createElement: makeNode, createTextNode: (t) => ({{ text: t }}) }};
+const {{ createZoneEditor }} = await import({zones_js_path.as_uri()!r});
+const ed = createZoneEditor("Zones", [{{ name: "Lyon", department: "69", lat: 45.75, lon: 4.85, km: 25 }}], 30);
+ed.addRow(); // blank row
+const nodes = walk(ed.section);
+const labels = nodes.filter((n) => n.tag === "label");
+const inputs = nodes.filter((n) => n.tag === "input");
+assert.equal(labels.length, 10);
+for (const lbl of labels) {{
+  assert.ok(lbl.attrs.for, `Label missing for: ${{lbl.textContent}}`);
+  assert.ok(inputs.some((i) => i.attrs.id === lbl.attrs.for), `Missing input id for ${{lbl.attrs.for}}`);
+}}
+const ids = inputs.map((i) => i.attrs.id);
+assert.equal(new Set(ids).size, ids.length);
+const latInputs = inputs.filter((i) => i.attrs.id.startsWith("zone-lat-"));
+assert.ok(latInputs.every((i) => i.attrs.step === "any"));
+const detailed = ed.readZonesDetailed();
+assert.equal(detailed.zones.length, 1);
+assert.equal(detailed.incompleteCount, 1);
+assert.equal(ed.readZones().length, 1);
+"""
+        self._run_node(script, "setup_zones.js")
+
+    def test_setup_form_validation_and_help_dialog_backdrop(self) -> None:
+        setup_js_path = WEB_ROOT / "static" / "js" / "views_setup.js"
+        comp_js_path = WEB_ROOT / "static" / "js" / "components.js"
+        script = f"""
+import assert from "node:assert/strict";
+const toasts = [];
+const listeners = {{}};
+const makeNode = (tag) => {{
+  let _val = "";
+  return {{
+    tag, tagName: tag.toUpperCase(), className: "", textContent: "", checked: false,
+    get value() {{ return _val; }},
+    set value(v) {{ _val = v == null ? "" : String(v); }},
+    attrs: {{}}, children: [], listeners: {{}},
+    setAttribute(k, v) {{ this.attrs[k] = v; if (k === "id") this.id = v; }},
+    appendChild(c) {{ this.children.push(c); }},
+    replaceChildren(...items) {{ this.children = items; }},
+    addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }},
+    focus() {{}},
+  }};
+}};
+const toastRegion = makeNode("div");
+toastRegion.appendChild = (c) => toasts.push(c);
+const helpDialog = {{
+  id: "help-dialog", open: false, closed: 0,
+  addEventListener(ev, fn) {{ (listeners[ev] ||= []).push(fn); }},
+  showModal() {{ this.open = true; }},
+  close() {{ this.open = false; this.closed += 1; }},
+  getBoundingClientRect() {{ return {{ left: 100, right: 500, top: 100, bottom: 400 }}; }},
+}};
+const elements = new Map([["toast-region", toastRegion], ["help-dialog", helpDialog], ["help-close", makeNode("button")]]);
+globalThis.window = {{ setTimeout: () => 1, clearTimeout() {{}}, localStorage: {{ getItem: () => "", setItem() {{}} }} }};
+globalThis.document = {{
+  activeElement: null, documentElement: {{ dataset: {{}} }},
+  getElementById: (id) => elements.get(id) ?? null,
+  createElement: makeNode, createTextNode: (t) => ({{ text: t }}),
+}};
+globalThis.fetch = async () => ({{
+  ok: true,
+  json: async () => ({{
+    preset: "it_infra_cyber", contracts: ["stage"], zone_preset: "standalone_example",
+    job_radius_km: 15, min_score: 70, daily_target: 10, daily_max: 20,
+    zones: [{{ name: "Lyon", department: "69", lat: 45.75, lon: 4.85, km: 30 }}],
+    job_zones: [], job_availability: {{ max_weekly_hours: 24 }}, facts_count: 1, skills_count: 1, configured: true,
+  }}),
+}});
+const {{ createHelpDialogController }} = await import({comp_js_path.as_uri()!r});
+const help = createHelpDialogController();
+help.open();
+listeners.click.forEach((fn) => fn({{ target: helpDialog, clientX: 105, clientY: 105 }}));
+assert.equal(helpDialog.closed, 0);
+listeners.click.forEach((fn) => fn({{ target: helpDialog, clientX: 50, clientY: 50 }}));
+assert.equal(helpDialog.closed, 1);
+
+const {{ renderSetupView }} = await import({setup_js_path.as_uri()!r});
+const container = makeNode("section");
+await renderSetupView(container, {{ getToken: () => "tok", isStale: () => false, refreshAll: async () => {{}}, handleError: () => {{}} }});
+const form = container.children.find((n) => n.tag === "form");
+assert.equal(form.attrs.novalidate, "");
+const findById = (n, id) => (n?.attrs?.id === id ? n : (n?.children || []).map((c) => findById(c, id)).find(Boolean));
+assert.equal(findById(form, "s-radius").attrs.step, "any");
+assert.equal(findById(form, "s-target").attrs.max, "100");
+assert.equal(findById(form, "s-max").attrs.max, "200");
+findById(form, "s-minscore").value = "";
+await form.listeners.submit[0]({{ preventDefault() {{}} }});
+assert.ok(toasts.some((t) => t.children?.[0]?.textContent?.includes("Score minimum")));
+"""
+        self._run_node(script, "views_setup.js + components.js")
+
+    def test_async_drawer_and_offer_shortcuts_and_status_sync(self) -> None:
+        detail_js_path = WEB_ROOT / "static" / "js" / "views_offer_detail.js"
+        offers_js_path = WEB_ROOT / "static" / "js" / "views_offers.js"
+        dom_js_path = WEB_ROOT / "static" / "js" / "dom.js"
+        script = f"""
+import assert from "node:assert/strict";
+const docListeners = {{}};
+const makeNode = (tag) => ({{
+  tag, tagName: tag.toUpperCase(), className: "", textContent: "", value: "", hidden: false,
+  attrs: {{}}, dataset: {{}}, children: [], listeners: {{}},
+  classList: {{ add() {{}}, remove() {{}}, toggle() {{}} }},
+  setAttribute(k, v) {{ this.attrs[k] = v; if (k === "id") this.id = v; }},
+  appendChild(c) {{ this.children.push(c); }},
+  replaceChildren(...items) {{ this.children = items; }},
+  addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }},
+  querySelectorAll() {{ return []; }},
+  hasAttribute() {{ return false; }},
+  focus() {{}},
+  scrollIntoView() {{}},
+}});
+const elements = new Map([
+  ["detail-drawer", makeNode("div")], ["drawer-title", makeNode("h2")],
+  ["drawer-body", makeNode("div")], ["drawer-close", makeNode("button")],
+  ["toast-region", makeNode("div")], ["panel-content", makeNode("section")],
+]);
+elements.get("detail-drawer").hidden = true;
+globalThis.window = {{ setTimeout: () => 1, clearTimeout() {{}} }};
+globalThis.document = {{
+  activeElement: null, body: {{ classList: {{ add() {{}}, remove() {{}} }} }},
+  getElementById: (id) => elements.get(id) ?? null,
+  querySelector: () => null,
+  querySelectorAll: () => [{{ dataset: {{ offerId: "o1" }}, classList: {{ toggle() {{}} }}, scrollIntoView() {{}} }}],
+  addEventListener(ev, fn) {{ (docListeners[ev] ||= []).push(fn); }},
+  createElement: makeNode, createTextNode: (t) => ({{ text: t }}),
+}};
+const deferred = () => {{ let res; const p = new Promise((r) => {{ res = r; }}); return {{ p, res }}; }};
+const d1 = deferred(); const d2 = deferred();
+let patchCount = 0;
+globalThis.fetch = async (url, opts) => {{
+  if (url === "/api/v1/offers/o1") return d1.p;
+  if (url === "/api/v1/offers/o2") return d2.p;
+  if (url.startsWith("/api/v1/offers?")) return {{ ok: true, json: async () => ({{ total: 1, items: [{{ id: "o1", title: "Dev", status: "new", score: 85, notes: "" }}] }}) }};
+  if (url.endsWith("/status") && opts?.method === "PATCH") {{
+    patchCount += 1;
+    if (patchCount === 1) return {{ ok: true, json: async () => ({{ ok: true }}) }};
+    return {{ ok: false, status: 500, statusText: "Err", text: async () => JSON.stringify({{ detail: "fail" }}) }};
+  }}
+  throw new Error("Unexpected fetch: " + url);
+}};
+const {{ createDrawerController }} = await import({dom_js_path.as_uri()!r});
+const {{ openOfferDetailDrawer }} = await import({detail_js_path.as_uri()!r});
+const {{ renderOffersView }} = await import({offers_js_path.as_uri()!r});
+const drawer = createDrawerController();
+const ctx = {{ state: {{ activeView: "offers", offerFilters: {{}}, zones: [] }}, drawer, getToken: () => "t", isStale: () => false, renderActiveView() {{}}, refreshChrome: async () => true, handleError() {{}} }};
+// Escape before resolve must not reopen drawer
+const pEscape = openOfferDetailDrawer("o1", ctx);
+drawer.close();
+d1.res({{ ok: true, json: async () => ({{ id: "o1", title: "Offre 1", status: "new", score: 80, reasons: [], gaps: [] }}) }});
+await pEscape;
+assert.equal(drawer.isOpen(), false);
+// Out-of-order: open o1 (slow) then o2 (fast) -> o1 must not overwrite o2
+const d1Slow = deferred();
+const origFetch = globalThis.fetch;
+globalThis.fetch = async (url, opts) => (url === "/api/v1/offers/o1" ? d1Slow.p : origFetch(url, opts));
+const p1 = openOfferDetailDrawer("o1", ctx);
+const p2 = openOfferDetailDrawer("o2", ctx);
+d2.res({{ ok: true, json: async () => ({{ id: "o2", company: "Beta", title: "Offre 2", status: "new", score: 90, reasons: [], gaps: [] }}) }});
+await p2;
+d1Slow.res({{ ok: true, json: async () => ({{ id: "o1", company: "Alpha", title: "Offre 1", status: "new", score: 80, reasons: [], gaps: [] }}) }});
+await p1;
+assert.equal(elements.get("drawer-title").textContent, "Beta — Offre 2");
+drawer.close();
+globalThis.fetch = origFetch;
+// Inline status sync & shortcut guards
+const panel = elements.get("panel-content");
+await renderOffersView(panel, ctx);
+const findSelect = (n) => (n?.tag === "select" && n.attrs["aria-label"]?.startsWith("Statut de") ? n : (n?.children || []).map(findSelect).find(Boolean));
+const sel = findSelect(panel);
+sel.value = "shortlist";
+await sel.listeners.change[0]();
+sel.value = "applied";
+await sel.listeners.change[0]();
+assert.equal(sel.value, "shortlist");
+// Shortcut guards: j selects row, Enter on button does not open drawer, isContentEditable ignored
+docListeners.keydown.forEach((fn) => fn({{ key: "j", preventDefault() {{}} }}));
+globalThis.document.activeElement = {{ tagName: "BUTTON", closest: () => ({{}}) }};
+docListeners.keydown.forEach((fn) => fn({{ key: "Enter", preventDefault() {{}} }}));
+assert.equal(drawer.isOpen(), false);
+globalThis.document.activeElement = {{ tagName: "DIV", isContentEditable: true }};
+docListeners.keydown.forEach((fn) => fn({{ key: "o", preventDefault() {{}} }}));
+assert.equal(drawer.isOpen(), false);
+"""
+        self._run_node(script, "views_offer_detail.js + views_offers.js")
+
 
 if __name__ == "__main__":
     unittest.main()

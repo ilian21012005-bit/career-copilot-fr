@@ -1,6 +1,6 @@
 /** Reusable accessible UI components: score tiers, responsive tables, chips, pagination, confirm dialog. */
 
-import { el } from "./dom.js";
+import { el, showToast } from "./dom.js";
 
 export function scoreTierMeta(score) {
   const num = Number(score || 0);
@@ -9,13 +9,20 @@ export function scoreTierMeta(score) {
   return ["○", "neutral"];
 }
 
-export function scoreBadge(score) {
+export function formatDistanceKm(km) {
+  if (km === null || km === undefined || km === "") return "";
+  const num = Number(km);
+  if (!Number.isFinite(num)) return "";
+  return `${num.toLocaleString("fr-FR", { maximumFractionDigits: 1 })} km`;
+}
+
+export function scoreBadge(score, compact = false) {
   const num = Math.max(0, Math.min(100, Number(score || 0)));
   const [symbol, tone] = scoreTierMeta(num);
   return el("span", {
     className: `score-pill badge-${tone}`,
     title: `Score ${num}/100`,
-    text: `${symbol} ${num}/100`,
+    text: compact ? `${symbol} ${num}` : `${symbol} ${num}/100`,
   });
 }
 
@@ -170,4 +177,70 @@ export function initTheme() {
     saved = "dark";
   }
   applyTheme(saved === "dark" ? "dark" : "light");
+}
+
+export function createHelpDialogController() {
+  const dialog = document.getElementById("help-dialog");
+  const closeBtn = document.getElementById("help-close");
+  let previousFocus = null;
+
+  const restoreFocus = () => {
+    const fallback = document.getElementById("btn-help") || document.getElementById("panel-content");
+    const target = previousFocus && previousFocus.isConnected && typeof previousFocus.focus === "function" ? previousFocus : fallback;
+    if (target && typeof target.focus === "function") target.focus();
+    previousFocus = null;
+  };
+
+  dialog?.addEventListener("close", restoreFocus);
+  closeBtn?.addEventListener("click", () => dialog?.close());
+  dialog?.addEventListener("click", (ev) => {
+    if (ev.target !== dialog || typeof dialog.getBoundingClientRect !== "function") return;
+    const r = dialog.getBoundingClientRect();
+    const inside = ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  });
+
+  const open = () => {
+    if (!dialog || dialog.open || typeof dialog.showModal !== "function") return;
+    previousFocus = document.activeElement;
+    dialog.showModal();
+    closeBtn?.focus();
+  };
+  return { open, isOpen: () => Boolean(dialog?.open) };
+}
+
+export function buildWelcomeCard({ onOpenAuth, onOpenHelp }) {
+  const cmd = "cat bot/data/career-copilot-token";
+  const copyBtn = el("button", {
+    type: "button",
+    className: "btn btn-secondary btn-sm",
+    text: "Copier",
+    on: {
+      click: async () => {
+        try {
+          await navigator.clipboard.writeText(cmd);
+          showToast("Commande copiée.");
+        } catch {
+          showToast("Copie manuelle requise.", "warning");
+        }
+      },
+    },
+  });
+  return el(
+    "div",
+    { className: "welcome-card" },
+    el("h1", { text: "Bienvenue sur Career Copilot" }),
+    el("p", {
+      className: "muted",
+      text: "Votre espace local pour trier vos offres de stage, d'alternance et de job étudiant, préparer vos dossiers et suivre vos candidatures sans quitter votre ordinateur.",
+    }),
+    el("p", { text: "Pour déverrouiller vos données locales, lisez votre clé d'accès dans un terminal :" }),
+    el("div", { className: "welcome-snippet" }, el("code", { className: "mono", text: cmd }), copyBtn),
+    el(
+      "div",
+      { className: "action-row" },
+      el("button", { type: "button", className: "btn btn-primary", text: "Entrer ma clé d'accès", on: { click: onOpenAuth } }),
+      el("button", { type: "button", className: "btn btn-secondary", text: "? Aide", on: { click: onOpenHelp } }),
+    ),
+  );
 }
