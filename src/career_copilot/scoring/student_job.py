@@ -67,7 +67,12 @@ def evaluate_student_job_location(
     nearest, raw_dist = geo.nearest_zone(float(lat), float(lon), campaign="job")
     dist = round(raw_dist, 1)
     zone_name = str(nearest["name"])
-    zone_radius = float(nearest.get("km") or basins_mod.JOB_RADIUS_KM)
+    has_explicit_job_zones = bool(getattr(basins_mod, "JOB_ZONES", ()))
+    zone_radius = (
+        float(nearest.get("km") or basins_mod.JOB_RADIUS_KM)
+        if has_explicit_job_zones
+        else float(basins_mod.JOB_RADIUS_KM)
+    )
     if dist <= zone_radius:
         place_points, rejected_place, loc_status = 15, False, "in_zone"
         place_reason = (
@@ -104,7 +109,11 @@ def evaluate_student_job_contract(
     }
     if any(w in f"{folded_contract} {folded_title}" for w in ("alternance", "apprentissage")):
         return 0, "alternance / apprentissage incompatible", True
-    if flt.excluded(full_text) or any(fold(w) in folded_title for w in flt.JOB_REJECT):
+    if (
+        flt.excluded(full_text)
+        or flt.too_senior(offer.title)
+        or flt._matches_job_reject(folded_title)
+    ):
         return 0, "poste écarté des critères job étudiant", True
     extra_reject = avail.get("extra_reject_keywords") or ()
     if any(fold(str(kw)) in folded_text for kw in extra_reject if kw):
@@ -115,11 +124,12 @@ def evaluate_student_job_contract(
         return 0, "travail le dimanche requis (exclu par les disponibilités)", True
     if flt._incompatible_job_contract(target_dict, folded_title, folded_text):
         return 0, "contrat ou horaires incompatibles avec les disponibilités", True
-    if not any(fold(w) in folded_title for w in (*flt.JOB_MUST, "job etudiant", "etudiant")):
+    if not flt.matches_job_title(offer.title):
         return 0, "intitulé hors job étudiant ciblé", True
     sanitized_text = flt._strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())
     explicit_signals = (
         *flt.PART_TIME_SIGNALS,
+        *flt.SCHEDULE_HINT_SIGNALS,
         *flt.HOLIDAY_SEASONAL_SIGNALS,
         "etudiant",
         "etudiante",

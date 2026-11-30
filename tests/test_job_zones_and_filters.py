@@ -112,6 +112,21 @@ class JobZonesAndFilteringTest(unittest.TestCase):
         self.assertFalse(
             filters.job_candidate_ok("Employé polyvalent téléprospection", cfg=self.cfg)
         )
+        # Valid retail/food student jobs must NOT be blocked by bounded acronyms ("ime", etc.)
+        self.assertTrue(
+            filters.job_candidate_ok(
+                "Employé libre-service alimentaire H/F",
+                "Temps partiel 15h samedi.",
+                cfg=self.cfg,
+            )
+        )
+        self.assertTrue(
+            filters.job_candidate_ok(
+                "Vendeur rayon primeur - Part-time",
+                "Contrat étudiant 12h.",
+                cfg=self.cfg,
+            )
+        )
 
         # Mandatory Sunday rejected, negated Sunday allowed
         self.assertFalse(
@@ -129,6 +144,16 @@ class JobZonesAndFilteringTest(unittest.TestCase):
             )
         )
 
+        # Day mention ("samedi") must NOT suppress CDI / 35h rejection
+        self.assertFalse(
+            filters.job_candidate_ok(
+                "Vendeur polyvalent H/F",
+                "CDI 35h temps plein, travail du mardi au samedi.",
+                "CDI",
+                cfg=self.cfg,
+            )
+        )
+
         # Long weekday shift & >24h rejected when exclude_long_weekday_shifts=True
         self.assertFalse(
             filters.job_candidate_ok(
@@ -141,6 +166,13 @@ class JobZonesAndFilteringTest(unittest.TestCase):
             filters.job_candidate_ok(
                 "Employé de rayon H/F",
                 "Contrat 30h par semaine.",
+                cfg=self.cfg,
+            )
+        )
+        self.assertFalse(
+            filters.job_candidate_ok(
+                "Employé de rayon H/F",
+                "Contrat 25h-35h/semaine.",
                 cfg=self.cfg,
             )
         )
@@ -233,9 +265,11 @@ class JobZonesAndFilteringTest(unittest.TestCase):
                 "zone_preset": "standalone_example",
                 "job_radius_km": 10.0,
                 "job_zones": [{"name": "Paris", "lat": 48.8566, "lon": 2.3522}],
+                "job_availability": {"max_weekly_hours": None},
             }
         )
         self.assertEqual(normalized["job_zones"][0]["km"], 10.0)
+        self.assertEqual(normalized["job_availability"]["max_weekly_hours"], 24)
 
 
 if __name__ == "__main__":

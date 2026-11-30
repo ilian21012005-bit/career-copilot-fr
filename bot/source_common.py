@@ -126,13 +126,9 @@ def _clean_single_city_chunk(chunk: str) -> str:
     folded = _fold(text)
     if folded in _AMBIGUOUS_LOCATION_TOKENS:
         return ""
-    if re.match(
-        r"^paris(?:\s+\d{1,2}(?:e|er|ere|eme)?)?(?:\s+arrondissement)?$", folded
-    ):
+    if re.match(r"^paris(?:\s+\d{1,2}(?:e|er|ere|eme)?)?(?:\s+arrondissement)?$", folded):
         return "Paris"
-    if re.match(
-        r"^\d{1,2}(?:e|er|ere|eme)?\s+arrondissement(?:\s+de\s+paris)?$", folded
-    ):
+    if re.match(r"^\d{1,2}(?:e|er|ere|eme)?\s+arrondissement(?:\s+de\s+paris)?$", folded):
         return "Paris" if "paris" in folded else ""
     folded_key = re.sub(r"[-'’]+", " ", folded).strip()
     if folded_key in _CITY_ALIASES:
@@ -325,9 +321,7 @@ def build_offer(
     notes: str = "",
 ) -> dict:
     """Construit une offre normalisée au schéma commun de main.py."""
-    compact_text = " ".join(
-        part for part in (title, company, city, description) if part
-    )
+    compact_text = " ".join(part for part in (title, company, city, description) if part)
     folded_contract = _fold(f"{contract_type} {title}")
     is_alt = any(
         tok in folded_contract
@@ -403,13 +397,12 @@ def _ingest_offers_to_store(raw_offers: list[dict], *, campaign: str) -> int:
             else (str(raw.get("campaign") or campaign))
         )
         zone = _best_matching_zone(raw, eff_campaign)
-        if zone is None and raw.get("origin_lat") is not None and raw.get("origin_lon") is not None:
-            zone = {"lat": raw["origin_lat"], "lon": raw["origin_lon"], "km": 30}
         if zone is None:
             continue
         candidate = dict(raw)
         candidate["origin_lat"] = zone["lat"]
         candidate["origin_lon"] = zone["lon"]
+        candidate["origin_km"] = zone["km"]
         filter_kind = "stage" if eff_campaign in ("stage", "alternance") else "job"
         if not filters.keep(candidate, filter_kind):
             continue
@@ -439,10 +432,9 @@ def _ingest_offers_to_store(raw_offers: list[dict], *, campaign: str) -> int:
         if result.rejected:
             continue
         store.save_offer(offer, result)
-        capability = (
-            str(raw.get("apply_capability") or "").strip()
-            or partner_deep.apply_capability_for("unknown", offer.url)
-        )
+        capability = str(
+            raw.get("apply_capability") or ""
+        ).strip() or partner_deep.apply_capability_for("unknown", offer.url)
         if capability:
             if hasattr(store, "set_apply_capability"):
                 store.set_apply_capability(offer.id, capability, only_if_empty=True)

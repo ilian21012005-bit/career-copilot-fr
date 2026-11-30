@@ -82,13 +82,9 @@ def resolve_document_paths(
         ),
     }
 
-    stage_pdf = _existing_document(
-        data_dir, "CV-*-Stage*.pdf", "CV-candidat-Stage.pdf"
-    )
+    stage_pdf = _existing_document(data_dir, "CV-*-Stage*.pdf", "CV-candidat-Stage.pdf")
     cv_pdf = {
-        "job": _existing_document(
-            data_dir, "CV-*-Job*.pdf", "CV-candidat-Job.pdf"
-        ),
+        "job": _existing_document(data_dir, "CV-*-Job*.pdf", "CV-candidat-Job.pdf"),
         "stage": stage_pdf,
         "alternance": _alternance_document(
             (data_dir,),
@@ -248,9 +244,7 @@ def _clean_km(value: float) -> int | float:
 
 
 def _build_zones(cfg: candidate_config.CandidateProfileConfig) -> dict[str, list[dict]]:
-    stage_km = _clean_km(
-        max((float(z.get("km", 30.0)) for z in cfg.zones), default=30.0)
-    )
+    stage_km = _clean_km(max((float(z.get("km", 30.0)) for z in cfg.zones), default=30.0))
     job_km = _clean_km(float(cfg.job_radius_km))
     stage_zones = [
         {
@@ -320,9 +314,7 @@ def sync_from_profile(
     STAGE_ROME_FALLBACK[:] = list(profile.preset.rome_codes)
     STAGE_MUST = tuple(profile.preset.stage_must)
     EXCLUSIONS = tuple(
-        dict.fromkeys(
-            (*BASE_EXCLUSIONS, *(kw for kw in profile.custom_exclude_keywords if kw))
-        )
+        dict.fromkeys((*BASE_EXCLUSIONS, *(kw for kw in profile.custom_exclude_keywords if kw)))
     )
     return profile
 
@@ -363,10 +355,6 @@ def load_env() -> dict[str, str]:
 def is_commercial_safe(env: dict[str, str] | None = None) -> bool:
     """Indique si l'instance tourne en mode commercial strict (désactive LBA et scrapers hors-CGU)."""
     cfg = env if env is not None else os.environ
-    comm = str(
-        cfg.get("COMMERCIAL_SAFE") or os.getenv("COMMERCIAL_SAFE", "0")
-    ).strip().lower()
-    edition = str(
-        cfg.get("CAREER_EDITION") or os.getenv("CAREER_EDITION", "")
-    ).strip().lower()
+    comm = str(cfg.get("COMMERCIAL_SAFE") or os.getenv("COMMERCIAL_SAFE", "0")).strip().lower()
+    edition = str(cfg.get("CAREER_EDITION") or os.getenv("CAREER_EDITION", "")).strip().lower()
     return comm in {"1", "true", "yes", "on", "oui"} or edition == "commercial"

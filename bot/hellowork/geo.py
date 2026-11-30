@@ -46,10 +46,7 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     p1, p2 = math.radians(lat1), math.radians(lat2)
     dphi = math.radians(lat2 - lat1)
     dlambda = math.radians(lon2 - lon1)
-    a = (
-        math.sin(dphi / 2) ** 2
-        + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
-    )
+    a = math.sin(dphi / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dlambda / 2) ** 2
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(min(1.0, a)))
 
 
@@ -66,9 +63,7 @@ def _default_radius_for_campaign(campaign: str = "stage") -> float:
     return float(basins_mod.RADIUS_KM)
 
 
-def distances_to_zones(
-    lat: float, lon: float, *, campaign: str = "stage"
-) -> dict[str, float]:
+def distances_to_zones(lat: float, lon: float, *, campaign: str = "stage") -> dict[str, float]:
     """Distance à vol d'oiseau vers chaque centre de bassin."""
     return {
         zone["name"]: round(haversine_km(lat, lon, zone["lat"], zone["lon"]), 1)
@@ -78,17 +73,22 @@ def distances_to_zones(
 
 def _zone_radius_map(*, campaign: str = "stage") -> dict[str, float]:
     default_km = _default_radius_for_campaign(campaign)
+    has_explicit_job = campaign == "job" and bool(getattr(basins_mod, "JOB_ZONES", ()))
     return {
-        str(zone.get("name") or ""): float(zone.get("km") or default_km)
+        str(zone.get("name") or ""): (
+            float(zone.get("km") or default_km)
+            if campaign != "job" or has_explicit_job
+            else default_km
+        )
         for zone in _zones_for_campaign(campaign)
     }
 
 
-def nearest_zone(
-    lat: float, lon: float, *, campaign: str = "stage"
-) -> tuple[dict, float]:
+def nearest_zone(lat: float, lon: float, *, campaign: str = "stage") -> tuple[dict, float]:
     """Centre le plus proche et distance à vol d'oiseau."""
     zones = _zones_for_campaign(campaign)
+    if not zones:
+        return {"name": "", "lat": lat, "lon": lon, "km": 0.0}, float("inf")
     best = zones[0]
     best_km = haversine_km(lat, lon, best["lat"], best["lon"])
     for zone in zones[1:]:
@@ -98,16 +98,15 @@ def nearest_zone(
     return best, best_km
 
 
-def locate(
-    lat: float | None, lon: None | float, *, campaign: str = "stage"
-) -> dict:
+def locate(lat: float | None, lon: None | float, *, campaign: str = "stage") -> dict:
     """Zone la plus proche, distances vers les bassins, statut.
 
     `zone` = bassin le plus proche (même hors rayon) pour l'affichage.
     `basins` = bassins réellement dans le rayon individuel de chaque zone.
     `distance_km` = distance vers le bassin le plus proche.
     """
-    if lat is None or lon is None:
+    zones = _zones_for_campaign(campaign)
+    if lat is None or lon is None or not zones:
         return {
             "zone": "",
             "distance_km": None,
@@ -120,11 +119,7 @@ def locate(
     zone, distance = nearest_zone(lat_f, lon_f, campaign=campaign)
     radii = _zone_radius_map(campaign=campaign)
     default_km = _default_radius_for_campaign(campaign)
-    basins = [
-        name
-        for name, km in distances.items()
-        if km <= radii.get(name, default_km)
-    ]
+    basins = [name for name, km in distances.items() if km <= radii.get(name, default_km)]
     inside = bool(basins)
     return {
         "zone": zone["name"],
@@ -250,9 +245,7 @@ def geocode_with_status(
     return point, status
 
 
-def geocode(
-    city: str, department: str = "", *, network: bool = True
-) -> tuple[float, float] | None:
+def geocode(city: str, department: str = "", *, network: bool = True) -> tuple[float, float] | None:
     """Coordonnées d'une commune via la Base Adresse Nationale (data.geopf.fr/geocodage).
 
     network=False : lecture cache locale uniquement (dashboard rapide, pas d'appel BAN).
@@ -261,16 +254,12 @@ def geocode(
     return point
 
 
-def _query_ban_detailed(
-    name: str, department: str
-) -> tuple[tuple[float, float] | None, str]:
+def _query_ban_detailed(name: str, department: str) -> tuple[tuple[float, float] | None, str]:
     params = urllib.parse.urlencode({"q": name, "limit": 5, "type": "municipality"})
     try:
         status, payload = public_network.get_json(
             BAN_URL + "?" + params,
-            headers={
-                "User-Agent": "Career-Copilot/3.0 (geocodage de communes)"
-            },
+            headers={"User-Agent": "Career-Copilot/3.0 (geocodage de communes)"},
             timeout=15,
             max_bytes=1 * 1024 * 1024,
         )
@@ -287,9 +276,7 @@ def _query_ban_detailed(
             continue
         prop_name = properties.get("name") or ""
         prop_city = properties.get("city") or ""
-        if not (
-            _same_name(prop_name, name) or (prop_city and _same_name(prop_city, name))
-        ):
+        if not (_same_name(prop_name, name) or (prop_city and _same_name(prop_city, name))):
             continue
         candidates.append(
             {
@@ -358,30 +345,132 @@ def _extract_dept_hint(city: str) -> str:
 
 
 _FALLBACK_COMMUNES: dict[str, dict[str, object]] = {
-    "angers": {"name": "Angers", "department": "49", "insee": "49007", "lat": 47.4784, "lon": -0.5632},
+    "angers": {
+        "name": "Angers",
+        "department": "49",
+        "insee": "49007",
+        "lat": 47.4784,
+        "lon": -0.5632,
+    },
     "dijon": {"name": "Dijon", "department": "21", "insee": "21231", "lat": 47.3220, "lon": 5.0415},
-    "clermont ferrand": {"name": "Clermont-Ferrand", "department": "63", "insee": "63113", "lat": 45.7772, "lon": 3.0870},
+    "clermont ferrand": {
+        "name": "Clermont-Ferrand",
+        "department": "63",
+        "insee": "63113",
+        "lat": 45.7772,
+        "lon": 3.0870,
+    },
     "tours": {"name": "Tours", "department": "37", "insee": "37261", "lat": 47.3941, "lon": 0.6848},
     "rouen": {"name": "Rouen", "department": "76", "insee": "76540", "lat": 49.4432, "lon": 1.0999},
     "caen": {"name": "Caen", "department": "14", "insee": "14118", "lat": 49.1829, "lon": -0.3707},
     "reims": {"name": "Reims", "department": "51", "insee": "51454", "lat": 49.2583, "lon": 4.0317},
     "metz": {"name": "Metz", "department": "57", "insee": "57463", "lat": 49.1193, "lon": 6.1757},
-    "orleans": {"name": "Orléans", "department": "45", "insee": "45234", "lat": 47.9029, "lon": 1.9093},
-    "amiens": {"name": "Amiens", "department": "80", "insee": "80021", "lat": 49.8941, "lon": 2.2958},
-    "brest": {"name": "Brest", "department": "29", "insee": "29019", "lat": 48.3904, "lon": -4.4861},
-    "limoges": {"name": "Limoges", "department": "87", "insee": "87085", "lat": 45.8336, "lon": 1.2611},
-    "besancon": {"name": "Besançon", "department": "25", "insee": "25056", "lat": 47.2378, "lon": 6.0241},
-    "perpignan": {"name": "Perpignan", "department": "66", "insee": "66136", "lat": 42.6887, "lon": 2.8948},
+    "orleans": {
+        "name": "Orléans",
+        "department": "45",
+        "insee": "45234",
+        "lat": 47.9029,
+        "lon": 1.9093,
+    },
+    "amiens": {
+        "name": "Amiens",
+        "department": "80",
+        "insee": "80021",
+        "lat": 49.8941,
+        "lon": 2.2958,
+    },
+    "brest": {
+        "name": "Brest",
+        "department": "29",
+        "insee": "29019",
+        "lat": 48.3904,
+        "lon": -4.4861,
+    },
+    "limoges": {
+        "name": "Limoges",
+        "department": "87",
+        "insee": "87085",
+        "lat": 45.8336,
+        "lon": 1.2611,
+    },
+    "besancon": {
+        "name": "Besançon",
+        "department": "25",
+        "insee": "25056",
+        "lat": 47.2378,
+        "lon": 6.0241,
+    },
+    "perpignan": {
+        "name": "Perpignan",
+        "department": "66",
+        "insee": "66136",
+        "lat": 42.6887,
+        "lon": 2.8948,
+    },
     "pau": {"name": "Pau", "department": "64", "insee": "64445", "lat": 43.2951, "lon": -0.3708},
-    "la rochelle": {"name": "La Rochelle", "department": "17", "insee": "17300", "lat": 46.1603, "lon": -1.1511},
-    "poitiers": {"name": "Poitiers", "department": "86", "insee": "86194", "lat": 46.5802, "lon": 0.3404},
-    "ajaccio": {"name": "Ajaccio", "department": "2A", "insee": "2A004", "lat": 41.9192, "lon": 8.7386},
-    "bastia": {"name": "Bastia", "department": "2B", "insee": "2B033", "lat": 42.6973, "lon": 9.4509},
-    "saint denis": {"name": "Saint-Denis", "department": "974", "insee": "97411", "lat": -20.8823, "lon": 55.4504},
-    "fort de france": {"name": "Fort-de-France", "department": "972", "insee": "97209", "lat": 14.6161, "lon": -61.0588},
-    "pointe a pitre": {"name": "Pointe-à-Pitre", "department": "971", "insee": "97120", "lat": 16.2412, "lon": -61.5361},
-    "cayenne": {"name": "Cayenne", "department": "973", "insee": "97302", "lat": 4.9372, "lon": -52.3260},
-    "mamoudzou": {"name": "Mamoudzou", "department": "976", "insee": "97611", "lat": -12.7806, "lon": 45.2278},
+    "la rochelle": {
+        "name": "La Rochelle",
+        "department": "17",
+        "insee": "17300",
+        "lat": 46.1603,
+        "lon": -1.1511,
+    },
+    "poitiers": {
+        "name": "Poitiers",
+        "department": "86",
+        "insee": "86194",
+        "lat": 46.5802,
+        "lon": 0.3404,
+    },
+    "ajaccio": {
+        "name": "Ajaccio",
+        "department": "2A",
+        "insee": "2A004",
+        "lat": 41.9192,
+        "lon": 8.7386,
+    },
+    "bastia": {
+        "name": "Bastia",
+        "department": "2B",
+        "insee": "2B033",
+        "lat": 42.6973,
+        "lon": 9.4509,
+    },
+    "saint denis": {
+        "name": "Saint-Denis",
+        "department": "974",
+        "insee": "97411",
+        "lat": -20.8823,
+        "lon": 55.4504,
+    },
+    "fort de france": {
+        "name": "Fort-de-France",
+        "department": "972",
+        "insee": "97209",
+        "lat": 14.6161,
+        "lon": -61.0588,
+    },
+    "pointe a pitre": {
+        "name": "Pointe-à-Pitre",
+        "department": "971",
+        "insee": "97120",
+        "lat": 16.2412,
+        "lon": -61.5361,
+    },
+    "cayenne": {
+        "name": "Cayenne",
+        "department": "973",
+        "insee": "97302",
+        "lat": 4.9372,
+        "lon": -52.3260,
+    },
+    "mamoudzou": {
+        "name": "Mamoudzou",
+        "department": "976",
+        "insee": "97611",
+        "lat": -12.7806,
+        "lon": 45.2278,
+    },
 }
 
 

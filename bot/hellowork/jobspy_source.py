@@ -84,9 +84,8 @@ STAGE_LOCATIONS = (
     "Bordeaux 33",
 )
 
-JOB_LOCATIONS = (
-    "Paris 75",
-)
+JOB_LOCATIONS = ("Paris 75",)
+
 
 def _per_run(value: str, default: int, total: int) -> int:
     """Borne le nombre de bassins interrogés par exécution (rotation quotidienne)."""
@@ -141,44 +140,157 @@ def _offer_id(site: str, url: str, title: str, company: str) -> str:
 
 
 TARGET_KEEP = (
-    "cyber", "soc", "siem", "securite", "sécurité", "reseau", "réseau", "reseaux",
-    "infrastructure", "sysadmin", "administrateur systeme", "administrateur reseaux",
-    "administrateur systemes", "pentest", "blue team", "red team", "edr",
-    "active directory", "cloud sec", "forensic", "incident", "pare-feu", "firewall",
-    "supervision", "technicien reseau", "technicien reseaux",
-    "devops", "devsecops", "devsec", "ci/cd", "cicd", "kubernetes", "k8s",
-    "docker", "ansible", "terraform", "gitlab ci", "jenkins", "aws", "azure",
-    "cloud", "automatisation", "sre", "observabilite", "observabilité",
-    "prometheus", "grafana",
-    "support informatique", "support technique", "helpdesk", "technicien informatique",
-    "qualite", "qualité", "test logiciel", "recette", "validation", "qa",
-    "base de donnees", "base de données", "sql", "business intelligence",
-    "itsm", "gestion des incidents", "gestion de parc", "mdm", "deploiement poste",
-    "support applicatif", "support utilisateurs", "support utilisateur", "service desk",
-    "administration de bases", "data analyst", "reporting", "analyse fonctionnelle",
-    "systeme d'information", "systemes d'information", "système d'information",
-    "systèmes d'information", "analyste fonctionnel", "gouvernance", "gestion de projet",
-    "hpc", "calcul haute performance", "informatique industrielle", "systemes embarques",
-    "systèmes embarqués", "informatique embarquée", "exploitation informatique",
-    "virtualisation", "vmware", "proxmox", "linux", "windows server", "mco",
-    "ebios", "grc", "iso 27001", "nis2", "audit informatique", "conformite", "conformité",
+    "cyber",
+    "soc",
+    "siem",
+    "securite",
+    "sécurité",
+    "reseau",
+    "réseau",
+    "reseaux",
+    "infrastructure",
+    "sysadmin",
+    "administrateur systeme",
+    "administrateur reseaux",
+    "administrateur systemes",
+    "pentest",
+    "blue team",
+    "red team",
+    "edr",
+    "active directory",
+    "cloud sec",
+    "forensic",
+    "incident",
+    "pare-feu",
+    "firewall",
+    "supervision",
+    "technicien reseau",
+    "technicien reseaux",
+    "devops",
+    "devsecops",
+    "devsec",
+    "ci/cd",
+    "cicd",
+    "kubernetes",
+    "k8s",
+    "docker",
+    "ansible",
+    "terraform",
+    "gitlab ci",
+    "jenkins",
+    "aws",
+    "azure",
+    "cloud",
+    "automatisation",
+    "sre",
+    "observabilite",
+    "observabilité",
+    "prometheus",
+    "grafana",
+    "support informatique",
+    "support technique",
+    "helpdesk",
+    "technicien informatique",
+    "qualite",
+    "qualité",
+    "test logiciel",
+    "recette",
+    "validation",
+    "qa",
+    "base de donnees",
+    "base de données",
+    "sql",
+    "business intelligence",
+    "itsm",
+    "gestion des incidents",
+    "gestion de parc",
+    "mdm",
+    "deploiement poste",
+    "support applicatif",
+    "support utilisateurs",
+    "support utilisateur",
+    "service desk",
+    "administration de bases",
+    "data analyst",
+    "reporting",
+    "analyse fonctionnelle",
+    "systeme d'information",
+    "systemes d'information",
+    "système d'information",
+    "systèmes d'information",
+    "analyste fonctionnel",
+    "gouvernance",
+    "gestion de projet",
+    "hpc",
+    "calcul haute performance",
+    "informatique industrielle",
+    "systemes embarques",
+    "systèmes embarqués",
+    "informatique embarquée",
+    "exploitation informatique",
+    "virtualisation",
+    "vmware",
+    "proxmox",
+    "linux",
+    "windows server",
+    "mco",
+    "ebios",
+    "grc",
+    "iso 27001",
+    "nis2",
+    "audit informatique",
+    "conformite",
+    "conformité",
 )
 TARGET_DROP = (
-    "community manager", "business developer", "commercial", "marketing",
-    "communication", "rh ", "ressources humaines", "assistant administratif",
-    "assistante administrative", "immobilier", "influence", "chef de projet influence",
-    "fullstack", "full stack", "frontend", "front-end", "backend", "back-end",
-    "data scientist", "machine learning engineer", "ingenieur machine learning",
-    "data engineer", "webmaster", "web master",
-    "controleur de gestion", "fpga", "methodes formelles",
-    "cryptologie", "fondations", "baseband", "plm",
-    "ios developer", "android developer", "administrateur 3d",
-    "genie civil", "génie civil", "ouvrages d'art", "inspection d'ouvrages", "travaux publics",
+    "community manager",
+    "business developer",
+    "commercial",
+    "marketing",
+    "communication",
+    "rh ",
+    "ressources humaines",
+    "assistant administratif",
+    "assistante administrative",
+    "immobilier",
+    "influence",
+    "chef de projet influence",
+    "fullstack",
+    "full stack",
+    "frontend",
+    "front-end",
+    "backend",
+    "back-end",
+    "data scientist",
+    "machine learning engineer",
+    "ingenieur machine learning",
+    "data engineer",
+    "webmaster",
+    "web master",
+    "controleur de gestion",
+    "fpga",
+    "methodes formelles",
+    "cryptologie",
+    "fondations",
+    "baseband",
+    "plm",
+    "ios developer",
+    "android developer",
+    "administrateur 3d",
+    "genie civil",
+    "génie civil",
+    "ouvrages d'art",
+    "inspection d'ouvrages",
+    "travaux publics",
 )
 DEVELOPMENT_ROLE_MARKERS = (
-    "developpeur", "developer", "software engineer", "software development",
+    "developpeur",
+    "developer",
+    "software engineer",
+    "software development",
     "developpement logiciel",
 )
+
 
 def _is_stage(title: str, description: str, job_type) -> bool:
     blob = fold(f"{title} {description} {job_type}")
@@ -202,16 +314,14 @@ def _is_stage(title: str, description: str, job_type) -> bool:
     # Soft Bac+5 : on laisse passer (le score plafonne). On drop seulement
     # les annonces 100% école d'ingé / Master 2 sans ouverture Bac+3.
     bac3_ok = any(
-        m in blob
-        for m in ("bac+3", "bac +3", "but 3", "but3", "licence", "bac+2", "bachelor")
+        m in blob for m in ("bac+3", "bac +3", "but 3", "but3", "licence", "bac+2", "bachelor")
     )
-    exclusive = (
-        any(m in blob for m in ("bac+5 exig", "master 2 exig", "master2 exig", "bac +5 exig"))
-        or (
-            ("ecole d'ingenieur" in blob or "ecole d ingenieurs" in blob)
-            and ("bac+5" in blob or "master 2" in blob)
-            and not bac3_ok
-        )
+    exclusive = any(
+        m in blob for m in ("bac+5 exig", "master 2 exig", "master2 exig", "bac +5 exig")
+    ) or (
+        ("ecole d'ingenieur" in blob or "ecole d ingenieurs" in blob)
+        and ("bac+5" in blob or "master 2" in blob)
+        and not bac3_ok
     )
     return not exclusive
 
@@ -242,11 +352,17 @@ def _is_student_job(title: str, description: str, job_type) -> bool:
         "contract_type": job_type or "",
         "source": "hellowork",
     }
-    if filters.excluded(target["text"]) or any(fold(w) in title_f for w in filters.JOB_REJECT):
+    if (
+        filters.excluded(target["text"])
+        or filters.too_senior(title)
+        or filters._matches_job_reject(title_f)
+    ):
         return False
-    if filters._missing_required_cert(blob) or filters._incompatible_job_contract(target, title_f, blob):
+    if filters._missing_required_cert(blob) or filters._incompatible_job_contract(
+        target, title_f, blob
+    ):
         return False
-    return any(fold(w) in title_f for w in (*filters.JOB_MUST, "job etudiant", "etudiant"))
+    return filters.matches_job_title(title)
 
 
 def _row_to_offer(row: dict, *, campaign: str = "stage") -> Offer | None:
@@ -291,7 +407,12 @@ def _row_to_offer(row: dict, *, campaign: str = "stage") -> Offer | None:
     elif not _is_stage(title, description, job_type):
         return None
     parsed_url = urllib.parse.urlsplit(url)
-    if parsed_url.scheme != "https" or not parsed_url.hostname or parsed_url.username or parsed_url.password:
+    if (
+        parsed_url.scheme != "https"
+        or not parsed_url.hostname
+        or parsed_url.username
+        or parsed_url.password
+    ):
         return None
     try:
         import public_network
@@ -301,7 +422,11 @@ def _row_to_offer(row: dict, *, campaign: str = "stage") -> Offer | None:
         return None
 
     url = offers_mod.canonical(url) if offers_mod.is_offer_page(url) else url
-    oid = offers_mod.offer_id(url) if offers_mod.is_offer_page(url) else _offer_id(site, url, title, company)
+    oid = (
+        offers_mod.offer_id(url)
+        if offers_mod.is_offer_page(url)
+        else _offer_id(site, url, title, company)
+    )
     contract = "job_etudiant" if is_job else "stage"
     offer_title = title if (is_job or "stage" in fold(title)) else f"Stage - {title}"
     return Offer(

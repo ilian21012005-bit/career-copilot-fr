@@ -77,18 +77,12 @@ def _build_job_form_answers(
     job_zones = getattr(cfg, "effective_job_zones", cfg.zones)
     primary_city = raw_home or (str(job_zones[0]["name"]).strip() if job_zones else "")
     radius_km = f"{float(cfg.job_radius_km):.0f} km"
-    mobility = (
-        f"{primary_city} et environs ({radius_km})"
-        if primary_city
-        else f"Rayon {radius_km}"
-    )
+    mobility = f"{primary_city} et environs ({radius_km})" if primary_city else f"Rayon {radius_km}"
     level = str(cfg.candidate.get("level") or "Étudiant").strip() or "Étudiant"
 
     avail = getattr(cfg, "job_availability", None) or {}
     weekly_hours = int(avail.get("max_weekly_hours") or config.JOB_WEEKLY_HOURS)
-    weekday_ok = config.JOB_WEEKDAY_PART_TIME and not bool(
-        avail.get("exclude_long_weekday_shifts")
-    )
+    weekday_ok = config.JOB_WEEKDAY_PART_TIME and not bool(avail.get("exclude_long_weekday_shifts"))
     default_avail = (
         f"Disponible immédiatement environ {weekly_hours}h/semaine (en semaine et week-ends) et vacances scolaires"
         if weekday_ok
@@ -202,13 +196,8 @@ def form_answers_for(campaign: str = "stage") -> dict[str, str]:
     base = dict(FORM_ANSWERS)
     first_zone = basins_mod.ZONES[0] if basins_mod.ZONES else {}
     fallback_city = str(first_zone.get("name") or "").strip()
-    city = (
-        str(CANDIDATE.get("home") or fallback_city).split("(")[0].strip()
-        or fallback_city
-    )
-    postal = str(
-        CANDIDATE.get("postal_code") or first_zone.get("department") or ""
-    ).strip()
+    city = str(CANDIDATE.get("home") or fallback_city).split("(")[0].strip() or fallback_city
+    postal = str(CANDIDATE.get("postal_code") or first_zone.get("department") or "").strip()
     address = str(CANDIDATE.get("address") or city).strip()
     for key, val in (
         ("Ville", city),

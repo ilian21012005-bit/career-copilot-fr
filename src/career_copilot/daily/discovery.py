@@ -36,6 +36,9 @@ def scan_response_radar(deps: DailyDeps, log: logging.Logger) -> dict[str, int]:
 
 def tag_student_job_if_matched(deps: DailyDeps, offer: Any) -> bool:
     """Tag a non-IT/non-stage HelloWork alert as `job_etudiant` when it matches student criteria."""
+    cfg = deps.profile.active_config()
+    if "job" not in cfg.contracts:
+        return False
     if deps.scoring.campaign_of(offer) == "job":
         return True
     header_f = deps.fold(f"{offer.title} {offer.contract}")
@@ -43,22 +46,15 @@ def tag_student_job_if_matched(deps: DailyDeps, offer: Any) -> bool:
         return False
     if deps.filters.stage_relevant(offer.title, "hellowork"):
         return False
-    matched = deps.filters.keep(
-        {
-            "title": offer.title,
-            "text": f"{offer.title} {offer.missions} {offer.description}",
-            "contract_type": offer.contract,
-            "source": offer.apply_mode or "hellowork",
-            "latitude": offer.latitude,
-            "longitude": offer.longitude,
-            "origin_lat": 48.6994,
-            "origin_lon": 2.2406,
-        },
-        "job",
-    )
-    if matched:
-        offer.contract = "job_etudiant"
-    return bool(matched)
+    body = f"{offer.missions} {offer.description}".strip()
+    if not deps.filters.job_candidate_ok(offer.title, body, offer.contract):
+        return False
+    if offer.latitude is not None and offer.longitude is not None:
+        loc = deps.geo.locate(offer.latitude, offer.longitude, campaign="job")
+        if loc["status"] != "in_zone":
+            return False
+    offer.contract = "job_etudiant"
+    return True
 
 
 def discover(
@@ -127,7 +123,8 @@ def discover(
             continue
         try:
             deps.geo.resolve(offer)
-            tag_fn(offer)
+            if tag_fn(offer):
+                deps.geo.resolve(offer)
             resultat = deps.scoring.evaluate(offer)
             existed = deps.store.get(offer.id) is not None
             deps.store.save_offer(offer, resultat)

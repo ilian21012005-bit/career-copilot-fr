@@ -78,10 +78,13 @@ function createZoneEditor(title, initialZones, defaultKm) {
     rows
       .map((r) => {
         const name = r.name.value.trim();
-        const lat = Number(r.lat.value);
-        const lon = Number(r.lon.value);
+        const latRaw = r.lat.value.trim();
+        const lonRaw = r.lon.value.trim();
+        if (!name || latRaw === "" || lonRaw === "") return null;
+        const lat = Number(latRaw);
+        const lon = Number(lonRaw);
         const km = Number(r.km.value) || defaultKm;
-        if (!name || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
         return {
           name,
           department: r.dept.value.trim(),
@@ -167,6 +170,10 @@ export async function renderSetupView(container, ctx) {
           const contracts = contractChecks.filter((c) => c.input.checked).map((c) => c.id);
           if (!contracts.length) { showToast("Sélectionnez au moins un type de contrat.", "warning"); return; }
           const zones = stageZonesEd.readZones();
+          if (!zones.length) {
+            showToast("Renseignez au moins une zone stage valide (nom, lat, lon).", "warning");
+            return;
+          }
           const jobZones = sepJobChk.checked ? jobZonesEd.readZones() : [];
           if (sepJobChk.checked && !jobZones.length) {
             showToast("Renseignez au moins une zone job étudiant valide (nom, lat, lon).", "warning");

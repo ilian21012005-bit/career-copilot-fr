@@ -276,7 +276,9 @@ def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
             default=bool(defaults["allow_seasonal_full_time"]),
         ),
         "max_weekly_hours": require_int(
-            raw_avail.get("max_weekly_hours", defaults["max_weekly_hours"]),
+            defaults["max_weekly_hours"]
+            if raw_avail.get("max_weekly_hours") is None
+            else raw_avail.get("max_weekly_hours"),
             "job_availability.max_weekly_hours",
             min_val=4,
             max_val=40,

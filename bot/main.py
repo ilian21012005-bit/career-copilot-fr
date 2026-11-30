@@ -63,9 +63,7 @@ def _build_main_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Candidatures stage informatique BUT 3 et job étudiant"
     )
-    parser.add_argument(
-        "--dry-run", action="store_true", help="Affiche les cibles, n'envoie rien"
-    )
+    parser.add_argument("--dry-run", action="store_true", help="Affiche les cibles, n'envoie rien")
     parser.add_argument(
         "--send",
         action="store_true",
@@ -179,13 +177,9 @@ def _ingest_direct_offers_to_store(fresh: list[dict], warnings: list[str]) -> No
             t for t in fresh if t.get("campaign") == "stage" and not t.get("alternance")
         ]
         alt_direct = [
-            t
-            for t in fresh
-            if t.get("campaign") == "alternance" or t.get("alternance") is True
+            t for t in fresh if t.get("campaign") == "alternance" or t.get("alternance") is True
         ]
-        job_direct = [
-            t for t in fresh if t.get("campaign") == "job" and not t.get("alternance")
-        ]
+        job_direct = [t for t in fresh if t.get("campaign") == "job" and not t.get("alternance")]
         if stage_direct:
             source_common.ingest_stage_offers_to_store(stage_direct)
         if alt_direct:
@@ -198,9 +192,7 @@ def _ingest_direct_offers_to_store(fresh: list[dict], warnings: list[str]) -> No
 
 def _min_interval_seconds(env: dict[str, str]) -> int:
     raw_interval = (
-        os.getenv("MAIN_MIN_INTERVAL_SECONDS")
-        or env.get("MAIN_MIN_INTERVAL_SECONDS")
-        or "10800"
+        os.getenv("MAIN_MIN_INTERVAL_SECONDS") or env.get("MAIN_MIN_INTERVAL_SECONDS") or "10800"
     )
     try:
         return max(0, int(raw_interval))
@@ -342,9 +334,7 @@ def _reconcile_mail_projections(warnings: list[str]) -> None:
                     hw_store.release_email_submission(
                         offer_id,
                         target_id,
-                        lambda target_id=target_id: store.has_cancelled_mail_projection(
-                            target_id
-                        ),
+                        lambda target_id=target_id: store.has_cancelled_mail_projection(target_id),
                     )
                 store.finish_cancelled_mail_projection(target_id)
                 continue
@@ -403,9 +393,7 @@ def _prepare_queue_cv(
     from hellowork.cv_personalize import pdf_page_count
 
     saved_kit = hw_store.kit_for(hw_offer_id)
-    kit_cv = (
-        Path(saved_kit["cv_path"]) if saved_kit and saved_kit.get("cv_path") else None
-    )
+    kit_cv = Path(saved_kit["cv_path"]) if saved_kit and saved_kit.get("cv_path") else None
     if (
         not saved_kit
         or not hw_store.kit_is_current(hw_offer_id, saved_kit)
@@ -553,9 +541,7 @@ def _outgoing(target: dict) -> tuple[str, str]:
 
 def _fresh(targets: list[dict]) -> list[dict]:
     fresh = []
-    pass_links = {
-        row["url"] for row in suivi.list_rows() if row.get("source") == "pass"
-    }
+    pass_links = {row["url"] for row in suivi.list_rows() if row.get("source") == "pass"}
     for target in targets:
         if not filters.keep(target, target["campaign"]):
             continue
@@ -683,9 +669,7 @@ def _gather_public_and_stage_sources(
         contracts=contracts,
         queries=queries,
     )
-    _gather_stage_only_sources(
-        found, seen, env, warnings, active_contracts=active_contracts
-    )
+    _gather_stage_only_sources(found, seen, env, warnings, active_contracts=active_contracts)
 
 
 def _any_source_configured(env: dict[str, str], contracts: tuple[str, ...] | list[str]) -> bool:
@@ -819,14 +803,10 @@ def _gather_extra_sources(
                 for zone in ZONES.get(campaign, ()):
                     _add(found, seen, offer, campaign, zone)
         except Exception as exc:
-            warnings.append(
-                f"Alertes mail externes indisponibles ({type(exc).__name__})."
-            )
+            warnings.append(f"Alertes mail externes indisponibles ({type(exc).__name__}).")
 
 
-def _add(
-    found: list[dict], seen: set[str], raw: dict, campaign: str, zone: dict
-) -> None:
+def _add(found: list[dict], seen: set[str], raw: dict, campaign: str, zone: dict) -> None:
     item = dict(raw)
     item["campaign"] = campaign
     item["origin_lat"] = zone["lat"]
@@ -848,9 +828,7 @@ def _add(
     else:
         identity = raw.get("id") or raw.get("url") or raw.get("name")
         key = f"{identity}".lower()
-    duplicate = filters.same_offer(
-        campaign, raw.get("name") or "", raw.get("title") or ""
-    )
+    duplicate = filters.same_offer(campaign, raw.get("name") or "", raw.get("title") or "")
     if not key or key in seen or duplicate in seen:
         return
     seen.add(key)
@@ -884,14 +862,10 @@ def _relances(
         return relanced, replies
     try:
         previously_relanced = {
-            suivi._norm_link(row["url"])
-            for row in suivi.list_rows()
-            if row["status"] == "Relancé"
+            suivi._norm_link(row["url"]) for row in suivi.list_rows() if row["status"] == "Relancé"
         }
     except Exception as exc:
-        warnings.append(
-            f"Lecture du suivi impossible ({type(exc).__name__}). Relances suspendues."
-        )
+        warnings.append(f"Lecture du suivi impossible ({type(exc).__name__}). Relances suspendues.")
         return relanced, replies
     for row in due:
         target = dict(row)
@@ -901,9 +875,7 @@ def _relances(
         if store.sent_today() >= GLOBAL_CAP:
             break
         try:
-            if mailer.has_reply(
-                env["GMAIL_APP_PASSWORD"], row["email"], since=row["emailed_at"]
-            ):
+            if mailer.has_reply(env["GMAIL_APP_PASSWORD"], row["email"], since=row["emailed_at"]):
                 store.mark_replied(row["id"])
                 replies.append(f"{row['name']} <{row['email']}>")
                 try:
@@ -928,10 +900,7 @@ def _relances(
             try:
                 attachment = Path(target["attachment_path"] or "")
                 attachment_bytes = attachment.read_bytes()
-                if (
-                    hashlib.sha256(attachment_bytes).hexdigest()
-                    != target["attachment_hash"]
-                ):
+                if hashlib.sha256(attachment_bytes).hexdigest() != target["attachment_hash"]:
                     raise ValueError("CV différent du document initial")
             except (ValueError, OSError):
                 warnings.append(

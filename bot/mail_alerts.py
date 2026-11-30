@@ -87,7 +87,11 @@ PROVIDERS: dict[str, dict[str, Any]] = {
     },
     "linkedin": {
         "source": "mail-linkedin",
-        "sender_tokens": ("jobalerts-noreply@linkedin.com", "jobs-listings@linkedin.com", "linkedin.com"),
+        "sender_tokens": (
+            "jobalerts-noreply@linkedin.com",
+            "jobs-listings@linkedin.com",
+            "linkedin.com",
+        ),
         "domains": ("linkedin.com",),
         "default_campaign": "stage",
         "url_hints": ("/jobs/view/", "/comm/jobs/view/"),
@@ -161,7 +165,10 @@ def enabled(env: dict[str, str] | None = None) -> bool:
     flag = str(values.get("MAIL_ALERTS_ENABLED", "1") or "1").strip().lower()
     if flag in {"0", "false", "no", "off"}:
         return False
-    return bool(str(values.get("GMAIL_ADDRESS") or "").strip() and str(values.get("GMAIL_APP_PASSWORD") or "").strip())
+    return bool(
+        str(values.get("GMAIL_ADDRESS") or "").strip()
+        and str(values.get("GMAIL_APP_PASSWORD") or "").strip()
+    )
 
 
 def _decode_header(value: str | None) -> str:
@@ -280,9 +287,7 @@ def _infer_campaign(text: str, default: str) -> str:
     return default
 
 
-def _infer_city_dept(
-    label: str, context: str, *, campaign: str = "stage"
-) -> tuple[str, str]:
+def _infer_city_dept(label: str, context: str, *, campaign: str = "stage") -> tuple[str, str]:
     city_re = _known_city_regex()
     for source in (label, context[:1800]):
         match = city_re.search(source or "")
@@ -364,7 +369,9 @@ def _clean_company_candidate(raw: str) -> str:
         return ""
     if source_common.is_ambiguous_location(cand):
         return ""
-    if any(tok in folded for tok in ("nouvelles offres", "alerte ", "voir l'offre", "offre d'emploi")):
+    if any(
+        tok in folded for tok in ("nouvelles offres", "alerte ", "voir l'offre", "offre d'emploi")
+    ):
         return ""
     return cand
 
@@ -454,7 +461,11 @@ def parse_raw_email(
     offers: list[dict[str, Any]] = []
     coord_cache: dict[tuple[str, str], tuple[float | None, float | None]] = {}
     for url, anchor_label in links[:15]:
-        raw_title = anchor_label if len(anchor_label) >= 6 and "voir" not in filters._fold(anchor_label) else subject
+        raw_title = (
+            anchor_label
+            if len(anchor_label) >= 6 and "voir" not in filters._fold(anchor_label)
+            else subject
+        )
         title = re.sub(r"\s+", " ", raw_title).strip()[:160]
         if not title:
             continue
@@ -471,7 +482,9 @@ def parse_raw_email(
                 continue
 
         city, dept = _infer_city_dept(anchor_label, context, campaign=inferred)
-        lat, lon = source_common.resolve_coordinates(city, dept, geocoder=geocoder, cache=coord_cache)
+        lat, lon = source_common.resolve_coordinates(
+            city, dept, geocoder=geocoder, cache=coord_cache
+        )
         if not source_common.within_any_zone(lat, lon, inferred):
             continue
 
@@ -531,7 +544,9 @@ def search(
             ok, payload = imap.fetch(uid, "(BODY.PEEK[])")
             if ok != "OK" or not payload or not isinstance(payload[0], tuple):
                 continue
-            for offer in parse_raw_email(payload[0][1], campaign_filter=campaign, geocoder=geocoder):
+            for offer in parse_raw_email(
+                payload[0][1], campaign_filter=campaign, geocoder=geocoder
+            ):
                 if offer["url"] not in seen_urls:
                     seen_urls.add(offer["url"])
                     results.append(offer)

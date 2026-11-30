@@ -72,6 +72,7 @@ JOB_MUST = (
     "employé commercial",
     "employe commercial",
     "libre service",
+    "libre-service",
     "conseiller de vente",
     "conseiller vente",
     "amazon",
@@ -206,7 +207,7 @@ PART_TIME_WEEKLY_HOURS = (
     "28 h",
 )
 
-PART_TIME_SIGNALS = (
+PART_TIME_LABELS = (
     "temps partiel",
     "parttime",
     "part_time",
@@ -214,6 +215,14 @@ PART_TIME_SIGNALS = (
     "mi-temps",
     "mi temps",
     "demi-journee",
+)
+
+PART_TIME_SIGNALS = (
+    *PART_TIME_LABELS,
+    *PART_TIME_WEEKLY_HOURS,
+)
+
+SCHEDULE_HINT_SIGNALS = (
     "matinee",
     "apres-midi",
     "week-end",
@@ -222,7 +231,6 @@ PART_TIME_SIGNALS = (
     "dimanche",
     "soir",
     "soiree",
-    *PART_TIME_WEEKLY_HOURS,
 )
 
 # Périodes compatibles avec les vacances IUT : autorisées même à 35h/temps plein (hors CDI).
@@ -330,9 +338,7 @@ def _active_stage_must(cfg: candidate_config.CandidateProfileConfig) -> tuple[st
     return tuple(dict.fromkeys((*cfg.preset.stage_must, *cfg.custom_stage_titles)))
 
 
-def _distance_limit(
-    campaign: str, cfg: candidate_config.CandidateProfileConfig
-) -> float:
+def _distance_limit(campaign: str, cfg: candidate_config.CandidateProfileConfig) -> float:
     if campaign == "job":
         job_zones = getattr(cfg, "job_zones", ())
         if job_zones:
@@ -418,22 +424,12 @@ def _title(target: dict) -> str:
     return target.get("title") or target.get("text") or ""
 
 
-def within_radius(
-    target: dict, max_km: float, campaign: str = "stage"
-) -> bool:
+def within_radius(target: dict, max_km: float, campaign: str = "stage") -> bool:
     source = str(target.get("source") or "").strip().lower()
     if source == "labonneboite" and campaign != "job":
         return True
-    lat = (
-        target.get("latitude")
-        if target.get("latitude") is not None
-        else target.get("lat")
-    )
-    lon = (
-        target.get("longitude")
-        if target.get("longitude") is not None
-        else target.get("lon")
-    )
+    lat = target.get("latitude") if target.get("latitude") is not None else target.get("lat")
+    lon = target.get("longitude") if target.get("longitude") is not None else target.get("lon")
     origin_lat = target.get("origin_lat")
     origin_lon = target.get("origin_lon")
     if source == "lba" and campaign != "job" and (lat is None or lon is None):
@@ -446,17 +442,27 @@ def within_radius(
 
 
 def _has_bounded_token(folded_s: str, token: str) -> bool:
-    return bool(
-        re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", folded_s)
-    )
+    return bool(re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", folded_s))
 
 
 def _strip_daily_hour_ranges(folded_s: str) -> str:
     return re.sub(
-        r"(?<![a-z0-9])\d{1,2}\s*h(?:\d{2})?\s*(?:-|–|/|a|au|jusqu'a)\s*\d{1,2}\s*h(?:\d{2})?(?![a-z0-9])",
+        r"(?<![a-z0-9])(?:[01]?\d|2[0-4])\s*h(?:\d{2})?\s*(?:-|–|/|a|au|jusqu'a)\s*"
+        r"(?:[01]?\d|2[0-4])\s*h(?:\d{2})?(?!\s*(?:/\s*(?:sem|hebdo)|par\s+semaine))(?![a-z0-9])",
         " ",
         folded_s,
     )
+
+
+def _matches_job_reject(folded_title: str) -> bool:
+    for word in JOB_REJECT:
+        folded_word = _fold(word)
+        if len(folded_word) <= 5 and " " not in folded_word:
+            if _has_bounded_token(folded_title, folded_word):
+                return True
+        elif folded_word in folded_title:
+            return True
+    return False
 
 
 def has_operational_focus(text: str) -> bool:
@@ -488,9 +494,7 @@ def matches_job_title(title: str) -> bool:
             continue
         if folded_word in folded_title:
             return True
-    return any(
-        _has_bounded_token(folded_title, sig) for sig in STUDENT_JOB_TITLE_MARKERS
-    )
+    return any(_has_bounded_token(folded_title, sig) for sig in STUDENT_JOB_TITLE_MARKERS)
 
 
 def _has_mandatory_sunday(folded_title: str, folded_text: str) -> bool:
@@ -521,7 +525,7 @@ def job_candidate_ok(
     folded_text = _fold(f"{title} {body}".strip())
     if excluded(f"{title} {body}") or too_senior(title):
         return False
-    if any(_fold(word) in folded_title for word in JOB_REJECT):
+    if _matches_job_reject(folded_title):
         return False
     extra_reject = avail.get("extra_reject_keywords") or ()
     if any(_fold(str(kw)) in folded_text for kw in extra_reject if kw):
@@ -547,9 +551,7 @@ def keep(target: dict, campaign: str) -> bool:
     limit = _distance_limit(campaign, cfg)
     is_alt = _is_alternance_offer(target, title)
 
-    if excluded(f"{title_raw} {text}") or not within_radius(
-        target, limit, campaign=campaign
-    ):
+    if excluded(f"{title_raw} {text}") or not within_radius(target, limit, campaign=campaign):
         return False
 
     if campaign == "job":
@@ -644,9 +646,25 @@ def _has_long_weekday_shift(folded_title: str, folded_text: str) -> bool:
     return False
 
 
+def _has_compatible_weekly_hours(sanitized_text: str, max_weekly_hours: int) -> bool:
+    for match in re.finditer(
+        r"(?<![0-9:])\b([1-3]?\d|4[0-8])\s*h(?!\s*[-–/]\s*\d)"
+        r"(?:\s*/?\s*(?:semaine|sem|hebdo)|(?=\s|$|,|\.))(?![0-9])",
+        sanitized_text,
+    ):
+        hours = int(match.group(1))
+        if 6 <= hours <= max_weekly_hours:
+            return True
+    return False
+
+
 def _exceeds_weekly_hours(sanitized_text: str, max_weekly_hours: int) -> bool:
-    for match in re.finditer(r"(?<![0-9:])\b(2[5-9]|3[0-9]|4[0-8])\s*h(?![0-9])", sanitized_text):
-        if int(match.group(1)) > max_weekly_hours:
+    for match in re.finditer(
+        r"(?<![0-9:])\b([1-3]?\d|4[0-8])\s*h(?:\s*/?\s*(?:semaine|sem|hebdo)|(?=\s|$|,|\.))(?![0-9])",
+        sanitized_text,
+    ):
+        hours = int(match.group(1))
+        if hours > max_weekly_hours:
             return True
     return False
 
@@ -659,16 +677,10 @@ def _incompatible_job_contract(
     avail: dict | None = None,
 ) -> bool:
     avail_cfg = (
-        avail
-        if avail is not None
-        else (getattr(_active_profile(), "job_availability", None) or {})
+        avail if avail is not None else (getattr(_active_profile(), "job_availability", None) or {})
     )
-    allow_full_time = JOB_ALLOW_FULL_TIME or (
-        avail is not None and not avail_cfg.get("part_time_only", True)
-    )
-    allow_seasonal = bool(
-        avail_cfg.get("allow_seasonal_full_time", JOB_ALLOW_SEASONAL_FULL_TIME)
-    )
+    allow_full_time = JOB_ALLOW_FULL_TIME or not avail_cfg.get("part_time_only", True)
+    allow_seasonal = bool(avail_cfg.get("allow_seasonal_full_time", JOB_ALLOW_SEASONAL_FULL_TIME))
     exclude_long_weekday = bool(avail_cfg.get("exclude_long_weekday_shifts", False))
     max_weekly_hours = int(avail_cfg.get("max_weekly_hours") or 24)
 
@@ -677,7 +689,10 @@ def _incompatible_job_contract(
     sanitized_text = _strip_daily_hour_ranges(folded_text)
     has_part_time = any(
         _has_bounded_token(hay, tok)
-        for tok in PART_TIME_SIGNALS
+        for tok in PART_TIME_LABELS
+        for hay in (sanitized_title, sanitized_text, contract)
+    ) or any(
+        _has_compatible_weekly_hours(hay, max_weekly_hours)
         for hay in (sanitized_title, sanitized_text, contract)
     )
     has_holiday_seasonal = any(
@@ -691,15 +706,12 @@ def _incompatible_job_contract(
     explicit_full_title = any(
         _has_bounded_token(folded_title, _fold(word)) for word in FULL_TIME
     ) or (
-        contract
-        in {
-            _fold(w) for w in ("full_time", "full-time", "temps plein", "temps complet")
-        }
+        contract in {_fold(w) for w in ("full_time", "full-time", "temps plein", "temps complet")}
     )
-    explicit_full_text = (not has_part_time) and (
-        any(_has_bounded_token(folded_text, _fold(word)) for word in FULL_TIME)
-        or _exceeds_weekly_hours(sanitized_text, max_weekly_hours)
-    )
+    explicit_full_text = (
+        (not has_part_time)
+        and any(_has_bounded_token(folded_text, _fold(word)) for word in FULL_TIME)
+    ) or _exceeds_weekly_hours(sanitized_text, max_weekly_hours)
     is_full_time_hours = explicit_full_title or explicit_full_text
 
     is_permanent = (

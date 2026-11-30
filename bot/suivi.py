@@ -34,7 +34,6 @@ HEADERS = (
     "Candidature le",
 )
 WIDTHS = (14, 16, 46, 28, 32, 8, 22, 54, 12, 16, 28, 16, 16)
-VILLEBON = ZONES["job"][0]
 
 
 def _norm_link(url: str) -> str:
@@ -113,9 +112,7 @@ def add_many(targets: list[dict]) -> int:
         today = datetime.now().astimezone().strftime("%Y-%m-%d")
         for target, km_value in zip(targets, precomputed, strict=True):
             raw_email = (target.get("email") or "").strip()
-            link = (target.get("url") or "").strip() or (
-                f"mailto:{raw_email}" if raw_email else ""
-            )
+            link = (target.get("url") or "").strip() or (f"mailto:{raw_email}" if raw_email else "")
             normal = _norm_link(link)
             place = _place_key(
                 str(target.get("name") or ""),
@@ -127,11 +124,7 @@ def add_many(targets: list[dict]) -> int:
             _ensure_source(sheet)
             camp = str(target.get("campaign") or "")
             is_alt = bool(target.get("alternance")) or camp == "alternance"
-            row_type = (
-                "Alternance"
-                if is_alt
-                else ("Stage" if camp == "stage" else "Job étudiant")
-            )
+            row_type = "Alternance" if is_alt else ("Stage" if camp == "stage" else "Job étudiant")
             _append_row(
                 sheet,
                 [
@@ -220,14 +213,10 @@ def prune_student_jobs() -> tuple[int, int]:
             record["km"] = dist
             kept_jobs.append(record)
         kept_jobs.sort(
-            key=lambda item: (
-                item.get("km") if isinstance(item.get("km"), (int, float)) else 999
-            )
+            key=lambda item: item.get("km") if isinstance(item.get("km"), (int, float)) else 999
         )
         stages.sort(
-            key=lambda item: (
-                item.get("km") if isinstance(item.get("km"), (int, float)) else 999
-            )
+            key=lambda item: item.get("km") if isinstance(item.get("km"), (int, float)) else 999
         )
         _rewrite(sheet, kept_jobs + stages)
         return len(kept_jobs), removed
@@ -390,9 +379,7 @@ def list_rows() -> list[dict]:
                     "applied": str(cell(raw, "Postulé") or "Non"),
                     "status": str(cell(raw, "Statut") or "À voir"),
                     "notes": str(cell(raw, "Notes")),
-                    "source": source_name(
-                        str(cell(raw, "Lien")), str(cell(raw, "Source"))
-                    ),
+                    "source": source_name(str(cell(raw, "Lien")), str(cell(raw, "Source"))),
                 }
             )
     rows.sort(
@@ -434,9 +421,7 @@ def update_row(
             return False
         for row in range(2, sheet.max_row + 1):
             current = str(sheet.cell(row, link_col).value or "").strip()
-            if current != url.strip() and (
-                not target_norm or _norm_link(current) != target_norm
-            ):
+            if current != url.strip() and (not target_norm or _norm_link(current) != target_norm):
                 continue
             current_status = sheet.cell(row, status_col).value
             marker_col = _declaration_column(sheet, create=declaration is True)
@@ -464,14 +449,11 @@ def update_row(
                 if applied == "Non":
                     date_cell.value = None
                 elif not date_cell.value or applied_at:
-                    date_cell.value = (
-                        applied_at or datetime.now().astimezone().isoformat()
-                    )[:10]
+                    date_cell.value = (applied_at or datetime.now().astimezone().isoformat())[:10]
                 changed = True
             if status in STATUTS and (
                 not preserve_progress
-                or current_status
-                not in ("Transmise", "Relancé", "Répondu", "Entretien", "Refus")
+                or current_status not in ("Transmise", "Relancé", "Répondu", "Entretien", "Refus")
             ):
                 sheet.cell(row, status_col).value = status
                 changed = True
@@ -627,9 +609,7 @@ def _open() -> Worksheet:
 def _known_links(sheet: Worksheet) -> set[str]:
     column = _header_index(sheet, "Lien")
     found = set()
-    for row in sheet.iter_rows(
-        min_row=2, min_col=column, max_col=column, values_only=True
-    ):
+    for row in sheet.iter_rows(min_row=2, min_col=column, max_col=column, values_only=True):
         if row[0]:
             found.add(_norm_link(str(row[0])))
     return found
@@ -678,7 +658,11 @@ def _km_of_city(city: str) -> float | None:
     lat, lon = _geocode(place or city)
     if lat is None or lon is None:
         return None
-    return round(_km(VILLEBON["lat"], VILLEBON["lon"], lat, lon), 1)
+    active_zones = ZONES.get("job") or ZONES.get("stage") or []
+    if not active_zones:
+        return None
+    origin = active_zones[0]
+    return round(_km(origin["lat"], origin["lon"], lat, lon), 1)
 
 
 def _niveau(target: dict) -> str:
@@ -694,9 +678,7 @@ def _niveau(target: dict) -> str:
         return "CDD"
     if "cdi" in title:
         return "CDI"
-    if "h" in title and any(
-        mark in title for mark in ("15h", "20h", "25h", "30h", "35h")
-    ):
+    if "h" in title and any(mark in title for mark in ("15h", "20h", "25h", "30h", "35h")):
         return "Horaires dans le titre"
     return "Non précisé"
 
