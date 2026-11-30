@@ -257,7 +257,7 @@ export async function renderSetupView(container, ctx) {
       badge(setup.configured ? "Profil configuré" : "Non configuré", setup.configured ? "success" : "warning"),
     ),
     buildSetupSummaryChips(setup),
-    setup.load_error ? stateBox("error", setup.load_error) : null,
+    ...(setup.load_error ? [stateBox("error", setup.load_error)] : []),
     form,
   );
 }
