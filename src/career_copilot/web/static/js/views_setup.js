@@ -100,6 +100,34 @@ function createZoneEditor(title, initialZones, defaultKm) {
   return { section, readZones, addRow, hasRows: () => rows.length > 0 };
 }
 
+export function buildSetupSummaryChips(setup) {
+  const zones = Array.isArray(setup?.zones) ? setup.zones : [];
+  const jobZones = Array.isArray(setup?.job_zones) ? setup.job_zones : [];
+  const avail = setup?.job_availability || {};
+  const maxHours = Number(avail.max_weekly_hours) || 24;
+
+  const chips = [
+    badge(`${zones.length} zone(s) Stage`, zones.length ? "accent" : "warning"),
+    jobZones.length
+      ? badge(`${jobZones.length} zone(s) Job`, "accent")
+      : badge("Zones Job : Mêmes que Stage", "neutral"),
+  ];
+  if (avail.exclude_sunday) {
+    chips.push(badge("Dimanche exclu", "success"));
+  }
+  if (avail.part_time_only !== false) {
+    chips.push(badge(`Temps partiel <= ${maxHours}h`, "accent"));
+  }
+  if (avail.exclude_long_weekday_shifts) {
+    chips.push(badge("Journées semaine exclues", "success"));
+  }
+  return el(
+    "div",
+    { id: "setup-summary-chips", className: "filter-chips", "aria-label": "Résumé des zones et disponibilités" },
+    ...chips,
+  );
+}
+
 export async function renderSetupView(container, ctx) {
   container.replaceChildren(stateBox("loading", "Chargement du profil…"));
   const token = ctx.getToken();
@@ -222,7 +250,13 @@ export async function renderSetupView(container, ctx) {
   );
 
   container.replaceChildren(
-    el("div", { className: "section-head" }, el("div", null, el("h1", { text: "Profil & Préférences" }), el("p", { className: "muted tabular", text: `Schéma v${setup.schema_version} · ${setup.facts_count} fait(s) · ${setup.skills_count} compétence(s) · ${setup.zones.length} zone(s) stage · ${(setup.job_zones || []).length || setup.zones.length} zone(s) job` })), badge(setup.configured ? "Profil configuré" : "Non configuré", setup.configured ? "success" : "warning")),
+    el(
+      "div",
+      { className: "section-head" },
+      el("div", null, el("h1", { text: "Profil & Préférences" }), el("p", { className: "muted tabular", text: `Schéma v${setup.schema_version} · ${setup.facts_count} fait(s) · ${setup.skills_count} compétence(s)` })),
+      badge(setup.configured ? "Profil configuré" : "Non configuré", setup.configured ? "success" : "warning"),
+    ),
+    buildSetupSummaryChips(setup),
     setup.load_error ? stateBox("error", setup.load_error) : null,
     form,
   );

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "career-copilot-fr"
-version = "3.0.0"
+version = "3.1.0"
 description = "Copilote universel français de recherche de stages, alternances et jobs étudiants (FastAPI, SQLite WAL, zero-PII)."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -36,7 +36,7 @@ dependencies = [
     "typing-extensions>=4.16.0",
     "urllib3>=2.8.0",
     "uvicorn[standard]>=0.32.0",
-    "weasyprint>=62.0",
+    "weasyprint>=70.0",
 ]
 
 [project.optional-dependencies]
@@ -57,9 +57,9 @@ career-copilot = "career_copilot.cli:main"
 career-copilot-api = "career_copilot.api.app:run_server"
 
 [project.urls]
-Homepage = "https://github.com/career-copilot-fr/career-copilot-fr"
-Repository = "https://github.com/career-copilot-fr/career-copilot-fr"
-Issues = "https://github.com/career-copilot-fr/career-copilot-fr/issues"
+Homepage = "https://github.com/ilian21012005-bit/career-copilot-fr"
+Repository = "https://github.com/ilian21012005-bit/career-copilot-fr"
+Issues = "https://github.com/ilian21012005-bit/career-copilot-fr/issues"
 
 [tool.setuptools]
 package-dir = {"" = "src"}

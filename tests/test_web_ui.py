@@ -25,6 +25,7 @@ EXPECTED_WEB_FILES: dict[str, int] = {
     "static/js/api.js": 260,
     "static/js/views_offers.js": 320,
     "static/js/views_ops.js": 320,
+    "static/js/views_setup.js": 320,
     "static/js/app.js": 260,
 }
 
@@ -356,6 +357,70 @@ assert.equal(activeTab.focused, 1);
             check=False,
         )
         self.assertEqual(proc.returncode, 0, f"Échec test Node dom.js : {proc.stderr}")
+
+    def test_setup_summary_chips_reflect_zones_and_availability(self) -> None:
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js requis pour tester views_setup.js")
+        setup_js_path = WEB_ROOT / "static" / "js" / "views_setup.js"
+        script = f"""
+import assert from "node:assert/strict";
+const makeNode = (tag) => ({{
+  tag,
+  className: "",
+  textContent: "",
+  attrs: {{}},
+  children: [],
+  setAttribute(k, v) {{ this.attrs[k] = v; }},
+  appendChild(child) {{ this.children.push(child); }},
+  addEventListener() {{}},
+}});
+globalThis.document = {{
+  createElement: (tag) => makeNode(tag),
+  createTextNode: (text) => ({{ text }}),
+}};
+const {{ buildSetupSummaryChips }} = await import({setup_js_path.as_uri()!r});
+
+const fallbackNode = buildSetupSummaryChips({{
+  zones: [{{ name: "Paris" }}, {{ name: "Lyon" }}],
+  job_zones: [],
+  job_availability: {{
+    exclude_sunday: true,
+    part_time_only: true,
+    max_weekly_hours: 20,
+    exclude_long_weekday_shifts: true,
+  }},
+}});
+assert.equal(fallbackNode.attrs.id, "setup-summary-chips");
+const fallbackLabels = fallbackNode.children.map((c) => c.textContent);
+assert.deepEqual(fallbackLabels, [
+  "2 zone(s) Stage",
+  "Zones Job : Mêmes que Stage",
+  "Dimanche exclu",
+  "Temps partiel <= 20h",
+  "Journées semaine exclues",
+]);
+
+const splitNode = buildSetupSummaryChips({{
+  zones: [{{ name: "Paris" }}],
+  job_zones: [{{ name: "Bordeaux" }}, {{ name: "Lyon" }}],
+  job_availability: {{
+    exclude_sunday: false,
+    part_time_only: false,
+    exclude_long_weekday_shifts: false,
+  }},
+}});
+assert.deepEqual(
+  splitNode.children.map((c) => c.textContent),
+  ["1 zone(s) Stage", "2 zone(s) Job"],
+);
+"""
+        proc = subprocess.run(  # noqa: S603
+            [str(node_bin), "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Échec test Node views_setup.js : {proc.stderr}")
 
 
 if __name__ == "__main__":
