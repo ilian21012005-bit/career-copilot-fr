@@ -105,7 +105,7 @@ export async function renderOffersView(container, ctx) {
 
   if (!data.items.length) {
     const emptyAction = el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Tout effacer", on: { click: () => resetFilters(ctx) } });
-    container.replaceChildren(head, filterBar, chips, stateBox("empty", "Aucune offre ne correspond à ces critères.", emptyAction));
+    container.replaceChildren(head, filterBar, ...(chips ? [chips] : []), stateBox("empty", "Aucune offre ne correspond à ces critères.", emptyAction));
     return;
   }
 
@@ -172,5 +172,5 @@ export async function renderOffersView(container, ctx) {
     },
   });
 
-  container.replaceChildren(head, filterBar, chips, makeTable(["Score", "Offre", "Filière", "Statut", "Actions"], rows), pager);
+  container.replaceChildren(head, filterBar, ...(chips ? [chips] : []), makeTable(["Score", "Offre", "Filière", "Statut", "Actions"], rows), pager);
 }
