@@ -28,6 +28,7 @@ def send(
     backoff_s: float = 1.0,
     sleep: Callable[[float], None] | None = None,
     attachment_bytes: bytes | None = None,
+    html_body: str | None = None,
 ) -> None:
     message = EmailMessage()
     message["From"] = f"{SENDER_NAME} <{GMAIL_ADDRESS}>"
@@ -35,6 +36,8 @@ def send(
     message["Reply-To"] = GMAIL_ADDRESS
     message["Subject"] = subject
     message.set_content(body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
     if attachment is not None:
         subtype = "pdf" if attachment.suffix.lower() == ".pdf" else "vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         maintype = "application"

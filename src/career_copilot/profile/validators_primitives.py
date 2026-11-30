@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
-from career_copilot.profile.model import MAX_URL_LEN
+from career_copilot.profile.model import MAX_URL_LEN, default_job_availability
 from career_copilot.profile.presets_access import get_presets_module
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -242,4 +242,74 @@ def validate_string_map(
         val = require_str(v, f"{field_name}[{key}]", max_len=max_val_len, allow_newlines=True)
         if key and val:
             out[key] = val
+    return out
+
+
+def require_bool(value: Any, field_name: str, *, default: bool) -> bool:
+    if value is None:
+        return default
+    if type(value) is not bool:
+        raise ValueError(f"Le champ « {field_name} » doit être un booléen.")
+    return value
+
+
+def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
+    defaults = default_job_availability()
+    if raw_avail is None:
+        return defaults
+    if not isinstance(raw_avail, Mapping):
+        raise ValueError("Le champ « job_availability » doit être un objet JSON.")
+    return {
+        "exclude_sunday": require_bool(
+            raw_avail.get("exclude_sunday"),
+            "job_availability.exclude_sunday",
+            default=bool(defaults["exclude_sunday"]),
+        ),
+        "part_time_only": require_bool(
+            raw_avail.get("part_time_only"),
+            "job_availability.part_time_only",
+            default=bool(defaults["part_time_only"]),
+        ),
+        "allow_seasonal_full_time": require_bool(
+            raw_avail.get("allow_seasonal_full_time"),
+            "job_availability.allow_seasonal_full_time",
+            default=bool(defaults["allow_seasonal_full_time"]),
+        ),
+        "max_weekly_hours": require_int(
+            raw_avail.get("max_weekly_hours", defaults["max_weekly_hours"]),
+            "job_availability.max_weekly_hours",
+            min_val=4,
+            max_val=40,
+        ),
+        "exclude_long_weekday_shifts": require_bool(
+            raw_avail.get("exclude_long_weekday_shifts"),
+            "job_availability.exclude_long_weekday_shifts",
+            default=bool(defaults["exclude_long_weekday_shifts"]),
+        ),
+        "extra_reject_keywords": validate_string_list(
+            raw_avail.get("extra_reject_keywords"),
+            "job_availability.extra_reject_keywords",
+            max_items=40,
+            max_item_len=80,
+        ),
+    }
+
+
+def validate_job_zones(
+    raw_job_zones: Any, *, default_km: float, max_zones: int
+) -> list[dict[str, Any]]:
+    if raw_job_zones is None:
+        return []
+    if not isinstance(raw_job_zones, (list, tuple)):
+        raise ValueError("Le champ « job_zones » doit être une liste de zones géographiques.")
+    if len(raw_job_zones) > max_zones:
+        raise ValueError(f"Nombre maximal de zones job dépassé ({max_zones} maximum).")
+    out: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_job_zones):
+        if isinstance(item, Mapping) and "km" not in item:
+            item = {**item, "km": default_km}
+        zone = validate_zone(item, idx)
+        if type(item) is str:
+            zone["km"] = default_km
+        out.append(zone)
     return out

@@ -77,26 +77,15 @@ QUERIES = (
 # Boards utiles en France pour un stage BUT 3 informatique.
 SITES = ("indeed", "hellowork")  # linkedin en option (429 fréquent)
 
-# Bassins stage uniquement ; job étudiant = Villebon et Saclay (15 km).
+# Bassins par défaut neutres (surchargés dynamiquement par candidate_config).
 STAGE_LOCATIONS = (
-    "Villebon-sur-Yvette 91",
-    "Massy 91",
-    "Palaiseau 91",
-    "Mantes-la-Jolie 78",
-    "Pessac 33",
-    "Essonne",
-    "Hauts-de-Seine",
-    "Yvelines",
-    "Gironde",
+    "Paris 75",
+    "Lyon 69",
+    "Bordeaux 33",
 )
 
 JOB_LOCATIONS = (
-    "Villebon-sur-Yvette 91",
-    "Massy 91",
-    "Palaiseau 91",
-    "Les Ulis 91",
-    "Antony 92",
-    "Essonne",
+    "Paris 75",
 )
 
 def _per_run(value: str, default: int, total: int) -> int:
@@ -334,6 +323,27 @@ def _row_to_offer(row: dict, *, campaign: str = "stage") -> Offer | None:
     )
 
 
+def _profile_locations(*, is_job: bool) -> tuple[str, ...]:
+    try:
+        import candidate_config
+
+        cfg = candidate_config.get_profile()
+        zones = cfg.effective_job_zones if is_job else cfg.zones
+        derived: list[str] = []
+        for zone in zones:
+            name = str(zone.get("name") or "").split("/")[0].strip()
+            dept = str(zone.get("department") or "").strip()
+            if name:
+                loc = f"{name} {dept}".strip()
+                if loc not in derived:
+                    derived.append(loc)
+        if derived:
+            return tuple(derived)
+    except Exception as exc:
+        LOG.debug("Chargement zones JobSpy depuis profil ignoré (%s)", type(exc).__name__)
+    return JOB_LOCATIONS if is_job else STAGE_LOCATIONS
+
+
 def _resolve_jobspy_locations(
     location: str | None,
     locations: tuple[str, ...] | None,
@@ -344,7 +354,7 @@ def _resolve_jobspy_locations(
         return locations
     if location:
         return (location,)
-    pool = JOB_LOCATIONS if is_job else STAGE_LOCATIONS
+    pool = _profile_locations(is_job=is_job)
     if is_job:
         per_run = _per_run(os.getenv("JOBSPY_JOB_LOCATIONS_PER_RUN", "2"), 2, len(pool))
     else:

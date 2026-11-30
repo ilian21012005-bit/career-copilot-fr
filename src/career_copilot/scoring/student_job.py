@@ -6,7 +6,7 @@ import importlib
 from collections.abc import Callable
 from typing import Any
 
-from career_copilot.scoring.models import MAX_POINTS, Score, filters_mod, hw_text
+from career_copilot.scoring.models import MAX_POINTS, Score, filters_mod, hw_profile, hw_text
 
 JOB_SKILL_GROUPS: tuple[tuple[tuple[str, ...], str, int], ...] = (
     (
@@ -49,11 +49,12 @@ JOB_SKILL_GROUPS: tuple[tuple[tuple[str, ...], str, int], ...] = (
 def evaluate_student_job_location(
     offer: Any,
 ) -> tuple[int, str, bool, str, str, float | None]:
-    """Compute student-job proximity against active candidate zones."""
+    """Compute student-job proximity against active student-job zones."""
     basins_mod = importlib.import_module("hellowork.basins")
     geo = importlib.import_module("hellowork.geo")
     lat, lon = offer.latitude, offer.longitude
-    if lat is None or lon is None or not basins_mod.ZONES:
+    active_job_zones = getattr(basins_mod, "JOB_ZONES", ()) or basins_mod.ZONES
+    if lat is None or lon is None or not active_job_zones:
         return (
             0,
             f"localisation à vérifier ({offer.location})",
@@ -63,20 +64,19 @@ def evaluate_student_job_location(
             None,
         )
 
-    nearest, raw_dist = geo.nearest_zone(float(lat), float(lon))
+    nearest, raw_dist = geo.nearest_zone(float(lat), float(lon), campaign="job")
     dist = round(raw_dist, 1)
     zone_name = str(nearest["name"])
-    if dist <= basins_mod.JOB_RADIUS_KM:
+    zone_radius = float(nearest.get("km") or basins_mod.JOB_RADIUS_KM)
+    if dist <= zone_radius:
         place_points, rejected_place, loc_status = 15, False, "in_zone"
         place_reason = (
-            f"dans le rayon job étudiant ({dist} km <= "
-            f"{basins_mod.JOB_RADIUS_KM:.0f} km de {zone_name})"
+            f"dans le rayon job étudiant ({dist} km <= {zone_radius:.0f} km de {zone_name})"
         )
     else:
         place_points, rejected_place, loc_status = 0, True, "out_zone"
         place_reason = (
-            f"hors périmètre job étudiant ({dist} km > "
-            f"{basins_mod.JOB_RADIUS_KM:.0f} km de {zone_name})"
+            f"hors périmètre job étudiant ({dist} km > {zone_radius:.0f} km de {zone_name})"
         )
     offer.zone = zone_name
     offer.distance_km = dist
@@ -91,9 +91,11 @@ def evaluate_student_job_contract(
     folded_text: str,
     folded_contract: str,
 ) -> tuple[int, str, bool]:
-    """Validate student-job contract and title compatibility."""
+    """Validate student-job contract, availability, and title compatibility."""
     flt = filters_mod()
     fold = hw_text().fold
+    cfg = hw_profile().active_config()
+    avail = getattr(cfg, "job_availability", None) or {}
     target_dict = {
         "title": offer.title,
         "text": full_text,
@@ -104,10 +106,15 @@ def evaluate_student_job_contract(
         return 0, "alternance / apprentissage incompatible", True
     if flt.excluded(full_text) or any(fold(w) in folded_title for w in flt.JOB_REJECT):
         return 0, "poste écarté des critères job étudiant", True
+    extra_reject = avail.get("extra_reject_keywords") or ()
+    if any(fold(str(kw)) in folded_text for kw in extra_reject if kw):
+        return 0, "mot-clé exclu dans les préférences job étudiant", True
     if flt._missing_required_cert(folded_text):
         return 0, "certification / diplôme métier manquant (CACES/CAP)", True
+    if avail.get("exclude_sunday") and flt._has_mandatory_sunday(folded_title, folded_text):
+        return 0, "travail le dimanche requis (exclu par les disponibilités)", True
     if flt._incompatible_job_contract(target_dict, folded_title, folded_text):
-        return 0, "contrat CDI temps plein sans signal étudiant/saisonnier", True
+        return 0, "contrat ou horaires incompatibles avec les disponibilités", True
     if not any(fold(w) in folded_title for w in (*flt.JOB_MUST, "job etudiant", "etudiant")):
         return 0, "intitulé hors job étudiant ciblé", True
     sanitized_text = flt._strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())

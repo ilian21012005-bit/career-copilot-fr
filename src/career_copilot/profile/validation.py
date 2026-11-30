@@ -35,6 +35,8 @@ from career_copilot.profile.validators_primitives import (
     require_str,
     validate_contracts,
     validate_https_url,
+    validate_job_availability,
+    validate_job_zones,
     validate_string_list,
     validate_string_map,
     validate_zone,
@@ -88,6 +90,7 @@ def migrate_v1_raw_to_v2_input(raw: Mapping[str, Any]) -> dict[str, Any]:
     }
     for opt_key in (
         "zones",
+        "job_zones",
         "job_radius_km",
         "job_form_answers",
         "skills",
@@ -95,6 +98,7 @@ def migrate_v1_raw_to_v2_input(raw: Mapping[str, Any]) -> dict[str, Any]:
         "experiences",
         "projects",
         "job_profile",
+        "job_availability",
     ):
         if opt_key in raw:
             converted[opt_key] = raw[opt_key]
@@ -393,6 +397,9 @@ def validate_and_normalize_profile_payload(raw: dict[str, Any]) -> dict[str, Any
         "contracts": contracts,
         "zone_preset": zone_preset,
         "zones": zones,
+        "job_zones": validate_job_zones(
+            data.get("job_zones"), default_km=job_radius_km, max_zones=MAX_ZONES
+        ),
         "job_radius_km": job_radius_km,
         "candidate": _validate_candidate_block(data.get("candidate")),
         "facts": validate_string_list(
@@ -417,4 +424,5 @@ def validate_and_normalize_profile_payload(raw: dict[str, Any]) -> dict[str, Any
         "experiences": _validate_experiences(data.get("experiences")),
         "projects": _validate_projects(data.get("projects")),
         "job_profile": _validate_job_profile(data.get("job_profile")),
+        "job_availability": validate_job_availability(data.get("job_availability")),
     }

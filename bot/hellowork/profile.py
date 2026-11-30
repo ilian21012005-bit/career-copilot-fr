@@ -74,7 +74,8 @@ def _build_job_form_answers(
 ) -> dict[str, str]:
     """Construit des réponses job étudiant neutres, surchargées par le profil."""
     raw_home = str(cfg.candidate.get("home") or "").split("(")[0].strip()
-    primary_city = raw_home or (str(cfg.zones[0]["name"]).strip() if cfg.zones else "")
+    job_zones = getattr(cfg, "effective_job_zones", cfg.zones)
+    primary_city = raw_home or (str(job_zones[0]["name"]).strip() if job_zones else "")
     radius_km = f"{float(cfg.job_radius_km):.0f} km"
     mobility = (
         f"{primary_city} et environs ({radius_km})"
@@ -83,10 +84,15 @@ def _build_job_form_answers(
     )
     level = str(cfg.candidate.get("level") or "Étudiant").strip() or "Étudiant"
 
+    avail = getattr(cfg, "job_availability", None) or {}
+    weekly_hours = int(avail.get("max_weekly_hours") or config.JOB_WEEKLY_HOURS)
+    weekday_ok = config.JOB_WEEKDAY_PART_TIME and not bool(
+        avail.get("exclude_long_weekday_shifts")
+    )
     default_avail = (
-        f"Disponible immédiatement environ {config.JOB_WEEKLY_HOURS}h/semaine (en semaine et week-ends) et vacances scolaires"
-        if config.JOB_WEEKDAY_PART_TIME
-        else "Disponible à temps partiel (soirs, week-ends) et vacances scolaires"
+        f"Disponible immédiatement environ {weekly_hours}h/semaine (en semaine et week-ends) et vacances scolaires"
+        if weekday_ok
+        else "Disponible à temps partiel (week-ends / créneaux compatibles) et vacances scolaires"
     )
     answers: dict[str, str] = {
         "disponibilite": default_avail,

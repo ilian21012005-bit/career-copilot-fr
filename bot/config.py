@@ -263,7 +263,20 @@ def _build_zones(cfg: candidate_config.CandidateProfileConfig) -> dict[str, list
         }
         for z in cfg.zones
     ]
-    if stage_zones:
+    explicit_job_zones = tuple(cfg.job_zones)
+    if explicit_job_zones:
+        job_zones = [
+            {
+                "name": str(z["name"]),
+                "insee": str(z.get("insee", "")),
+                "department": str(z.get("department", "")),
+                "lat": float(z["lat"]),
+                "lon": float(z["lon"]),
+                "km": _clean_km(float(z.get("km", job_km))),
+            }
+            for z in explicit_job_zones
+        ]
+    elif stage_zones:
         job_zones = [
             {
                 "name": z["name"],

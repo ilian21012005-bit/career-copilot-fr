@@ -38,6 +38,20 @@ MAX_CUSTOM_TITLES = 40
 MAX_CUSTOM_QUERIES = 60
 MAX_CUSTOM_EXCLUDES = 80
 MAX_URL_LEN = 300
+DEFAULT_MAX_WEEKLY_HOURS = 24
+
+
+def default_job_availability() -> dict[str, Any]:
+    """Return default student-job availability constraints."""
+    return {
+        "exclude_sunday": False,
+        "part_time_only": True,
+        "allow_seasonal_full_time": True,
+        "max_weekly_hours": DEFAULT_MAX_WEEKLY_HOURS,
+        "exclude_long_weekday_shifts": False,
+        "extra_reject_keywords": [],
+    }
+
 
 _ALTERNANCE_TOKENS: tuple[str, ...] = (
     "alternance",
@@ -149,6 +163,8 @@ class CandidateProfileConfig:
     experiences: tuple[dict[str, Any], ...] = ()
     projects: tuple[dict[str, Any], ...] = ()
     job_profile: dict[str, Any] | None = None
+    job_zones: tuple[dict[str, Any], ...] = ()
+    job_availability: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.job_profile is None:
@@ -161,6 +177,13 @@ class CandidateProfileConfig:
                     "summary_sentences": [],
                 },
             )
+        if self.job_availability is None:
+            object.__setattr__(self, "job_availability", default_job_availability())
+
+    @property
+    def effective_job_zones(self) -> tuple[dict[str, Any], ...]:
+        """Return explicit student-job zones, or fall back to main campaign zones."""
+        return self.job_zones if self.job_zones else self.zones
 
     @property
     def zone_labels(self) -> dict[str, str]:
@@ -242,6 +265,8 @@ class CandidateProfileConfig:
             "experiences": [copy.deepcopy(exp) for exp in self.experiences],
             "projects": [copy.deepcopy(proj) for proj in self.projects],
             "job_profile": copy.deepcopy(self.job_profile),
+            "job_zones": [dict(z) for z in self.job_zones],
+            "job_availability": copy.deepcopy(self.job_availability),
         }
 
 
@@ -308,6 +333,10 @@ def build_config_from_normalized(
         experiences=tuple(copy.deepcopy(x) for x in (normalized.get("experiences") or ())),
         projects=tuple(copy.deepcopy(x) for x in (normalized.get("projects") or ())),
         job_profile=copy.deepcopy(normalized.get("job_profile")),
+        job_zones=tuple(dict(z) for z in (normalized.get("job_zones") or ())),
+        job_availability=copy.deepcopy(
+            normalized.get("job_availability") or default_job_availability()
+        ),
     )
 
 

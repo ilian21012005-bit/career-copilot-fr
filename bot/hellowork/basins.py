@@ -31,32 +31,57 @@ JOB_RADIUS_KM: float = 15.0
 ZONES: tuple[Zone, ...] = ()
 ZONE_LABELS: dict[str, str] = {}
 ZONE_NAMES: tuple[str, ...] = ()
+JOB_ZONES: tuple[Zone, ...] = ()
+JOB_ZONE_LABELS: dict[str, str] = {}
+JOB_ZONE_NAMES: tuple[str, ...] = ()
 
 
-def _sync_from_config(cfg: candidate_config.CandidateProfileConfig) -> None:
-    """Synchronise les bassins actifs à partir d'un `CandidateProfileConfig`."""
-    global RADIUS_KM, JOB_RADIUS_KM, ZONES, ZONE_NAMES
-
-    built_zones: list[Zone] = []
+def _normalize_zones(
+    raw_zones: tuple[dict, ...] | list[dict],
+    *,
+    default_km: float,
+    force_km: float | None = None,
+) -> tuple[tuple[Zone, ...], dict[str, str], tuple[str, ...]]:
+    built: list[Zone] = []
     labels: dict[str, str] = {}
-    for raw_zone in cfg.zones:
+    for raw_zone in raw_zones:
         zone: Zone = {
             "name": str(raw_zone["name"]),
             "department": str(raw_zone.get("department") or ""),
             "insee": str(raw_zone.get("insee") or ""),
             "lat": float(raw_zone["lat"]),
             "lon": float(raw_zone["lon"]),
-            "km": float(raw_zone.get("km", 30.0)),
+            "km": float(force_km if force_km is not None else raw_zone.get("km", default_km)),
         }
-        built_zones.append(zone)
+        built.append(zone)
         labels[zone["name"]] = str(raw_zone.get("label") or zone["name"])
+    zones_tuple = tuple(built)
+    return zones_tuple, labels, tuple(z["name"] for z in zones_tuple)
 
-    ZONES = tuple(built_zones)
+
+def _sync_from_config(cfg: candidate_config.CandidateProfileConfig) -> None:
+    """Synchronise les bassins actifs à partir d'un `CandidateProfileConfig`."""
+    global RADIUS_KM, JOB_RADIUS_KM, ZONES, ZONE_NAMES, JOB_ZONES, JOB_ZONE_NAMES
+
+    ZONES, labels, ZONE_NAMES = _normalize_zones(cfg.zones, default_km=30.0)
     ZONE_LABELS.clear()
     ZONE_LABELS.update(labels)
-    ZONE_NAMES = tuple(z["name"] for z in ZONES)
     RADIUS_KM = float(max((float(z.get("km", 30.0)) for z in ZONES), default=30.0))
     JOB_RADIUS_KM = float(cfg.job_radius_km)
+
+    if cfg.job_zones:
+        JOB_ZONES, job_labels, JOB_ZONE_NAMES = _normalize_zones(
+            cfg.job_zones,
+            default_km=JOB_RADIUS_KM,
+        )
+    else:
+        JOB_ZONES, job_labels, JOB_ZONE_NAMES = _normalize_zones(
+            cfg.zones,
+            default_km=JOB_RADIUS_KM,
+            force_km=JOB_RADIUS_KM,
+        )
+    JOB_ZONE_LABELS.clear()
+    JOB_ZONE_LABELS.update(job_labels)
 
 
 _sync_from_config(candidate_config.get_profile())

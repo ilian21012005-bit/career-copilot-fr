@@ -23,7 +23,9 @@ from typing import Any
 from urllib.parse import urlparse
 
 import application_contact
+import candidate_config
 import filters
+import presets
 import source_common
 from lxml import etree
 from lxml import html as LH
@@ -123,13 +125,34 @@ _SKIP_URL_TOKENS = (
     "profile",
     "help",
 )
-_KNOWN_FR_CITIES_RE = re.compile(
-    r"\b(Paris|Saclay|Orsay|Massy|Palaiseau|Villebon(?:-sur-Yvette)?|Vélizy(?:-Villacoublay)?|"
-    r"Les\s+Ulis|Bures-sur-Yvette|Gif-sur-Yvette|Courtab[oeœ]uf|Sèvres|Issy-les-Moulineaux|"
-    r"Boulogne-Billancourt|La\s+Défense|Courbevoie|Nanterre|Mantes-la-Jolie|"
-    r"Versailles|Guyancourt|Pessac|Bordeaux|Mérignac|Talence)\b",
-    re.I,
+_BASE_FR_CITIES: tuple[str, ...] = tuple(
+    dict.fromkeys(
+        [
+            *(str(entry.get("name") or "") for entry in presets.FRENCH_STUDENT_CITIES.values()),
+            "La Défense",
+            "Courbevoie",
+            "Nanterre",
+            "Versailles",
+            "Boulogne-Billancourt",
+            "Issy-les-Moulineaux",
+        ]
+    )
 )
+
+
+def _known_city_names() -> tuple[str, ...]:
+    cfg = candidate_config.get_profile()
+    names = list(_BASE_FR_CITIES)
+    for zone in (*cfg.zones, *cfg.effective_job_zones):
+        name = str(zone.get("name") or "").split("/")[0].strip()
+        if name and name not in names:
+            names.append(name)
+    return tuple(sorted((n for n in names if n), key=len, reverse=True))
+
+
+def _known_city_regex() -> re.Pattern[str]:
+    patterns = [re.escape(name).replace(r"\ ", r"\s+") for name in _known_city_names()]
+    return re.compile(r"\b(" + "|".join(patterns) + r")\b", re.I)
 
 
 def enabled(env: dict[str, str] | None = None) -> bool:
@@ -257,18 +280,21 @@ def _infer_campaign(text: str, default: str) -> str:
     return default
 
 
-def _infer_city_dept(label: str, context: str) -> tuple[str, str]:
+def _infer_city_dept(
+    label: str, context: str, *, campaign: str = "stage"
+) -> tuple[str, str]:
+    city_re = _known_city_regex()
     for source in (label, context[:1800]):
-        match = _KNOWN_FR_CITIES_RE.search(source or "")
+        match = city_re.search(source or "")
         if match:
             return match.group(1), source_common.extract_department(source)
     dept = source_common.extract_department(f"{label} {context[:1800]}")
-    if dept == "91":
-        return "Villebon-sur-Yvette", "91"
-    if dept == "78":
-        return "Mantes-la-Jolie", "78"
-    if dept == "33":
-        return "Pessac", "33"
+    if dept:
+        cfg = candidate_config.get_profile()
+        zones = cfg.effective_job_zones if campaign == "job" else cfg.zones
+        for zone in zones:
+            if str(zone.get("department") or "").strip() == dept:
+                return str(zone.get("name") or "").split("/")[0].strip(), dept
     if dept in {"75", "92", "93", "94"} or "ile-de-france" in filters._fold(context):
         return "Paris", dept or "75"
     return "", dept
@@ -333,7 +359,7 @@ def _clean_company_candidate(raw: str) -> str:
     folded = filters._fold(cand)
     if folded in _IGNORED_COMPANY_TOKENS:
         return ""
-    city_match = _KNOWN_FR_CITIES_RE.fullmatch(cand)
+    city_match = _known_city_regex().fullmatch(cand)
     if city_match:
         return ""
     if source_common.is_ambiguous_location(cand):
@@ -383,7 +409,7 @@ def _infer_company_name(
 
     if body_snippet:
         m_city_pair = re.search(
-            r"([A-Z0-9][\w& .'-]{1,50}?)\s*[·|•\-–]\s*(?:" + _KNOWN_FR_CITIES_RE.pattern + r")",
+            r"([A-Z0-9][\w& .'-]{1,50}?)\s*[·|•\-–]\s*(?:" + _known_city_regex().pattern + r")",
             body_snippet[:600],
         )
         if m_city_pair:
@@ -441,13 +467,10 @@ def parse_raw_email(
             if not source_common.stage_candidate_ok(title, context[:1500], spec["source"]):
                 continue
         else:
-            blob = filters._fold(f"{title} {context[:800]}")
-            if filters.excluded(blob) or filters.too_senior(title):
-                continue
-            if not any(word in blob for word in filters.JOB_MUST):
+            if not filters.job_candidate_ok(title, context[:800]):
                 continue
 
-        city, dept = _infer_city_dept(anchor_label, context)
+        city, dept = _infer_city_dept(anchor_label, context, campaign=inferred)
         lat, lon = source_common.resolve_coordinates(city, dept, geocoder=geocoder, cache=coord_cache)
         if not source_common.within_any_zone(lat, lon, inferred):
             continue

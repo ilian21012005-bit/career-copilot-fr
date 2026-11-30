@@ -122,6 +122,45 @@ JOB_REJECT = (
     "infirmier",
     "infirmiere",
     "auxiliaire de puericulture",
+    "hopital",
+    "hopitaux",
+    "centre hospitalier",
+    "assistance publique",
+    "chu",
+    "ehpad",
+    "ime",
+    "centre maternel",
+    "clinique",
+    "medical",
+    "paramedical",
+    "fonction publique",
+    "mairie",
+    "prefecture",
+    "collectivite",
+    "assistant adv",
+    "assistante adv",
+    "gestionnaire adv",
+    "administration des ventes",
+    "commercial b2b",
+    "business developer",
+    "ingenieur commercial",
+    "chauffeur",
+    "livreur permis",
+    "conducteur",
+    "agent de securite",
+    "ssiap",
+    "cnaps",
+    "travail de nuit",
+    "equipe de nuit",
+    "comptable",
+    "juriste",
+    "architecte",
+    "educateur specialise",
+    "moniteur educateur",
+    "assistant social",
+    "assistante sociale",
+    "auxiliaire de vie",
+    "aide a domicile",
 )
 
 FULL_TIME = (
@@ -295,6 +334,12 @@ def _distance_limit(
     campaign: str, cfg: candidate_config.CandidateProfileConfig
 ) -> float:
     if campaign == "job":
+        job_zones = getattr(cfg, "job_zones", ())
+        if job_zones:
+            return max(
+                (float(z.get("km", cfg.job_radius_km)) for z in job_zones),
+                default=float(cfg.job_radius_km),
+            )
         return float(cfg.job_radius_km)
     return max((float(z.get("km", 30.0)) for z in cfg.zones), default=30.0)
 
@@ -373,9 +418,11 @@ def _title(target: dict) -> str:
     return target.get("title") or target.get("text") or ""
 
 
-def within_radius(target: dict, max_km: float) -> bool:
+def within_radius(
+    target: dict, max_km: float, campaign: str = "stage"
+) -> bool:
     source = str(target.get("source") or "").strip().lower()
-    if source == "labonneboite":
+    if source == "labonneboite" and campaign != "job":
         return True
     lat = (
         target.get("latitude")
@@ -389,11 +436,13 @@ def within_radius(target: dict, max_km: float) -> bool:
     )
     origin_lat = target.get("origin_lat")
     origin_lon = target.get("origin_lon")
-    if source == "lba" and (lat is None or lon is None):
+    if source == "lba" and campaign != "job" and (lat is None or lon is None):
         return True
     if None in (lat, lon, origin_lat, origin_lon):
         return False
-    return _km(origin_lat, origin_lon, lat, lon) <= max_km
+    origin_km = target.get("origin_km")
+    effective_km = min(float(max_km), float(origin_km)) if origin_km is not None else float(max_km)
+    return _km(origin_lat, origin_lon, lat, lon) <= effective_km
 
 
 def _has_bounded_token(folded_s: str, token: str) -> bool:
@@ -444,18 +493,45 @@ def matches_job_title(title: str) -> bool:
     )
 
 
-def job_candidate_ok(title: str, body: str = "", contract_type: str = "") -> bool:
+def _has_mandatory_sunday(folded_title: str, folded_text: str) -> bool:
+    """Détecte une exigence explicite de travail le dimanche (en ignorant les négations)."""
+    combined = f"{folded_title} {folded_text}".strip()
+    cleaned = re.sub(
+        r"\b(?:pas\s+(?:de\s+|le\s+)?|sauf\s+(?:le\s+)?|hors\s+|sans\s+|jamais\s+(?:le\s+)?|"
+        r"ferme\s+(?:le\s+)?|repos\s+(?:le\s+)?|non\s+travaille\s+(?:le\s+)?)dimanches?\b",
+        " ",
+        combined,
+    )
+    if re.search(r"\bdimanches?\b", cleaned):
+        return True
+    return bool(re.search(r"\b7\s*j\s*/\s*7\b|\b7\s*jours\s*sur\s*7\b", cleaned))
+
+
+def job_candidate_ok(
+    title: str,
+    body: str = "",
+    contract_type: str = "",
+    *,
+    cfg: candidate_config.CandidateProfileConfig | None = None,
+) -> bool:
     """Filtre déterministe pré-géocodage pour les jobs étudiants (politique IUT temps partiel/saisonnier)."""
+    profile_cfg = cfg if cfg is not None else _active_profile()
+    avail = getattr(profile_cfg, "job_availability", None) or {}
     folded_title = _fold(title)
     folded_text = _fold(f"{title} {body}".strip())
     if excluded(f"{title} {body}") or too_senior(title):
         return False
     if any(_fold(word) in folded_title for word in JOB_REJECT):
         return False
+    extra_reject = avail.get("extra_reject_keywords") or ()
+    if any(_fold(str(kw)) in folded_text for kw in extra_reject if kw):
+        return False
     if _missing_required_cert(folded_text):
         return False
+    if avail.get("exclude_sunday") and _has_mandatory_sunday(folded_title, folded_text):
+        return False
     target = {"title": title, "text": body, "contract_type": contract_type}
-    if _incompatible_job_contract(target, folded_title, folded_text):
+    if _incompatible_job_contract(target, folded_title, folded_text, avail=avail):
         return False
     return matches_job_title(title)
 
@@ -471,7 +547,9 @@ def keep(target: dict, campaign: str) -> bool:
     limit = _distance_limit(campaign, cfg)
     is_alt = _is_alternance_offer(target, title)
 
-    if excluded(f"{title_raw} {text}") or not within_radius(target, limit):
+    if excluded(f"{title_raw} {text}") or not within_radius(
+        target, limit, campaign=campaign
+    ):
         return False
 
     if campaign == "job":
@@ -481,6 +559,7 @@ def keep(target: dict, campaign: str) -> bool:
             title_raw,
             text,
             str(target.get("contract_type") or ""),
+            cfg=cfg,
         )
 
     if campaign == "stage":
@@ -565,9 +644,34 @@ def _has_long_weekday_shift(folded_title: str, folded_text: str) -> bool:
     return False
 
 
+def _exceeds_weekly_hours(sanitized_text: str, max_weekly_hours: int) -> bool:
+    for match in re.finditer(r"(?<![0-9:])\b(2[5-9]|3[0-9]|4[0-8])\s*h(?![0-9])", sanitized_text):
+        if int(match.group(1)) > max_weekly_hours:
+            return True
+    return False
+
+
 def _incompatible_job_contract(
-    target: dict, folded_title: str, folded_text: str
+    target: dict,
+    folded_title: str,
+    folded_text: str,
+    *,
+    avail: dict | None = None,
 ) -> bool:
+    avail_cfg = (
+        avail
+        if avail is not None
+        else (getattr(_active_profile(), "job_availability", None) or {})
+    )
+    allow_full_time = JOB_ALLOW_FULL_TIME or (
+        avail is not None and not avail_cfg.get("part_time_only", True)
+    )
+    allow_seasonal = bool(
+        avail_cfg.get("allow_seasonal_full_time", JOB_ALLOW_SEASONAL_FULL_TIME)
+    )
+    exclude_long_weekday = bool(avail_cfg.get("exclude_long_weekday_shifts", False))
+    max_weekly_hours = int(avail_cfg.get("max_weekly_hours") or 24)
+
     contract = _fold(str(target.get("contract_type") or ""))
     sanitized_title = _strip_daily_hour_ranges(folded_title)
     sanitized_text = _strip_daily_hour_ranges(folded_text)
@@ -592,8 +696,9 @@ def _incompatible_job_contract(
             _fold(w) for w in ("full_time", "full-time", "temps plein", "temps complet")
         }
     )
-    explicit_full_text = (not has_part_time) and any(
-        _has_bounded_token(folded_text, _fold(word)) for word in FULL_TIME
+    explicit_full_text = (not has_part_time) and (
+        any(_has_bounded_token(folded_text, _fold(word)) for word in FULL_TIME)
+        or _exceeds_weekly_hours(sanitized_text, max_weekly_hours)
     )
     is_full_time_hours = explicit_full_title or explicit_full_text
 
@@ -606,20 +711,20 @@ def _incompatible_job_contract(
         return is_full_time_hours or not has_part_time
 
     if (
-        not JOB_ALLOW_FULL_TIME
-        and not JOB_WEEKDAY_PART_TIME
+        not allow_full_time
+        and (exclude_long_weekday or not JOB_WEEKDAY_PART_TIME)
         and not has_part_time
-        and not (JOB_ALLOW_SEASONAL_FULL_TIME and has_holiday_seasonal)
-        and not has_student_marker
+        and not (allow_seasonal and has_holiday_seasonal)
+        and (exclude_long_weekday or not has_student_marker)
         and _has_long_weekday_shift(folded_title, folded_text)
     ):
         return True
 
     if not is_full_time_hours:
         return False
-    if JOB_ALLOW_FULL_TIME:
+    if allow_full_time:
         return False
-    return not (JOB_ALLOW_SEASONAL_FULL_TIME and has_holiday_seasonal)
+    return not (allow_seasonal and has_holiday_seasonal)
 
 
 def same_offer(campaign: str, name: str, title: str) -> str:

@@ -283,7 +283,9 @@ class SetupStatusResponse(BaseModel):
     contracts: list[str]
     zone_preset: str
     zones: list[dict[str, Any]]
+    job_zones: list[dict[str, Any]] = Field(default_factory=list)
     job_radius_km: float
+    job_availability: dict[str, Any] = Field(default_factory=dict)
     facts_count: int = Field(ge=0)
     skills_count: int = Field(ge=0)
     min_score: int = Field(ge=0, le=100)
@@ -299,7 +301,9 @@ class SetupProfileUpdateRequest(BaseModel):
     contracts: list[str] | None = None
     zone_preset: str | None = None
     zones: list[Any] | None = None
+    job_zones: list[Any] | None = None
     job_radius_km: float | None = Field(default=None, ge=1.0, le=150.0)
+    job_availability: dict[str, Any] | None = None
     candidate: dict[str, Any] | None = None
     facts: list[str] | None = None
     form_answers: dict[str, str] | None = None

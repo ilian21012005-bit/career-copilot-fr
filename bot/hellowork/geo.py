@@ -53,33 +53,54 @@ def haversine_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
     return 2 * EARTH_RADIUS_KM * math.asin(math.sqrt(min(1.0, a)))
 
 
-def distances_to_zones(lat: float, lon: float) -> dict[str, float]:
+def _zones_for_campaign(campaign: str = "stage") -> tuple[basins_mod.Zone, ...]:
+    if campaign == "job":
+        job_zones = getattr(basins_mod, "JOB_ZONES", ())
+        return job_zones if job_zones else basins_mod.ZONES
+    return basins_mod.ZONES
+
+
+def _default_radius_for_campaign(campaign: str = "stage") -> float:
+    if campaign == "job":
+        return float(getattr(basins_mod, "JOB_RADIUS_KM", 15.0))
+    return float(basins_mod.RADIUS_KM)
+
+
+def distances_to_zones(
+    lat: float, lon: float, *, campaign: str = "stage"
+) -> dict[str, float]:
     """Distance à vol d'oiseau vers chaque centre de bassin."""
     return {
         zone["name"]: round(haversine_km(lat, lon, zone["lat"], zone["lon"]), 1)
-        for zone in basins_mod.ZONES
+        for zone in _zones_for_campaign(campaign)
     }
 
 
-def _zone_radius_map() -> dict[str, float]:
+def _zone_radius_map(*, campaign: str = "stage") -> dict[str, float]:
+    default_km = _default_radius_for_campaign(campaign)
     return {
-        str(zone.get("name") or ""): float(zone.get("km") or basins_mod.RADIUS_KM)
-        for zone in basins_mod.ZONES
+        str(zone.get("name") or ""): float(zone.get("km") or default_km)
+        for zone in _zones_for_campaign(campaign)
     }
 
 
-def nearest_zone(lat: float, lon: float) -> tuple[dict, float]:
+def nearest_zone(
+    lat: float, lon: float, *, campaign: str = "stage"
+) -> tuple[dict, float]:
     """Centre le plus proche et distance à vol d'oiseau."""
-    best = basins_mod.ZONES[0]
+    zones = _zones_for_campaign(campaign)
+    best = zones[0]
     best_km = haversine_km(lat, lon, best["lat"], best["lon"])
-    for zone in basins_mod.ZONES[1:]:
+    for zone in zones[1:]:
         distance = haversine_km(lat, lon, zone["lat"], zone["lon"])
         if distance < best_km:
             best, best_km = zone, distance
     return best, best_km
 
 
-def locate(lat: float | None, lon: None | float) -> dict:
+def locate(
+    lat: float | None, lon: None | float, *, campaign: str = "stage"
+) -> dict:
     """Zone la plus proche, distances vers les bassins, statut.
 
     `zone` = bassin le plus proche (même hors rayon) pour l'affichage.
@@ -95,13 +116,14 @@ def locate(lat: float | None, lon: None | float) -> dict:
             "basins": [],
         }
     lat_f, lon_f = float(lat), float(lon)
-    distances = distances_to_zones(lat_f, lon_f)
-    zone, distance = nearest_zone(lat_f, lon_f)
-    radii = _zone_radius_map()
+    distances = distances_to_zones(lat_f, lon_f, campaign=campaign)
+    zone, distance = nearest_zone(lat_f, lon_f, campaign=campaign)
+    radii = _zone_radius_map(campaign=campaign)
+    default_km = _default_radius_for_campaign(campaign)
     basins = [
         name
         for name, km in distances.items()
-        if km <= radii.get(name, float(basins_mod.RADIUS_KM))
+        if km <= radii.get(name, default_km)
     ]
     inside = bool(basins)
     return {
@@ -113,7 +135,15 @@ def locate(lat: float | None, lon: None | float) -> dict:
     }
 
 
-def resolve(offer, geocoder=None) -> object:
+def _infer_offer_campaign(offer: object) -> str:
+    contract_l = str(getattr(offer, "contract", "") or "").strip().lower()
+    mode_l = str(getattr(offer, "apply_mode", "") or "").strip().lower()
+    if contract_l in ("job_etudiant", "job", "student_job") or mode_l.endswith("_job"):
+        return "job"
+    return "stage"
+
+
+def resolve(offer, geocoder=None, *, campaign: str | None = None) -> object:
     """Remplit latitude/longitude puis zone/distance sur une offre.
 
     Si l'offre n'a pas de coordonnées et que la ville n'est pas géocodable,
@@ -128,7 +158,12 @@ def resolve(offer, geocoder=None) -> object:
             latitude, longitude = point
     offer.latitude = latitude
     offer.longitude = longitude
-    result = locate(latitude, longitude)
+    eff_campaign = campaign or _infer_offer_campaign(offer)
+    result = (
+        locate(latitude, longitude, campaign="job")
+        if eff_campaign == "job"
+        else locate(latitude, longitude)
+    )
     offer.zone = result["zone"]
     offer.distance_km = result["distance_km"]
     offer.location_status = result["status"]

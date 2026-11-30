@@ -34,6 +34,7 @@ import offer_letters
 import offres
 import pass_offres
 import pdfs
+import recap_format
 import recruitee
 import smartrecruiters
 import store
@@ -240,11 +241,21 @@ def _run_send_cycle(args: argparse.Namespace, env: dict[str, str], recipient: st
                 _remember(target, "digest")
         relanced, replies = _relances(env, pdf_paths, warnings)
         summary = _summary(emailed, digest, relanced, replies, warnings)
-        summary += f"\nCandidatures par mail en attente du prochain cycle : {len(store.pending_email())}.\n"
+        pending_count = len(store.pending_email())
+        summary += f"\nCandidatures par mail en attente du prochain cycle : {pending_count}.\n"
         summary += (
             f"\nNouvelles lignes dans le Excel : {new_rows}.\n"
             "Coche Postulé et Statut dans le fichier sur le PC, pas seulement dans le mail :\n"
             f"{suivi.SUIVI_PATH}\n"
+        )
+        html_summary = _summary_html(
+            emailed,
+            digest,
+            relanced,
+            replies,
+            warnings,
+            pending_count=pending_count,
+            new_rows=new_rows,
         )
         first_success_today = not store.already_ran_today(25 * 3600)
         has_recap_activity = bool(emailed or digest or relanced or replies or warnings)
@@ -256,6 +267,7 @@ def _run_send_cycle(args: argparse.Namespace, env: dict[str, str], recipient: st
                     "Récap candidatures",
                     summary,
                     suivi.SUIVI_PATH if suivi.SUIVI_PATH.exists() else None,
+                    html_body=html_summary,
                 )
             else:
                 warnings.append(
@@ -819,8 +831,16 @@ def _add(
     item["campaign"] = campaign
     item["origin_lat"] = zone["lat"]
     item["origin_lon"] = zone["lon"]
+    item["origin_km"] = zone.get("km")
     if not filters.keep(item, campaign):
         return
+    lat = item.get("latitude") if item.get("latitude") is not None else item.get("lat")
+    lon = item.get("longitude") if item.get("longitude") is not None else item.get("lon")
+    if lat is not None and lon is not None:
+        item["distance_km"] = round(
+            filters._km(float(zone["lat"]), float(zone["lon"]), float(lat), float(lon)), 1
+        )
+    item["zone"] = str(zone.get("name") or "")
     email = (raw.get("email") or "").strip()
     if email:
         title_norm = filters._fold(raw.get("title") or "")
@@ -945,37 +965,8 @@ def _catchup_days() -> int:
     return 3
 
 
-def _summary(
-    emailed: list[dict],
-    digest: list[dict],
-    relanced: list[str],
-    replies: list[str],
-    warnings: list[str],
-) -> str:
-    lines = ["Récap du matin", ""]
-    if replies:
-        lines.append("Réponses à traiter aujourd'hui :")
-        lines.extend(f"- {item}" for item in replies)
-        lines.append("")
-    lines.append(f"Mails partis : {len(emailed)}")
-    for item in emailed:
-        lines.append(f"- {item['campaign']} — {item['name']} — {item['email']}")
-    if relanced:
-        lines.append("")
-        lines.append("Relances :")
-        lines.extend(f"- {name}" for name in relanced)
-    lines.append("")
-    lines.append(f"Liens à ouvrir (pas d'email) : {len(digest)}")
-    for item in digest:
-        link = item.get("url") or item.get("phone") or "sans lien"
-        lines.append(
-            f"- {item['campaign']} — {item['name']} ({item.get('city') or ''}) — {link}"
-        )
-    if warnings:
-        lines.append("")
-        lines.append("Notes :")
-        lines.extend(f"- {item}" for item in warnings)
-    return "\n".join(lines) + "\n"
+_summary = recap_format.format_summary_text
+_summary_html = recap_format.format_summary_html
 
 
 def _print_dry(fresh: list[dict], warnings: list[str], days: int) -> None:
