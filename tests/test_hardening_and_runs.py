@@ -12,6 +12,7 @@ import unittest
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from unittest import mock
 
 from career_copilot import cli as career_cli
@@ -579,6 +580,116 @@ class FranceTravailAndStandaloneDaemonTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue((data_dir / "hellowork.db").is_file())
             self.assertTrue((data_dir / "hellowork" / "last-run.json").is_file())
+
+    def test_cli_data_dir_and_env_standalone_honor_standalone_daemon(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "custom-data"
+            bot_script = Path(tmp) / "bot" / "daemon.py"
+            bot_script.parent.mkdir(parents=True, exist_ok=True)
+            bot_script.write_text("# stub\n", encoding="utf-8")
+
+            with (
+                mock.patch("career_copilot.cli._resolve_daemon_script", return_value=bot_script),
+                mock.patch("career_copilot.cli.os.execv") as execv_mock,
+                mock.patch("career_copilot.cli.run_standalone_daemon", return_value=0) as sd_mock,
+            ):
+                rc = career_cli.main(
+                    ["--data-dir", str(data_dir), "daemon", "--time", "06:30", "--skip-initial"]
+                )
+            self.assertEqual(rc, 0)
+            execv_mock.assert_not_called()
+            sd_mock.assert_called_once_with(
+                ["--time", "06:30", "--skip-initial", "--data-dir", str(data_dir)]
+            )
+
+            with (
+                mock.patch.dict(os.environ, {"CAREER_COPILOT_STANDALONE": "1"}, clear=False),
+                mock.patch("career_copilot.cli._resolve_daemon_script", return_value=bot_script),
+                mock.patch("career_copilot.cli.os.execv") as execv_mock,
+                mock.patch("career_copilot.cli.run_standalone_daemon", return_value=0) as sd_mock,
+            ):
+                rc_env = career_cli.main(["daemon", "--skip-initial"])
+            self.assertEqual(rc_env, 0)
+            execv_mock.assert_not_called()
+            sd_mock.assert_called_once()
+
+    def test_daemon_marks_slot_done_only_on_success_and_aligns_wait_timeout(self) -> None:
+        from career_copilot import daemon as standalone_daemon
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp) / "daemon-data"
+
+            # 1) wait_for_runs timeout is aligned with run_timeout_seconds (> 120s)
+            recorded_timeouts: list[float] = []
+            orig_wait = CareerApiService.wait_for_runs
+
+            def spy_wait(svc: CareerApiService, timeout: float = 5.0) -> bool:
+                recorded_timeouts.append(timeout)
+                return orig_wait(svc, timeout=timeout)
+
+            with mock.patch.object(CareerApiService, "wait_for_runs", spy_wait):
+                res = standalone_daemon.run_standalone_cycle(
+                    data_dir,
+                    cycle_fn=lambda _d, _a: {"summary": "OK"},
+                    run_timeout_seconds=900.0,
+                )
+            self.assertEqual(res["status"], "succeeded")
+            self.assertEqual(recorded_timeouts, [905.0])
+
+            # 2) Failed attempt does NOT mark slot done; retry succeeds and then persists slot
+            class _BoundedEvent(threading.Event):
+                def __init__(self) -> None:
+                    super().__init__()
+                    self._remaining = 5
+
+                def wait(self, timeout: float | None = None) -> bool:
+                    del timeout
+                    if self._remaining <= 0:
+                        self.set()
+                        return True
+                    self._remaining -= 1
+                    return False
+
+            retry_dir = Path(tmp) / "retry-data"
+            calls = 0
+
+            def flaky_cycle(_d: Path, _a: bool) -> dict[str, Any]:
+                nonlocal calls
+                calls += 1
+                if calls == 1:
+                    raise RuntimeError("transient_failure")
+                return {"summary": "recovered"}
+
+            rc = standalone_daemon.main(
+                ["--data-dir", str(retry_dir), "--time", "00:00", "--interval-seconds", "0.05"],
+                cycle_fn=flaky_cycle,
+                stop_event=_BoundedEvent(),
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls, 2)
+            state_payload = json.loads(
+                (retry_dir / "daemon-state.json").read_text(encoding="utf-8")
+            )
+            today_key = datetime.now().date().isoformat()
+            self.assertIn("00:00", state_payload["slots_done"][today_key])
+
+            # 3) Always-failing cycle retries up to MAX_SLOT_RETRIES and never marks slot done
+            fail_dir = Path(tmp) / "always-fail-data"
+            fail_calls = 0
+
+            def always_fail(_d: Path, _a: bool) -> dict[str, Any]:
+                nonlocal fail_calls
+                fail_calls += 1
+                raise RuntimeError("persistent_failure")
+
+            rc_fail = standalone_daemon.main(
+                ["--data-dir", str(fail_dir), "--time", "00:00", "--interval-seconds", "0.05"],
+                cycle_fn=always_fail,
+                stop_event=_BoundedEvent(),
+            )
+            self.assertEqual(rc_fail, 0)
+            self.assertEqual(fail_calls, standalone_daemon.MAX_SLOT_RETRIES)
+            self.assertFalse((fail_dir / "daemon-state.json").exists())
 
 
 if __name__ == "__main__":

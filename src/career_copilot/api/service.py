@@ -285,7 +285,12 @@ class CareerApiService:
         return generate_offer_kit(self.handle, self.data_dir, self.profile_file, offer_id)
 
     def list_kits(self, *, ready_only: bool = False, limit: int = 100) -> KitListResponse:
-        return list_kits(self.handle, ready_only=ready_only, limit=limit)
+        return list_kits(
+            self.handle,
+            data_dir=self.data_dir,
+            ready_only=ready_only,
+            limit=limit,
+        )
 
     def list_applications(
         self,
@@ -297,6 +302,7 @@ class CareerApiService:
     ) -> ApplicationListResponse:
         return list_applications(
             self.handle,
+            data_dir=self.data_dir,
             include_legacy=include_legacy,
             status=status,
             limit=limit,

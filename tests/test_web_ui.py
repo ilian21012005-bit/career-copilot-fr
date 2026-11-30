@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+import shutil
+import subprocess
 import tempfile
 import unittest
 from html.parser import HTMLParser
@@ -275,6 +277,85 @@ class WebUiIntegrityTest(unittest.TestCase):
         }
         missing = required_client_routes - client_routes
         self.assertEqual(missing, set(), f"Routes requises non câblées dans api.js : {missing}")
+
+    def test_drawer_focus_restoration_checks_is_connected_and_falls_back_to_panel(self) -> None:
+        html_text = (WEB_ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        self.assertIn('id="panel-content"', html_text)
+        self.assertIn('tabindex="-1"', html_text)
+
+        dom_js_path = WEB_ROOT / "static" / "js" / "dom.js"
+        dom_js = dom_js_path.read_text(encoding="utf-8")
+        self.assertIn("isConnected", dom_js)
+        self.assertIn("panel-content", dom_js)
+
+        node_bin = shutil.which("node")
+        self.assertIsNotNone(node_bin, "Node.js requis pour vérifier le comportement DOM de dom.js")
+        script = f"""
+import assert from "node:assert/strict";
+const makeEl = (id, attrs = {{}}) => ({{
+  id,
+  hidden: Boolean(attrs.hidden),
+  isConnected: attrs.isConnected ?? true,
+  focused: 0,
+  classList: {{ add() {{}}, remove() {{}} }},
+  addEventListener() {{}},
+  replaceChildren() {{}},
+  querySelectorAll() {{ return []; }},
+  hasAttribute(k) {{ return Object.hasOwn(attrs, k); }},
+  focus() {{ this.focused += 1; }},
+}});
+const backdrop = makeEl("detail-drawer", {{ hidden: true }});
+const titleEl = makeEl("drawer-title");
+const bodyEl = makeEl("drawer-body");
+const closeBtn = makeEl("drawer-close");
+const panel = makeEl("panel-content", {{ tabindex: "-1" }});
+const activeTab = makeEl("tab-offers");
+const rowBtn = makeEl("row-btn", {{ isConnected: true }});
+const elements = new Map([
+  ["detail-drawer", backdrop],
+  ["drawer-title", titleEl],
+  ["drawer-body", bodyEl],
+  ["drawer-close", closeBtn],
+  ["panel-content", panel],
+]);
+globalThis.document = {{
+  activeElement: rowBtn,
+  body: {{ classList: {{ add() {{}}, remove() {{}} }} }},
+  getElementById: (id) => elements.get(id) ?? null,
+  querySelector: (sel) => (sel.includes("aria-selected") ? activeTab : null),
+  addEventListener() {{}},
+  createTextNode: (t) => ({{ text: t }}),
+}};
+const {{ createDrawerController }} = await import({dom_js_path.as_uri()!r});
+const drawer = createDrawerController();
+// Case 1: previousFocus remains connected -> focus restored to rowBtn
+drawer.open("Offre 1", {{}});
+drawer.close();
+assert.equal(rowBtn.focused, 1);
+assert.equal(panel.focused, 0);
+// Case 2: previousFocus detached after #panel-content re-render -> falls back to #panel-content
+globalThis.document.activeElement = rowBtn;
+drawer.open("Offre 1", {{}});
+rowBtn.isConnected = false;
+drawer.close();
+assert.equal(rowBtn.focused, 1);
+assert.equal(panel.focused, 1);
+// Case 3: #panel-content lacks tabindex -> falls back to active tab
+panel.hasAttribute = () => false;
+rowBtn.isConnected = true;
+globalThis.document.activeElement = rowBtn;
+drawer.open("Offre 1", {{}});
+rowBtn.isConnected = false;
+drawer.close();
+assert.equal(activeTab.focused, 1);
+"""
+        proc = subprocess.run(  # noqa: S603
+            [str(node_bin), "--input-type=module", "-e", script],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, f"Échec test Node dom.js : {proc.stderr}")
 
 
 if __name__ == "__main__":

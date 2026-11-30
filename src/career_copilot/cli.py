@@ -93,7 +93,12 @@ def _run_daemon(
         forward_args.extend(["--time", str(args.time)])
     if args.skip_initial:
         forward_args.append("--skip-initial")
-    use_standalone = bool(getattr(args, "standalone", False) or getattr(args, "once", False))
+    use_standalone = bool(
+        args.data_dir is not None
+        or os.getenv("CAREER_COPILOT_STANDALONE", "").strip().lower() in {"1", "true", "yes"}
+        or getattr(args, "standalone", False)
+        or getattr(args, "once", False)
+    )
     daemon_script = None if use_standalone else _resolve_daemon_script()
     if daemon_script is not None:
         launcher = os.execv if exec_fn is None else exec_fn

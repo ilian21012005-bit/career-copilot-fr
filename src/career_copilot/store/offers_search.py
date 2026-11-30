@@ -137,6 +137,10 @@ def search_offers(
     q: str | None = None,
 ) -> tuple[list[sqlite3.Row], int]:
     """Filter and paginate offers in SQL, using FTS5 BM25 when `q` is provided."""
+    cleaned_q = (q or "").strip()
+    fts_expr = fts_match_expression(cleaned_q) if cleaned_q else None
+    if fts_expr and after is not None:
+        raise ValueError("after cursor is incompatible with full-text search q")
     clauses, params = _build_offer_filters(
         status=status,
         min_score=min_score,
@@ -152,8 +156,6 @@ def search_offers(
     )
     bounded_limit = max(1, int(limit))
     bounded_offset = max(0, int(offset))
-    cleaned_q = (q or "").strip()
-    fts_expr = fts_match_expression(cleaned_q) if cleaned_q else None
 
     def _run_like_query(conn: sqlite3.Connection) -> tuple[list[sqlite3.Row], int]:
         like_clauses = list(clauses)

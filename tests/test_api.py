@@ -392,6 +392,56 @@ class CareerApiContractTest(unittest.TestCase):
             self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
         self.assertEqual(traversal_cv.exception.status_code, 404)
 
+    def test_list_kits_confines_symlinks_and_outside_paths(self) -> None:
+        outside_cv = Path(self.tmp.name) / "outside_cv.pdf"
+        outside_cv.write_bytes(b"%PDF-1.4\nsecret")
+        outside_dossier = Path(self.tmp.name) / "outside_dossier.json"
+        outside_dossier.write_text('{"secret": true}', encoding="utf-8")
+        sym_letter = self.data_dir / "sym_letter.pdf"
+        sym_letter.symlink_to(outside_cv)
+
+        kits_store.save_kit(
+            self.service.handle,
+            "offer-101",
+            "Kit confiné",
+            sym_letter,
+            outside_cv,
+            outside_dossier,
+        )
+        all_kits = self.stub.routes[("GET", "/api/v1/kits")](ready_only=False)
+        self.assertEqual(all_kits.total, 1)
+        item = all_kits.items[0]
+        self.assertFalse(item.has_cv)
+        self.assertFalse(item.has_letter)
+        self.assertFalse(item.has_dossier)
+
+        ready_kits = self.stub.routes[("GET", "/api/v1/kits")](ready_only=True)
+        self.assertEqual(ready_kits.total, 0)
+
+        apps = self.stub.routes[("GET", "/api/v1/applications")]()
+        self.assertEqual(len(apps.kits), 1)
+        self.assertFalse(apps.kits[0].has_cv)
+        self.assertFalse(apps.kits[0].has_letter)
+        self.assertFalse(apps.kits[0].has_dossier)
+
+    def test_search_offers_rejects_after_cursor_with_fts_q(self) -> None:
+        with self.assertRaises(ValueError) as ctx:
+            offers_store.search_offers(
+                self.service.handle,
+                q="Linux",
+                after=(90, "2026-11-20", "offer-101"),
+            )
+        self.assertIn("incompatible", str(ctx.exception))
+
+        # Whitespace-only q has no FTS expression, so keyset cursor remains valid
+        rows, total = offers_store.search_offers(
+            self.service.handle,
+            q="   ",
+            after=(80, "2026-11-20", "offer-101"),
+        )
+        self.assertGreaterEqual(total, 1)
+        self.assertTrue(all(int(r["score"]) <= 80 for r in rows))
+
     def test_fts5_search_pagination_beyond_500_and_on_demand_kit_generation(self) -> None:
         # Diacritics + special FTS5 characters must never raise OperationalError
         offers_store.save_offer(

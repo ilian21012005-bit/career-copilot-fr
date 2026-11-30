@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 from career_copilot.api.offers_service import list_kits, row_value
@@ -63,6 +64,7 @@ def _latest_application_for(
 def list_applications(
     handle: DatabaseHandle,
     *,
+    data_dir: Path | None = None,
     include_legacy: bool = True,
     status: str | None = None,
     limit: int = 50,
@@ -91,7 +93,7 @@ def list_applications(
     with handle.db() as conn:
         rows = list(conn.execute(query, params))
     items = [application_row_to_summary(row) for row in rows]
-    kits = list_kits(handle, limit=bounded).items
+    kits = list_kits(handle, data_dir=data_dir, limit=bounded).items
     return ApplicationListResponse(
         total=len(items),
         applied_today=apps_store.applied_today(handle),

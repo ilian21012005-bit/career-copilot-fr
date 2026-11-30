@@ -120,7 +120,10 @@ export function createDrawerController() {
     backdrop.hidden = true;
     document.body.classList.remove("has-drawer-open");
     if (bodyEl) bodyEl.replaceChildren();
-    if (previousFocus && typeof previousFocus.focus === "function") previousFocus.focus();
+    const panel = document.getElementById("panel-content");
+    const fallback = (panel && panel.hasAttribute("tabindex") ? panel : null) || document.querySelector('[role="tab"][aria-selected="true"]');
+    const target = previousFocus && previousFocus.isConnected && typeof previousFocus.focus === "function" ? previousFocus : fallback;
+    if (target && typeof target.focus === "function") target.focus();
     previousFocus = null;
   };
   const open = (title, contentNode) => {

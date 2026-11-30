@@ -254,9 +254,19 @@ def get_offer_cv_pdf(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> t
     raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
 
 
+def _has_safe_kit_file(data_dir: Path, raw_value: Any) -> bool:
+    raw = str(raw_value or "").strip()
+    return bool(raw and _safe_data_file(data_dir, Path(raw)) is not None)
+
+
 def list_kits(
-    handle: DatabaseHandle, *, ready_only: bool = False, limit: int = 100
+    handle: DatabaseHandle,
+    *,
+    data_dir: Path | None = None,
+    ready_only: bool = False,
+    limit: int = 100,
 ) -> KitListResponse:
+    root_dir = data_dir if data_dir is not None else handle.data_dir
     rows = kits_store.list_kits(handle, limit=max(1, min(int(limit), 500)))
     offer_meta: dict[str, tuple[str, str]] = {}
     ids = [str(row["offer_id"]) for row in rows if row.get("offer_id")]
@@ -275,8 +285,8 @@ def list_kits(
     for row in rows:
         oid = str(row["offer_id"])
         company, title = offer_meta.get(oid, ("", ""))
-        has_cv = bool(row.get("cv_path") and Path(str(row["cv_path"])).is_file())
-        has_letter = bool(row.get("letter_path") and Path(str(row["letter_path"])).is_file())
+        has_cv = _has_safe_kit_file(root_dir, row.get("cv_path"))
+        has_letter = _has_safe_kit_file(root_dir, row.get("letter_path"))
         if ready_only and not (has_cv and has_letter):
             continue
         created = str(row["created_at"] or "")
@@ -290,9 +300,7 @@ def list_kits(
                 updated_at=created,
                 has_cv=has_cv,
                 has_letter=has_letter,
-                has_dossier=bool(
-                    row.get("dossier_path") and Path(str(row["dossier_path"])).is_file()
-                ),
+                has_dossier=_has_safe_kit_file(root_dir, row.get("dossier_path")),
                 is_current=kits_store.kit_is_current(handle, oid, kit=row),
             )
         )
