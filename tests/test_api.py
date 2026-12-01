@@ -320,6 +320,34 @@ class CareerApiContractTest(unittest.TestCase):
         q_hit = self.stub.routes[("GET", "/api/v1/offers")](q="DevSecOps")
         self.assertEqual([item.id for item in q_hit.items], ["offer-alt"])
 
+    def test_multi_status_filter_and_invalid_status_rejection(self) -> None:
+        offers_store.set_status(self.service.handle, "offer-101", "shortlist")
+        offers_store.set_status(self.service.handle, "offer-alt", "prepared")
+
+        triage = self.stub.routes[("GET", "/api/v1/offers")](status="new,shortlist")
+        self.assertEqual({item.id for item in triage.items}, {"offer-101", "offer-job"})
+        self.assertEqual(triage.total, 2)
+
+        mixed_case = self.stub.routes[("GET", "/api/v1/offers")](status="NEW, Shortlist")
+        self.assertEqual({item.id for item in mixed_case.items}, {"offer-101", "offer-job"})
+
+        for bad_status in ("bogus", ",,,", "new; DROP TABLE offers;--"):
+            with self.assertRaises(_StubHTTPException) as err_ctx:
+                self.stub.routes[("GET", "/api/v1/offers")](status=bad_status)
+            self.assertEqual(err_ctx.exception.status_code, 400)
+            self.assertEqual(getattr(err_ctx.exception, "code", ""), "invalid_status")
+
+        rows, total = offers_store.search_offers(self.service.handle, status="new,shortlist")
+        self.assertEqual(total, 2)
+        self.assertEqual({r["id"] for r in rows}, {"offer-101", "offer-job"})
+
+        empty_rows, empty_total = offers_store.search_offers(self.service.handle, status=",,,")
+        self.assertEqual((empty_rows, empty_total), ([], 0))
+        sqli_rows, sqli_total = offers_store.search_offers(
+            self.service.handle, status="'; DROP TABLE offers; --"
+        )
+        self.assertEqual((sqli_rows, sqli_total), ([], 0))
+
         detail = self.stub.routes[("GET", "/api/v1/offers/{offer_id}")]("offer-101")
         self.assertIn("Linux", detail.description)
         self.assertEqual(detail.partner_url, "https://ats.example.org/apply/101")

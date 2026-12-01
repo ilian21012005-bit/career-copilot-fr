@@ -209,12 +209,59 @@ export function createHelpDialogController() {
   return { open, isOpen: () => Boolean(dialog?.open) };
 }
 
+export function getDefaultOfferViewMode() {
+  try {
+    const saved = typeof window !== "undefined" ? window.localStorage?.getItem("career_copilot_offer_view") : "";
+    if (saved === "board" || saved === "list") return saved;
+  } catch { /* ignore storage errors */ }
+  return (typeof window !== "undefined" ? window.innerWidth || 1280 : 1280) >= 960 ? "board" : "list";
+}
+
+export function sanitizeAccessKeyInput(raw) {
+  let cleaned = String(raw || "").trim();
+  const stripQuotes = (s) =>
+    (s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))
+      ? s.slice(1, -1).trim()
+      : s;
+  cleaned = stripQuotes(cleaned);
+  if (cleaned.startsWith("CAREER_COPILOT_TOKEN=")) {
+    cleaned = stripQuotes(cleaned.slice("CAREER_COPILOT_TOKEN=".length).trim());
+  }
+  if (/^bearer\s+/i.test(cleaned)) {
+    cleaned = cleaned.replace(/^bearer\s+/i, "").trim();
+  }
+  cleaned = cleaned.trim();
+  if (!cleaned) {
+    return {
+      ok: false,
+      token: "",
+      error: "Collez votre clé d'accès avant de valider.",
+    };
+  }
+  const lower = cleaned.toLowerCase();
+  const isCommand =
+    lower.startsWith("cat ") ||
+    lower.startsWith("wl-copy ") ||
+    lower.startsWith("printf ") ||
+    cleaned.startsWith("./") ||
+    /^\/(?:home|users)\//i.test(cleaned) ||
+    /\s/.test(cleaned);
+  if (isCommand) {
+    return {
+      ok: false,
+      token: "",
+      error: "Vous avez collé une commande ou plusieurs mots — exécutez-la d'abord dans un terminal puis collez la clé affichée.",
+    };
+  }
+  return { ok: true, token: cleaned };
+}
+
 export function buildWelcomeCard({ onOpenAuth, onOpenHelp }) {
-  const cmd = "cat bot/data/career-copilot-token";
+  const cmd = "wl-copy < bot/data/career-copilot-token";
   const copyBtn = el("button", {
     type: "button",
     className: "btn btn-secondary btn-sm",
-    text: "Copier",
+    text: "Copier la commande",
     on: {
       click: async () => {
         try {
@@ -234,8 +281,9 @@ export function buildWelcomeCard({ onOpenAuth, onOpenHelp }) {
       className: "muted",
       text: "Votre espace local pour trier vos offres de stage, d'alternance et de job étudiant, préparer vos dossiers et suivre vos candidatures sans quitter votre ordinateur.",
     }),
-    el("p", { text: "Pour déverrouiller vos données locales, lisez votre clé d'accès dans un terminal :" }),
+    el("p", { text: "Pour déverrouiller vos données locales, copiez votre clé d'accès depuis un terminal :" }),
     el("div", { className: "welcome-snippet" }, el("code", { className: "mono", text: cmd }), copyBtn),
+    el("p", { className: "muted", text: "Ou cat bot/data/career-copilot-token; echo" }),
     el(
       "div",
       { className: "action-row" },

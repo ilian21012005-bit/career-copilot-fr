@@ -1,7 +1,7 @@
 /** Main Career Copilot standalone UI orchestrator (tabs, KPI nav, auth, help, theme). */
 
 import { ApiError, careerApi, getStoredToken, setStoredToken } from "./api.js";
-import { applyTheme, buildWelcomeCard, createHelpDialogController, initTheme } from "./components.js";
+import { applyTheme, buildWelcomeCard, createHelpDialogController, getDefaultOfferViewMode, initTheme, sanitizeAccessKeyInput } from "./components.js";
 import { createDrawerController, el, showToast, stateBox } from "./dom.js";
 import { renderOverviewView } from "./views_home.js";
 import { renderOffersView } from "./views_offers.js";
@@ -13,11 +13,14 @@ const VIEW_RENDERERS = {
   kits: renderKitsView, runs: renderRunsView, setup: renderSetupView,
 };
 
+const BLANK_OFFERS = { track: "", status: "", zone: "", company: "", q: "", min_score: "", eligible: false, offset: 0, limit: 25 };
+
 const state = {
   activeView: "overview",
   token: getStoredToken(),
   zones: [],
-  offerFilters: { track: "", status: "", zone: "", company: "", q: "", min_score: "", eligible: false, offset: 0, limit: 25 },
+  offerViewMode: getDefaultOfferViewMode(),
+  offerFilters: { ...BLANK_OFFERS },
   appSinceDays: 30,
   kitsReadyOnly: false,
   renderSeq: 0,
@@ -63,11 +66,12 @@ function updateHealthPill(health) {
 
 function updateSummaryStrip(status) {
   const counts = status?.counts || {};
+  const byStatus = counts.offers_by_status;
   state.zones = Object.keys(counts.offers_by_zone || {});
-  updateText("metric-offers", status?.offers_active ?? 0);
+  updateText("metric-offers", byStatus ? (byStatus.new ?? 0) + (byStatus.shortlist ?? 0) : (status?.offers_active ?? 0));
   updateText("metric-offers-sub", `Total suivi : ${counts.offers_total ?? 0}`);
   updateText("metric-kits", counts.kits_total ?? 0);
-  updateText("metric-profile-sub", status?.profile_configured ? "Profil complet" : "Profil à régler");
+  updateText("metric-profile-sub", status?.profile_configured ? "Profil configuré" : "Profil à régler");
   updateText("metric-sent", counts.applications_sent ?? 0);
   updateText("metric-reconcile-sub", counts.unreconciled_submissions ? "À vérifier" : "Suivi OK");
   updateText("metric-today", counts.applied_today ?? 0);
@@ -154,7 +158,10 @@ function buildContext(seq = state.renderSeq) {
     drawer,
     getToken: () => state.token,
     isStale: () => seq !== state.renderSeq,
-    navigate: (viewName) => setActiveTab(viewName),
+    navigate: (viewName, { resetOffers = false } = {}) => {
+      if (resetOffers && viewName === "offers") state.offerFilters = { ...BLANK_OFFERS };
+      setActiveTab(viewName);
+    },
     refreshChrome,
     renderActiveView,
     refreshAll,
@@ -164,8 +171,9 @@ function buildContext(seq = state.renderSeq) {
 
 function syncTabChrome(viewName) {
   const panel = document.getElementById("panel-content");
+  const navTarget = viewName === "applications" || viewName === "kits" ? "offers" : viewName;
   for (const btn of document.querySelectorAll(".nav-btn[data-view]")) {
-    const active = btn.dataset.view === viewName;
+    const active = btn.dataset.view === navTarget;
     btn.classList.toggle("is-active", active);
     btn.setAttribute("aria-selected", String(active));
     btn.setAttribute("tabindex", active ? "0" : "-1");
@@ -195,21 +203,19 @@ function bindEvents() {
     });
   });
   for (const kpiBtn of document.querySelectorAll(".metric-card-btn[data-go-view]")) {
-    kpiBtn.addEventListener("click", () => setActiveTab(kpiBtn.dataset.goView));
+    kpiBtn.addEventListener("click", () => {
+      const target = kpiBtn.dataset.goView;
+      if (target === "offers" || kpiBtn.dataset.goStage) {
+        state.offerFilters = { ...BLANK_OFFERS, status: kpiBtn.dataset.stageStatus || "", offset: 0 };
+      }
+      setActiveTab(target);
+    });
   }
-  window.addEventListener("hashchange", () => {
-    const target = viewFromHash();
-    if (target !== state.activeView) setActiveTab(target, { updateHash: false });
-  });
+  window.addEventListener("hashchange", () => { const t = viewFromHash(); if (t !== state.activeView) setActiveTab(t, { updateHash: false }); });
   document.getElementById("btn-refresh")?.addEventListener("click", () => refreshAll());
   document.getElementById("btn-help")?.addEventListener("click", () => helpDialog?.open());
-  document.getElementById("btn-theme-toggle")?.addEventListener("click", () => {
-    applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark");
-  });
-  document.getElementById("btn-token-toggle")?.addEventListener("click", () => {
-    const bar = document.getElementById("auth-bar");
-    setAuthBarOpen(Boolean(bar?.hidden));
-  });
+  document.getElementById("btn-theme-toggle")?.addEventListener("click", () => applyTheme(document.documentElement.dataset.theme === "dark" ? "light" : "dark"));
+  document.getElementById("btn-token-toggle")?.addEventListener("click", () => setAuthBarOpen(Boolean(document.getElementById("auth-bar")?.hidden)));
   document.getElementById("btn-token-clear")?.addEventListener("click", () => {
     state.token = setStoredToken("");
     const input = document.getElementById("token-input");
@@ -220,7 +226,9 @@ function bindEvents() {
   document.getElementById("auth-form")?.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const input = document.getElementById("token-input");
-    state.token = setStoredToken(input ? input.value : "");
+    const check = sanitizeAccessKeyInput(input ? input.value : "");
+    if (!check.ok) { setAuthBarOpen(true, check.error); showToast(check.error, "warning"); return; }
+    state.token = setStoredToken(check.token);
     setAuthBarOpen(false);
     showToast("Clé d'accès enregistrée pour cette session.");
     refreshAll();

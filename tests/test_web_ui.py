@@ -21,9 +21,11 @@ WEB_ROOT = JOB_ROOT / "src" / "career_copilot" / "web"
 EXPECTED_WEB_FILES: dict[str, int] = {
     "templates/index.html": 260,
     "static/css/app.css": 350,
+    "static/css/views.css": 390,
     "static/js/dom.js": 160,
     "static/js/api.js": 260,
     "static/js/views_offers.js": 320,
+    "static/js/views_board.js": 260,
     "static/js/views_ops.js": 320,
     "static/js/views_setup.js": 320,
     "static/js/app.js": 260,
@@ -197,6 +199,7 @@ class WebUiIntegrityTest(unittest.TestCase):
             "toast-region",
             "detail-drawer",
             "confirm-dialog",
+            "tab-offers",
         ):
             self.assertIn(required_id, inspector.ids, f"ID requis manquant : {required_id}")
 
@@ -641,6 +644,425 @@ docListeners.keydown.forEach((fn) => fn({{ key: "o", preventDefault() {{}} }}));
 assert.equal(drawer.isOpen(), false);
 """
         self._run_node(script, "views_offer_detail.js + views_offers.js")
+
+    def test_kanban_board_grouping_and_next_step_actions(self) -> None:
+        board_js_path = WEB_ROOT / "static" / "js" / "views_board.js"
+        script = f"""
+import assert from "node:assert/strict";
+const makeNode = (tag) => ({{
+  tag, tagName: tag.toUpperCase(), className: "", textContent: "", disabled: false,
+  attrs: {{}}, dataset: {{}}, children: [], listeners: {{}},
+  setAttribute(k, v) {{ this.attrs[k] = v; }},
+  appendChild(c) {{ this.children.push(c); }},
+  replaceChildren(...items) {{ this.children = items; }},
+  addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }},
+  remove() {{}},
+}});
+const walk = (n, out = []) => {{
+  if (!n || typeof n !== "object") return out;
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}};
+const toastRegion = makeNode("div");
+globalThis.window = {{ setTimeout: () => 1, clearTimeout() {{}} }};
+globalThis.document = {{
+  getElementById: (id) => (id === "toast-region" ? toastRegion : null),
+  createElement: makeNode, createTextNode: (t) => ({{ text: t }}),
+}};
+const calls = [];
+let resolvePatch;
+globalThis.fetch = (url, opts) => {{
+  calls.push({{ url, method: opts?.method || "GET", body: opts?.body ? JSON.parse(opts.body) : null }});
+  if (calls.length === 1) {{
+    return new Promise((r) => {{ resolvePatch = r; }});
+  }}
+  return Promise.resolve({{ ok: true, json: async () => ({{ ok: true }}) }});
+}};
+
+const {{ groupOffersForBoard, renderKanbanBoard }} = await import({board_js_path.as_uri()!r});
+const sample = [
+  {{ id: "o-new", title: "Dev Stage", status: "new", has_kit: false, score: 82 }},
+  {{ id: "o-short", title: "Admin Sys", status: "shortlist", has_kit: false, score: 78 }},
+  {{ id: "o-short-kit", title: "Réseau", status: "shortlist", has_kit: true, score: 85 }},
+  {{ id: "o-prep", title: "Cyber", status: "prepared", has_kit: true, score: 90 }},
+  {{ id: "o-fin", title: "Support", status: "to_finish", has_kit: false, score: 74 }},
+  {{ id: "o-app-kit", title: "Cloud", status: "applied", has_kit: true, score: 88 }},
+  {{ id: "o-pend", title: "SecOps", status: "submission_pending", has_kit: true, score: 79 }},
+  {{ id: "o-unk", title: "Data", status: "submission_unknown", has_kit: false, score: 71 }},
+  {{ id: "o-rep", title: "Linux", status: "replied", has_kit: true, score: 92 }},
+  {{ id: "o-int", title: "SOC", status: "interview", has_kit: true, score: 95 }},
+  {{ id: "o-ign", title: "Vieux poste", status: "ignored", has_kit: true, score: 50 }},
+];
+
+const grouped = groupOffersForBoard(sample);
+assert.equal(grouped.ignoredCount, 1);
+assert.deepEqual(grouped.columns.triage.map((o) => o.id), ["o-new", "o-short"]);
+assert.deepEqual(grouped.columns.ready.map((o) => o.id), ["o-short-kit", "o-prep", "o-fin"]);
+assert.deepEqual(grouped.columns.sent.map((o) => o.id), ["o-app-kit", "o-pend", "o-unk"]);
+assert.deepEqual(grouped.columns.positive.map((o) => o.id), ["o-rep", "o-int"]);
+
+const withIgnored = groupOffersForBoard(sample, {{ includeIgnored: true }});
+assert.equal(withIgnored.ignoredCount, 0);
+assert.ok(withIgnored.columns.triage.some((o) => o.id === "o-ign"));
+
+let refreshes = 0;
+const ctx = {{
+  getToken: () => "tok",
+  isStale: () => false,
+  refreshAll: async () => {{ refreshes += 1; }},
+  handleError(err) {{ throw err; }},
+  drawer: {{ open() {{ return 1; }}, isOpen: () => true }},
+}};
+const boardWrap = renderKanbanBoard(sample, ctx);
+const cards = walk(boardWrap).filter((n) => n.className === "kanban-card");
+const cardFor = (id) => cards.find((c) => c.dataset.offerId === id);
+const labelsFor = (id) => walk(cardFor(id)).filter((n) => n.tag === "button").map((b) => b.textContent);
+
+assert.deepEqual(labelsFor("o-new"), ["Ouvrir", "Garder"]);
+assert.deepEqual(labelsFor("o-short"), ["Ouvrir", "Préparer CV"]);
+assert.deepEqual(labelsFor("o-prep"), ["Ouvrir", "Marquer envoyée", "Lettre"]);
+assert.deepEqual(labelsFor("o-fin"), ["Ouvrir", "Marquer envoyée", "Préparer CV"]);
+assert.deepEqual(labelsFor("o-app-kit"), ["Ouvrir", "Entretien"]);
+assert.deepEqual(labelsFor("o-int"), ["Ouvrir", "Brief entretien"]);
+
+const keepBtn = walk(cardFor("o-new")).find((n) => n.tag === "button" && n.textContent === "Garder");
+const firstClick = keepBtn.listeners.click[0]();
+assert.equal(keepBtn.disabled, true);
+await keepBtn.listeners.click[0]();
+assert.equal(calls.length, 1);
+resolvePatch({{ ok: true, json: async () => ({{ ok: true }}) }});
+await firstClick;
+assert.equal(calls[0].url, "/api/v1/offers/o-new/status");
+assert.deepEqual(calls[0].body, {{ status: "shortlist", note: "" }});
+assert.equal(refreshes, 1);
+
+const sentBtn = walk(cardFor("o-prep")).find((n) => n.tag === "button" && n.textContent === "Marquer envoyée");
+await sentBtn.listeners.click[0]();
+assert.equal(calls[1].url, "/api/v1/offers/o-prep/status");
+assert.deepEqual(calls[1].body, {{ status: "applied", note: "" }});
+
+// Concurrent stale render must still surface errors and refresh on success
+let handledErrors = 0;
+const staleCtx = {{
+  ...ctx,
+  isStale: () => true,
+  handleError: () => {{ handledErrors += 1; }},
+}};
+globalThis.fetch = () => Promise.resolve({{ ok: false, status: 500, statusText: "Err", text: async () => "boom" }});
+const errBtn = walk(renderKanbanBoard([sample[0]], staleCtx)).find((n) => n.tag === "button" && n.textContent === "Garder");
+await errBtn.listeners.click[0]();
+assert.equal(handledErrors, 1);
+assert.equal(errBtn.disabled, false);
+"""
+        self._run_node(script, "views_board.js")
+
+    def test_access_key_sanitizer_and_welcome_card(self) -> None:
+        comp_js_path = WEB_ROOT / "static" / "js" / "components.js"
+        script = f"""
+import assert from "node:assert/strict";
+const makeNode = (tag) => ({{
+  tag, tagName: tag.toUpperCase(), className: "", textContent: "", attrs: {{}}, children: [],
+  setAttribute(k, v) {{ this.attrs[k] = v; }},
+  appendChild(c) {{ this.children.push(c); }},
+  addEventListener() {{}},
+}});
+const walk = (n, out = []) => {{
+  if (!n || typeof n !== "object") return out;
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}};
+globalThis.document = {{ createElement: makeNode, createTextNode: (t) => ({{ text: t }}) }};
+const {{ sanitizeAccessKeyInput, buildWelcomeCard }} = await import({comp_js_path.as_uri()!r});
+
+assert.deepEqual(sanitizeAccessKeyInput("  Bearer my-secret-token-123 \\n"), {{ ok: true, token: "my-secret-token-123" }});
+assert.deepEqual(sanitizeAccessKeyInput("bearer abc_XYZ"), {{ ok: true, token: "abc_XYZ" }});
+assert.deepEqual(sanitizeAccessKeyInput('"quoted-token-1"'), {{ ok: true, token: "quoted-token-1" }});
+assert.deepEqual(sanitizeAccessKeyInput("'quoted-token-2'"), {{ ok: true, token: "quoted-token-2" }});
+assert.deepEqual(sanitizeAccessKeyInput("CAREER_COPILOT_TOKEN=tok-env-123"), {{ ok: true, token: "tok-env-123" }});
+assert.deepEqual(sanitizeAccessKeyInput('"CAREER_COPILOT_TOKEN=Bearer tok-env-456"'), {{ ok: true, token: "tok-env-456" }});
+
+for (const emptyVal of ["", "   ", '""', "''", "CAREER_COPILOT_TOKEN="]) {{
+  const res = sanitizeAccessKeyInput(emptyVal);
+  assert.equal(res.ok, false, `Should reject empty: ${{emptyVal}}`);
+  assert.ok(res.error.includes("Collez votre clé"));
+}}
+
+for (const bad of [
+  "cat bot/data/career-copilot-token",
+  "wl-copy < bot/data/career-copilot-token",
+  "printf '%s' tok",
+  "Bearer cat bot/data/career-copilot-token",
+  "./career-copilot",
+  "/" + "home/alice/token",
+  "token with spaces",
+]) {{
+  const res = sanitizeAccessKeyInput(bad);
+  assert.equal(res.ok, false, `Should reject: ${{bad}}`);
+  assert.ok(res.error.includes("commande"));
+}}
+
+const card = buildWelcomeCard({{ onOpenAuth() {{}}, onOpenHelp() {{}} }});
+const nodes = walk(card);
+assert.ok(nodes.some((n) => n.tag === "code" && n.textContent === "wl-copy < bot/data/career-copilot-token"));
+assert.ok(nodes.some((n) => n.tag === "p" && n.textContent === "Ou cat bot/data/career-copilot-token; echo"));
+assert.ok(nodes.some((n) => n.tag === "button" && n.textContent === "Copier la commande"));
+"""
+        self._run_node(script, "components.js key-paste guard")
+
+    def test_stage_pills_truncation_banner_drawer_locks_and_kpi_reset(self) -> None:
+        filters_js = WEB_ROOT / "static" / "js" / "views_offer_filters.js"
+        offers_js = WEB_ROOT / "static" / "js" / "views_offers.js"
+        detail_js = WEB_ROOT / "static" / "js" / "views_offer_detail.js"
+        app_js = WEB_ROOT / "static" / "js" / "app.js"
+        script = f"""
+import assert from "node:assert/strict";
+const makeNode = (tag) => {{
+  let _val = "";
+  return {{
+    tag, tagName: tag.toUpperCase(), className: "", textContent: "", disabled: false, hidden: false,
+    get value() {{ return _val; }},
+    set value(v) {{ _val = v == null ? "" : String(v); }},
+    attrs: {{}}, dataset: {{}}, children: [], listeners: {{}},
+    classList: {{ add() {{}}, remove() {{}}, toggle() {{}} }},
+    setAttribute(k, v) {{ this.attrs[k] = v; if (k === "id") this.id = v; }},
+    appendChild(c) {{ this.children.push(c); }},
+    replaceChildren(...items) {{ this.children = items; }},
+    addEventListener(ev, fn) {{ (this.listeners[ev] ||= []).push(fn); }},
+    querySelectorAll() {{ return []; }},
+    hasAttribute() {{ return false; }},
+    focus() {{}},
+    scrollIntoView() {{}},
+  }};
+}};
+const walk = (n, out = []) => {{
+  if (!n || typeof n !== "object") return out;
+  out.push(n);
+  for (const c of n.children || []) walk(c, out);
+  return out;
+}};
+const toastRegion = makeNode("div");
+const panel = makeNode("section");
+const metricOffers = makeNode("strong");
+const authBar = makeNode("section");
+authBar.hidden = true;
+const authHint = makeNode("p");
+const tokenInput = makeNode("input");
+const authForm = makeNode("form");
+const kpi1 = makeNode("button");
+kpi1.dataset = {{ goView: "offers", goStage: "triage", stageStatus: "new,shortlist" }};
+const storage = new Map([["career_copilot_token", "valid-existing-token"]]);
+const docListeners = {{}};
+const elements = new Map([
+  ["toast-region", toastRegion], ["panel-content", panel], ["metric-offers", metricOffers],
+  ["auth-bar", authBar], ["auth-hint", authHint], ["token-input", tokenInput],
+  ["auth-form", authForm], ["detail-drawer", makeNode("div")], ["drawer-title", makeNode("h2")],
+  ["drawer-body", makeNode("div")], ["drawer-close", makeNode("button")],
+  ["help-dialog", makeNode("dialog")], ["help-close", makeNode("button")],
+]);
+elements.get("detail-drawer").hidden = true;
+globalThis.window = {{
+  location: {{ hash: "#offers", origin: "http://127.0.0.1:8000" }},
+  history: {{ replaceState() {{}} }},
+  innerWidth: 1280,
+  setTimeout: () => 1,
+  clearTimeout() {{}},
+  addEventListener() {{}},
+  sessionStorage: {{
+    getItem: (k) => storage.get(k) ?? null,
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+  }},
+  localStorage: {{ getItem: () => "board", setItem() {{}} }},
+}};
+globalThis.document = {{
+  activeElement: null,
+  documentElement: {{ dataset: {{}} }},
+  body: {{ classList: {{ add() {{}}, remove() {{}} }} }},
+  getElementById: (id) => elements.get(id) ?? null,
+  querySelector: () => null,
+  querySelectorAll: (sel) => (sel.includes("metric-card-btn") ? [kpi1] : []),
+  addEventListener(ev, fn) {{ (docListeners[ev] ||= []).push(fn); }},
+  createElement: makeNode,
+  createTextNode: (t) => ({{ text: t }}),
+}};
+
+// 1. Multi-status stage pills & chips
+const {{ buildOfferFilterBar, activeOfferChipEntries }} = await import({filters_js.as_uri()!r});
+let applied = null;
+const bar = buildOfferFilterBar({{ status: "" }}, [], (next) => {{ applied = next; }}, () => {{}});
+const pills = walk(bar).filter((n) => n.tag === "button" && n.className.includes("pill-btn"));
+pills.find((p) => p.textContent === "1. À trier").listeners.click[0]();
+assert.equal(applied.status, "new,shortlist");
+pills.find((p) => p.textContent === "2. CV prêts").listeners.click[0]();
+assert.equal(applied.status, "prepared,to_finish");
+pills.find((p) => p.textContent === "3. Envoyées").listeners.click[0]();
+assert.equal(applied.status, "applied,submission_pending,submission_unknown,replied");
+assert.deepEqual(activeOfferChipEntries({{ status: "new,shortlist" }}), [["status", "Statut : 1. À trier"]]);
+
+// 2. Kanban truncation banner (> 100 offers)
+const {{ renderOffersView }} = await import({offers_js.as_uri()!r});
+globalThis.fetch = async (url) => {{
+  if (url.startsWith("/api/v1/offers?")) {{
+    return {{ ok: true, json: async () => ({{ total: 140, items: [{{ id: "o1", title: "Stage", status: "new", score: 80 }}, {{ id: "o2", title: "Alt", status: "shortlist", score: 75 }}] }}) }};
+  }}
+  throw new Error("Unexpected: " + url);
+}};
+let viewModeCtx = {{
+  state: {{ activeView: "offers", offerViewMode: "board", offerFilters: {{}}, zones: [] }},
+  drawer: {{ isOpen: () => false }},
+  getToken: () => "tok",
+  isStale: () => false,
+  renderActiveView() {{}},
+  navigate() {{}},
+  refreshChrome: async () => true,
+  handleError(e) {{ throw e; }},
+}};
+await renderOffersView(panel, viewModeCtx);
+const banner = walk(panel).find((n) => n.className === "truncation-banner");
+assert.ok(banner, "Truncation banner should render when total > items.length");
+assert.ok(walk(banner).some((n) => n.textContent.includes("2 premières offres sur 140")));
+const switchListBtn = walk(banner).find((n) => n.tag === "button" && n.textContent === "Passer en mode Liste");
+assert.ok(switchListBtn);
+switchListBtn.listeners.click[0]();
+assert.equal(viewModeCtx.state.offerViewMode, "list");
+
+// 3. stageIndex + shared kitBusy lock + submit/withdraw locks
+const {{ stageIndex, openOfferDetailDrawer }} = await import({detail_js.as_uri()!r});
+assert.equal(stageIndex({{ status: "submission_unknown" }}), 3);
+assert.equal(stageIndex({{ status: "submission_pending" }}), 3);
+assert.equal(stageIndex({{ status: "sent" }}), 3);
+
+let resolveKit;
+const kitPromise = new Promise((r) => {{ resolveKit = r; }});
+let kitCalls = 0;
+globalThis.fetch = async (url, opts) => {{
+  if (url === "/api/v1/offers/o-lock") {{
+    return {{ ok: true, json: async () => ({{ id: "o-lock", title: "Poste", company: "Corp", status: "new", has_kit: false, score: 85, reasons: [], gaps: [] }}) }};
+  }}
+  if (url === "/api/v1/offers/o-lock/kit" && opts?.method === "POST") {{
+    kitCalls += 1;
+    return kitPromise;
+  }}
+  return {{ ok: true, json: async () => ({{ ok: true }}) }};
+}};
+const {{ createDrawerController }} = await import({(WEB_ROOT / "static" / "js" / "dom.js").as_uri()!r});
+const drawer = createDrawerController();
+await openOfferDetailDrawer("o-lock", {{
+  getToken: () => "tok", drawer, refreshAll: async () => {{}}, handleError(e) {{ throw e; }},
+}});
+const drawerBody = elements.get("drawer-body");
+const drawerBtns = walk(drawerBody).filter((n) => n.tag === "button");
+const bannerKitBtn = drawerBtns.find((b) => b.textContent === "Préparer CV & lettre");
+const bottomKitBtn = drawerBtns.find((b) => b.id === "btn-kit-generate");
+assert.ok(bannerKitBtn && bottomKitBtn);
+const genRun = bannerKitBtn.listeners.click[0]();
+assert.equal(bannerKitBtn.disabled, true);
+assert.equal(bottomKitBtn.disabled, true);
+await bottomKitBtn.listeners.click[0]();
+assert.equal(kitCalls, 1);
+resolveKit({{ ok: true, json: async () => ({{ has_cv: true }}) }});
+await genRun;
+
+// 3b. statusSubmitBtn and withdrawBtn disable while in-flight
+let resolveStatus;
+let resolveWithdraw;
+globalThis.fetch = async (url, opts) => {{
+  if (url === "/api/v1/offers/o-lock/status" && opts?.method === "PATCH") {{
+    return new Promise((r) => {{ resolveStatus = r; }});
+  }}
+  if (url.startsWith("/api/v1/applications/manual/o-lock") && opts?.method === "DELETE") {{
+    return new Promise((r) => {{ resolveWithdraw = r; }});
+  }}
+  return {{ ok: true, json: async () => ({{ id: "o-lock", title: "Poste", company: "Corp", status: "new", has_kit: false, score: 85, reasons: [], gaps: [] }}) }};
+}};
+const statusForm = walk(drawerBody).find((n) => n.tag === "form");
+const statusSubmitBtn = walk(statusForm).find((n) => n.tag === "button" && n.attrs.type === "submit");
+const withdrawBtn = walk(drawerBody).find((n) => n.tag === "button" && n.textContent === "Retirer manuelle");
+const statusRun = statusForm.listeners.submit[0]({{ preventDefault() {{}} }});
+assert.equal(statusSubmitBtn.disabled, true);
+resolveStatus({{ ok: true, json: async () => ({{ id: "o-lock", status: "shortlist" }}) }});
+await statusRun;
+assert.equal(statusSubmitBtn.disabled, false);
+
+const withdrawRun = withdrawBtn.listeners.click[0]();
+assert.equal(withdrawBtn.disabled, true);
+resolveWithdraw({{ ok: true, json: async () => ({{ changed: true, status: "new" }}) }});
+await withdrawRun;
+assert.equal(withdrawBtn.disabled, false);
+
+// 3c. views_ops.js Ajouter & Retirer locks during await
+const {{ renderApplicationsView }} = await import({(WEB_ROOT / "static" / "js" / "views_ops.js").as_uri()!r});
+let resolveManual;
+let resolveOpsWithdraw;
+globalThis.fetch = async (url, opts) => {{
+  if (url.startsWith("/api/v1/applications?")) {{
+    return {{ ok: true, json: async () => ({{ total: 1, applied_today: 0, items: [{{ offer_id: "o-m", company: "Corp", title: "Dev", channel: "candidature-manuelle", applied_at: "2026-11-20T10:00:00", manual: true, has_proof: false }}] }}) }};
+  }}
+  if (url.startsWith("/api/v1/followups?")) {{
+    return {{ ok: true, json: async () => ({{ count_due: 0, candidates: [] }}) }};
+  }}
+  if (url === "/api/v1/applications/manual" && opts?.method === "POST") {{
+    return new Promise((r) => {{ resolveManual = r; }});
+  }}
+  if (url.startsWith("/api/v1/applications/manual/o-m") && opts?.method === "DELETE") {{
+    return new Promise((r) => {{ resolveOpsWithdraw = r; }});
+  }}
+  throw new Error("Unexpected ops fetch: " + url);
+}};
+const opsPanel = makeNode("section");
+await renderApplicationsView(opsPanel, {{
+  state: {{ appSinceDays: 30 }}, getToken: () => "tok", isStale: () => false,
+  navigate() {{}}, refreshAll: async () => {{}}, handleError(e) {{ throw e; }},
+}});
+const mOffer = walk(opsPanel).find((n) => n.attrs?.id === "m-offer");
+mOffer.value = "o-m";
+const mForm = walk(opsPanel).find((n) => n.tag === "form");
+const addBtn = walk(mForm).find((n) => n.tag === "button" && n.textContent === "Ajouter");
+const opsWithdrawBtn = walk(opsPanel).find((n) => n.tag === "button" && n.textContent === "Retirer");
+const addRun = mForm.listeners.submit[0]({{ preventDefault() {{}} }});
+assert.equal(addBtn.disabled, true);
+resolveManual({{ ok: true, json: async () => ({{ changed: true }}) }});
+await addRun;
+assert.equal(addBtn.disabled, false);
+const opsWithdrawRun = opsWithdrawBtn.listeners.click[0]();
+assert.equal(opsWithdrawBtn.disabled, true);
+resolveOpsWithdraw({{ ok: true, json: async () => ({{ changed: true }}) }});
+await opsWithdrawRun;
+assert.equal(opsWithdrawBtn.disabled, false);
+
+// 4. app.js triage KPI non-double-count, KPI 1 filter reset, and auth guard
+const offerUrls = [];
+globalThis.fetch = async (url) => {{
+  if (url === "/healthz") return {{ ok: true, json: async () => ({{ status: "ok", checks: {{ sqlite_wal: {{ status: "ok" }}, migrations: {{ user_version: 5 }} }} }}) }};
+  if (url === "/api/v1/status") {{
+    return {{ ok: true, json: async () => ({{ offers_active: 12, profile_configured: true, counts: {{ offers_total: 20, offers_by_status: {{ new: 3, shortlist: 2, prepared: 7 }}, offers_by_zone: {{}} }} }}) }};
+  }}
+  if (url.startsWith("/api/v1/offers?")) {{
+    offerUrls.push(url);
+    return {{ ok: true, json: async () => ({{ total: 0, items: [] }}) }};
+  }}
+  return {{ ok: true, json: async () => ({{ total: 0, items: [], count_due: 0, candidates: [], runs: [], kpis: {{ reply_total: 0 }}, metrics: {{ applications_7d: 0 }}, freshness: [], issues: [] }}) }};
+}};
+await import({app_js.as_uri()!r});
+await Promise.all((docListeners.DOMContentLoaded || []).map((fn) => fn()));
+await new Promise((r) => globalThis.setTimeout ? globalThis.setTimeout(r, 0) : r());
+assert.equal(metricOffers.textContent, "5");
+
+// Trigger KPI 1 click -> resets filters to status=new,shortlist
+kpi1.listeners.click[0]();
+await new Promise((r) => r());
+assert.ok(offerUrls.some((u) => u.includes("status=new%2Cshortlist")));
+
+// Submitting invalid auth input preserves stored token and keeps auth bar open
+tokenInput.value = "cat bot/data/career-copilot-token";
+authForm.listeners.submit[0]({{ preventDefault() {{}} }});
+assert.equal(authBar.hidden, false);
+assert.ok(authHint.textContent.includes("commande"));
+assert.equal(storage.get("career_copilot_token"), "valid-existing-token");
+"""
+        self._run_node(script, "multi-status + truncation + locks + app.js KPI reset")
 
 
 if __name__ == "__main__":

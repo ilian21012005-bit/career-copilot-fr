@@ -51,7 +51,7 @@ function buildRecommendedSection(offersData, ctx) {
         el("button", {
           type: "button",
           className: "btn btn-primary btn-sm",
-          text: "Régler mes zones",
+          text: "Mes réglages",
           on: { click: () => ctx.navigate("setup") },
         }),
       ),
@@ -68,7 +68,7 @@ function buildRecommendedSection(offersData, ctx) {
         type: "button",
         className: "btn btn-ghost btn-sm",
         text: `Tout voir (${offersData.total ?? items.length})`,
-        on: { click: () => ctx.navigate("offers") },
+        on: { click: () => ctx.navigate("offers", { resetOffers: true }) },
       }),
     ),
     el("div", { className: "offer-card-grid" }, ...items.map((o) => buildRecommendedOfferCard(o, ctx))),
@@ -256,6 +256,10 @@ export async function renderOverviewView(container, ctx) {
         className: "muted tabular",
         text: `${followups.count_due} relance(s) à prévoir · ${analytics.kpis.reply_total} réponse(s) · ${quality.metrics.applications_7d} candidature(s) cette semaine`,
       }),
+      el("p", {
+        className: "cell-meta",
+        text: "Parcours : Annonce (Offre) → CV & lettre (Dossier) → Candidature envoyée → Entretien",
+      }),
     ),
     el(
       "div",
@@ -263,13 +267,13 @@ export async function renderOverviewView(container, ctx) {
       el("button", {
         type: "button",
         className: "btn btn-primary",
-        text: "Voir mes offres",
+        text: "Voir mon suivi",
         on: { click: () => ctx.navigate("offers") },
       }),
       el("button", {
         type: "button",
         className: "btn btn-secondary",
-        text: "Régler mes zones",
+        text: "Mes réglages",
         on: { click: () => ctx.navigate("setup") },
       }),
       searchBtn,

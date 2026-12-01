@@ -17,8 +17,8 @@ const LOCATION_LABELS = {
 
 const WORKFLOW_STAGES = [
   { key: "new", label: "Nouvelle" },
-  { key: "shortlist", label: "Shortlistée" },
-  { key: "prepared", label: "Kit prêt" },
+  { key: "shortlist", label: "À garder" },
+  { key: "prepared", label: "CV & lettre prêts" },
   { key: "applied", label: "Envoyée" },
   { key: "interview", label: "Entretien" },
 ];
@@ -37,10 +37,10 @@ function bulletBlock(title, items, emptyText = "") {
   return el("div", { className: "section-block" }, el("h3", { text: title }), body);
 }
 
-function stageIndex(offer) {
+export function stageIndex(offer) {
   const st = String(offer.status || "new").toLowerCase();
   if (st === "interview") return 4;
-  if (st === "applied" || st === "replied") return 3;
+  if (["applied", "replied", "submission_pending", "submission_unknown", "sent"].includes(st)) return 3;
   if (st === "prepared" || st === "to_finish" || offer.has_kit) return 2;
   if (st === "shortlist") return 1;
   return 0;
@@ -55,6 +55,40 @@ function buildWorkflowStepper(offer) {
       const cls = idx < activeIdx ? "step-item is-done" : idx === activeIdx ? "step-item is-current" : "step-item";
       return el("div", { className: cls, text: `${idx + 1}. ${stage.label}` });
     }),
+  );
+}
+
+function buildNextStepBanner(offer, ctx, reload, { onGenerateKit, onDownloadCv, registerKitBtn }) {
+  const st = String(offer.status || "new").toLowerCase();
+  const btn = (text, click, cls = "btn btn-primary btn-sm") => el("button", { type: "button", className: cls, text, on: { click } });
+  const patchTo = (nextStatus, msg) => async (ev) => {
+    const target = ev.currentTarget;
+    target.disabled = true;
+    try {
+      await careerApi.updateOfferStatus(ctx.getToken(), offer.id, { status: nextStatus, note: offer.notes || "" });
+      showToast(msg);
+      await ctx.refreshAll();
+      await reload();
+    } catch (err) {
+      ctx.handleError(err, "Mise à jour impossible");
+    } finally {
+      target.disabled = false;
+    }
+  };
+  const openLetter = () => openLetterDrawer(offer.id, ctx);
+  const openPrep = () => openInterviewPrepDrawer(offer.id, ctx);
+  const bannerKitBtn = el("button", { type: "button", className: "btn btn-primary btn-sm", text: "Préparer CV & lettre", dataset: { idleLabel: "Préparer CV & lettre" }, on: { click: onGenerateKit } });
+  registerKitBtn?.(bannerKitBtn);
+  let [title, copy, actions] = ["Étape 1 : Annonce à préparer", "Générez un CV et une lettre adaptés à cette offre avant de postuler.", [bannerKitBtn]];
+  if (st === "ignored") [title, copy, actions] = ["Annonce ignorée", "Écartée du tableau principal. Changez le statut ci-dessous pour la réactiver.", []];
+  else if (st === "interview") [title, copy, actions] = ["Étape 4 : Entretien", "Préparez vos arguments et questions clés avec le brief adapté.", [btn("Préparer l'entretien", openPrep)]];
+  else if (st === "replied") [title, copy, actions] = ["Réponse reçue", "Passez la candidature en entretien ou préparez votre échange.", [btn("Passer en entretien", patchTo("interview", "Offre passée en entretien.")), btn("Brief", openPrep, "btn btn-secondary btn-sm")]];
+  else if (["applied", "submission_pending", "submission_unknown", "sent"].includes(st)) [title, copy, actions] = ["Étape 3 : Candidature envoyée", "Suivez la réponse ou passez en entretien dès qu'un échange est prévu.", [btn("Passer en entretien", patchTo("interview", "Offre passée en entretien."))]];
+  else if (st === "prepared" || st === "to_finish" || offer.has_kit) [title, copy, actions] = ["Étape 2 : CV & lettre prêts", "Téléchargez vos pièces, postulez puis marquez la candidature comme envoyée.", [btn("Marquer envoyée", patchTo("applied", "Candidature marquée comme envoyée.")), btn("CV PDF", onDownloadCv, "btn btn-secondary btn-sm"), btn("Lettre", openLetter, "btn btn-secondary btn-sm")]];
+  return el(
+    "div", { className: "next-step-banner" },
+    el("div", { className: "next-step-copy" }, el("strong", { text: title }), el("p", { className: "muted", text: copy })),
+    ...(actions.length ? [el("div", { className: "action-row" }, ...actions)] : []),
   );
 }
 
@@ -186,6 +220,15 @@ function buildApplicationForm(offer, ctx, reloadDrawer) {
   );
 }
 
+function withBusyBtn(btn, fn) {
+  return async (ev) => {
+    ev?.preventDefault?.();
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try { await fn(); } finally { btn.disabled = false; }
+  };
+}
+
 export async function openOfferDetailDrawer(offerId, ctx) {
   const seq = ++detailSeq;
   const dSeq = ctx.drawer.open("Détail de l'offre", stateBox("loading", "Chargement de l'offre…"));
@@ -200,64 +243,70 @@ export async function openOfferDetailDrawer(offerId, ctx) {
       className: "input", id: "drawer-offer-note", type: "text",
       placeholder: "Note opérationnelle…", value: offer.notes || "",
     });
+    const statusSubmitBtn = el("button", { type: "submit", className: "btn btn-primary", text: "Enregistrer" });
     const statusForm = el(
       "form",
       {
         className: "form-grid",
         on: {
-          submit: async (ev) => {
-            ev.preventDefault();
+          submit: withBusyBtn(statusSubmitBtn, async () => {
             try {
-              await careerApi.updateOfferStatus(ctx.getToken(), offer.id, {
-                status: statusSel.value, note: noteInput.value.trim(),
-              });
+              await careerApi.updateOfferStatus(ctx.getToken(), offer.id, { status: statusSel.value, note: noteInput.value.trim() });
               showToast(`Statut mis à jour : ${statusLabel(statusSel.value)}`);
               await ctx.refreshAll();
               await reload();
             } catch (err) {
               ctx.handleError(err, "Mise à jour impossible");
             }
-          },
+          }),
         },
       },
       el("div", { className: "field" }, el("label", { for: "drawer-offer-status", text: "Statut" }), statusSel),
       el("div", { className: "field field-grow" }, el("label", { for: "drawer-offer-note", text: "Note" }), noteInput),
-      el("button", { type: "submit", className: "btn btn-primary", text: "Enregistrer" }),
+      statusSubmitBtn,
     );
 
-    const kitBtn = el("button", {
-      type: "button", className: "btn btn-primary btn-sm",
-      text: offer.has_kit ? "Régénérer le kit" : "Générer le kit",
-      on: {
-        click: async () => {
-          kitBtn.disabled = true;
-          kitBtn.textContent = "Génération…";
-          try {
-            const summary = await careerApi.generateOfferKit(ctx.getToken(), offer.id);
-            showToast(`Kit généré (${summary.has_cv ? "CV + " : ""}Lettre).`);
-            await ctx.refreshAll();
-            await reload();
-          } catch (err) {
-            ctx.handleError(err, "Génération du kit impossible");
-          } finally {
-            kitBtn.disabled = false;
-          }
-        },
-      },
-    });
+    let kitBusy = false;
+    const kitBtns = [];
+    const registerKitBtn = (b) => { if (b) kitBtns.push(b); return b; };
+    const setKitBusy = (busy) => {
+      kitBusy = busy;
+      for (const b of kitBtns) {
+        b.disabled = busy;
+        b.textContent = busy ? "Génération…" : (b.dataset?.idleLabel || b.textContent);
+      }
+    };
+    const onGenerateKit = async () => {
+      if (kitBusy) return;
+      setKitBusy(true);
+      try {
+        const summary = await careerApi.generateOfferKit(ctx.getToken(), offer.id);
+        showToast(`Kit généré (${summary.has_cv ? "CV + " : ""}Lettre).`);
+        await ctx.refreshAll();
+        await reload();
+      } catch (err) {
+        ctx.handleError(err, "Génération du kit impossible");
+      } finally {
+        setKitBusy(false);
+      }
+    };
+    const onDownloadCv = async () => {
+      try {
+        const { blob } = await careerApi.getOfferCvPdf(ctx.getToken(), offer.id);
+        downloadBlob(blob, `cv-${offer.id}.pdf`);
+      } catch (err) {
+        ctx.handleError(err, "CV PDF indisponible");
+      }
+    };
+    const kitLabel = offer.has_kit ? "Régénérer le kit" : "Générer le kit";
+    const kitBtn = registerKitBtn(el("button", {
+      id: "btn-kit-generate", type: "button", className: "btn btn-primary btn-sm",
+      text: kitLabel, dataset: { idleLabel: kitLabel }, on: { click: onGenerateKit },
+    }));
     const cvBtn = el("button", {
       type: "button", className: "btn btn-secondary btn-sm", text: "Télécharger CV PDF",
       disabled: !offer.has_kit,
-      on: {
-        click: async () => {
-          try {
-            const { blob } = await careerApi.getOfferCvPdf(ctx.getToken(), offer.id);
-            downloadBlob(blob, `cv-${offer.id}.pdf`);
-          } catch (err) {
-            ctx.handleError(err, "CV PDF indisponible");
-          }
-        },
-      },
+      on: { click: onDownloadCv },
     });
 
     const links = [
@@ -276,6 +325,18 @@ export async function openOfferDetailDrawer(offerId, ctx) {
     const textBlock = (heading, val) =>
       val ? el("div", { className: "section-block" }, el("h3", { text: heading }), el("p", { text: val })) : null;
 
+    const withdrawBtn = el("button", { type: "button", className: "btn btn-danger btn-sm", text: "Retirer manuelle" });
+    withdrawBtn.addEventListener("click", withBusyBtn(withdrawBtn, async () => {
+      try {
+        await careerApi.withdrawManualApplication(ctx.getToken(), offer.id);
+        showToast("Déclaration manuelle retirée.");
+        await ctx.refreshAll();
+        await reload();
+      } catch (err) {
+        ctx.handleError(err, "Retrait impossible");
+      }
+    }));
+
     contentSeq = ctx.drawer.open(
       `${offer.company || "Entreprise"} — ${offer.title}`,
       el(
@@ -288,6 +349,7 @@ export async function openOfferDetailDrawer(offerId, ctx) {
           offer.has_kit ? badge("Kit prêt", "success") : null,
         ),
         buildWorkflowStepper(offer),
+        buildNextStepBanner(offer, ctx, reload, { onGenerateKit, onDownloadCv, registerKitBtn }),
         el("p", {
           className: "cell-meta",
           text: `${offer.city || "Ville n/c"}${offer.zone ? ` · Zone ${offer.zone}` : ""}${offer.distance_km != null ? ` · ${offer.distance_km} km` : ""} · Vu : ${formatDate(offer.last_seen)}`,
@@ -303,21 +365,7 @@ export async function openOfferDetailDrawer(offerId, ctx) {
           cvBtn,
           el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Lettre", on: { click: () => openLetterDrawer(offer.id, ctx) } }),
           el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Entretien", on: { click: () => openInterviewPrepDrawer(offer.id, ctx) } }),
-          el("button", {
-            type: "button", className: "btn btn-danger btn-sm", text: "Retirer manuelle",
-            on: {
-              click: async () => {
-                try {
-                  await careerApi.withdrawManualApplication(ctx.getToken(), offer.id);
-                  showToast("Déclaration manuelle retirée.");
-                  await ctx.refreshAll();
-                  await reload();
-                } catch (err) {
-                  ctx.handleError(err, "Retrait impossible");
-                }
-              },
-            },
-          }),
+          withdrawBtn,
         ),
         el("div", { className: "section-block" }, el("h3", { text: "Changer le statut" }), statusForm),
         el("div", { className: "section-block" }, el("h3", { text: "Suivi candidature" }), buildApplicationForm(offer, ctx, reload)),

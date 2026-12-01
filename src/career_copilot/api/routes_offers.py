@@ -108,18 +108,26 @@ def _register_offer_and_kit_routes(
         limit: int = 50,
         offset: int = 0,
     ) -> OfferListResponse:
-        return service.list_offers(
-            track=track,
-            status=status,
-            q=q,
-            company=company,
-            exact_company=exact_company,
-            min_score=min_score,
-            zone=zone,
-            eligible=eligible,
-            limit=limit,
-            offset=offset,
-        )
+        try:
+            return service.list_offers(
+                track=track,
+                status=status,
+                q=q,
+                company=company,
+                exact_company=exact_company,
+                min_score=min_score,
+                zone=zone,
+                eligible=eligible,
+                limit=limit,
+                offset=offset,
+            )
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
 
     @app.get(
         "/api/v1/offers/{offer_id}",

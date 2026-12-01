@@ -77,9 +77,17 @@ def _build_offer_filters(
 ) -> tuple[list[str], list[Any]]:
     clauses: list[str] = ["offers.score >= ?"]
     params: list[Any] = [min_score]
-    if status:
-        clauses.append("offers.status = ?")
-        params.append(status)
+    if status is not None and status != "":
+        statuses = [s.strip() for s in status.split(",") if s.strip()]
+        if not statuses:
+            clauses.append("1 = 0")
+        elif len(statuses) == 1:
+            clauses.append("LOWER(offers.status) = LOWER(?)")
+            params.append(statuses[0])
+        else:
+            placeholders = ", ".join("LOWER(?)" for _ in statuses)
+            clauses.append(f"LOWER(offers.status) IN ({placeholders})")
+            params.extend(statuses)
     if zone == "à vérifier":
         clauses.append("COALESCE(offers.location_status, 'unknown') = 'unknown'")
     elif zone == "hors zone":

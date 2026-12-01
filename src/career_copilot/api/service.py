@@ -79,7 +79,7 @@ from career_copilot.profile import (
     load_profile,
     save_profile_payload,
 )
-from career_copilot.store import DatabaseHandle, now_iso
+from career_copilot.store import STATUSES, DatabaseHandle, now_iso
 from career_copilot.store import applications as apps_store
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
@@ -247,10 +247,20 @@ class CareerApiService:
         limit: int = 50,
         offset: int = 0,
     ) -> OfferListResponse:
+        normalized_status: str | None = None
+        if status is not None and status != "":
+            parts = [s.strip().lower() for s in status.split(",") if s.strip()]
+            if not parts or not all(s in STATUSES for s in parts):
+                raise ApiServiceError(
+                    400,
+                    f"Statut invalide (autorisés : {', '.join(STATUSES)})",
+                    code="invalid_status",
+                )
+            normalized_status = ",".join(parts)
         return list_offers(
             self.handle,
             track=track,
-            status=status,
+            status=normalized_status,
             q=q,
             company=company,
             exact_company=exact_company,

@@ -3,6 +3,7 @@
 import { careerApi } from "./api.js";
 import { buildActiveChips, buildPaginationBar, formatDistanceKm, makeTable, scoreBadge } from "./components.js";
 import { badge, el, showToast, stateBox, statusLabel } from "./dom.js";
+import { renderKanbanBoard } from "./views_board.js";
 import {
   offerTrack,
   openLetterDrawer,
@@ -73,14 +74,40 @@ function formatOfferPlace(offer) {
   return parts.join(" · ");
 }
 
+function persistOfferViewMode(mode, ctx) {
+  ctx.state.offerViewMode = mode;
+  try {
+    if (typeof window !== "undefined") window.localStorage?.setItem("career_copilot_offer_view", mode);
+  } catch { /* ignore storage errors */ }
+  ctx.renderActiveView();
+}
+
+function buildViewSwitcher(viewMode, ctx) {
+  const mkBtn = (mode, label) =>
+    el("button", {
+      type: "button",
+      className: viewMode === mode ? "view-switch-btn is-active" : "view-switch-btn",
+      "aria-pressed": String(viewMode === mode),
+      text: label,
+      on: { click: () => { if (viewMode !== mode) persistOfferViewMode(mode, ctx); } },
+    });
+  return el(
+    "div",
+    { className: "view-switch", role: "group", "aria-label": "Mode d'affichage" },
+    mkBtn("board", "Tableau"),
+    mkBtn("list", "Liste"),
+  );
+}
+
 export async function renderOffersView(container, ctx) {
   currentOffersCtx = ctx;
   ensureOfferShortcuts();
-  container.replaceChildren(stateBox("loading", "Chargement des offres…"));
+  container.replaceChildren(stateBox("loading", "Chargement du suivi…"));
 
+  const viewMode = ctx.state.offerViewMode || "list";
   const f = { ...DEFAULT_FILTERS, ...ctx.state.offerFilters };
-  const limit = Math.max(10, Number(f.limit || 25));
-  const offset = Math.max(0, Number(f.offset || 0));
+  const limit = viewMode === "board" ? 100 : Math.max(10, Number(f.limit || 25));
+  const offset = viewMode === "board" ? 0 : Math.max(0, Number(f.offset || 0));
   const data = await careerApi.listOffers(ctx.getToken(), {
     track: f.track, status: f.status, zone: f.zone, company: f.company,
     q: f.q, min_score: f.min_score, eligible: f.eligible ? true : "", limit, offset,
@@ -92,8 +119,17 @@ export async function renderOffersView(container, ctx) {
     "div", { className: "section-head" },
     el(
       "div", null,
-      el("h1", { text: "Offres" }),
-      el("p", { className: "muted tabular", text: `${data.total} offre(s) · Raccourci / pour chercher, j/k pour naviguer` }),
+      el("h1", { text: "Mon suivi" }),
+      el("p", {
+        className: "muted tabular",
+        text: `${data.total} offre(s) · Raccourci / pour chercher${viewMode === "list" ? ", j/k pour naviguer" : ""}`,
+      }),
+    ),
+    el(
+      "div", { className: "action-row" },
+      buildViewSwitcher(viewMode, ctx),
+      el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "+ Envoi externe", on: { click: () => ctx.navigate("applications") } }),
+      el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "CV & lettres", on: { click: () => ctx.navigate("kits") } }),
     ),
   );
   const filterBar = buildOfferFilterBar(
@@ -116,6 +152,32 @@ export async function renderOffersView(container, ctx) {
   if (!data.items.length) {
     const emptyAction = el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Tout effacer", on: { click: () => resetFilters(ctx) } });
     container.replaceChildren(head, filterBar, ...(chips ? [chips] : []), stateBox("empty", "Aucune offre ne correspond à ces critères.", emptyAction));
+    return;
+  }
+
+  if (viewMode === "board") {
+    const capBanner = Number(data.total || 0) > data.items.length
+      ? el(
+          "div",
+          { className: "truncation-banner", role: "status" },
+          el("span", {
+            text: `Affichage des ${data.items.length} premières offres sur ${data.total} — utilisez la recherche, les pilules d'étapes ou passez en mode Liste pour tout voir.`,
+          }),
+          el("button", {
+            type: "button",
+            className: "btn btn-secondary btn-sm",
+            text: "Passer en mode Liste",
+            on: { click: () => persistOfferViewMode("list", ctx) },
+          }),
+        )
+      : null;
+    container.replaceChildren(
+      head,
+      filterBar,
+      ...(chips ? [chips] : []),
+      ...(capBanner ? [capBanner] : []),
+      renderKanbanBoard(data.items, ctx, { includeIgnored: f.status === "ignored" }),
+    );
     return;
   }
 

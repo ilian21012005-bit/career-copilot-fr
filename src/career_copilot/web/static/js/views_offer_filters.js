@@ -4,6 +4,18 @@ import { badge, el, statusLabel } from "./dom.js";
 import { statusOptions } from "./views_offer_detail.js";
 
 const TRACK_LABELS = { stage: "Stage", alternance: "Alternance", job: "Job étudiant" };
+const STAGE_PILLS = [
+  ["1. À trier", "new,shortlist"],
+  ["2. CV prêts", "prepared,to_finish"],
+  ["3. Envoyées", "applied,submission_pending,submission_unknown,replied"],
+];
+const STAGE_LABELS = Object.fromEntries(STAGE_PILLS.map(([label, status]) => [status, label]));
+
+function formatStatusFilterLabel(rawStatus) {
+  if (STAGE_LABELS[rawStatus]) return STAGE_LABELS[rawStatus];
+  const parts = String(rawStatus || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return parts.length > 1 ? parts.map((s) => statusLabel(s)).join(" + ") : statusLabel(rawStatus);
+}
 
 function countSecondaryFilters(f) {
   let count = 0;
@@ -25,6 +37,7 @@ export function buildOfferFilterBar(filters, zones, onApply, onReset) {
     });
 
   const isAll = !filters.track && !filters.eligible && !filters.status;
+  const toggleStatus = (target) => onApply({ ...filters, status: filters.status === target ? "" : target, offset: 0 });
   const quickPills = el(
     "div",
     { className: "pill-group", role: "group", "aria-label": "Filtres rapides" },
@@ -33,7 +46,7 @@ export function buildOfferFilterBar(filters, zones, onApply, onReset) {
     pill("Job étudiant", filters.track === "job", () => onApply({ ...filters, track: filters.track === "job" ? "" : "job", offset: 0 })),
     pill("Alternance", filters.track === "alternance", () => onApply({ ...filters, track: filters.track === "alternance" ? "" : "alternance", offset: 0 })),
     pill("Éligibles", Boolean(filters.eligible), () => onApply({ ...filters, eligible: !filters.eligible, offset: 0 })),
-    pill("Shortlist", filters.status === "shortlist", () => onApply({ ...filters, status: filters.status === "shortlist" ? "" : "shortlist", offset: 0 })),
+    ...STAGE_PILLS.map(([label, status]) => pill(label, filters.status === status, () => toggleStatus(status))),
   );
 
   const queryInput = el("input", {
@@ -140,7 +153,7 @@ export function buildOfferFilterBar(filters, zones, onApply, onReset) {
 export function activeOfferChipEntries(f) {
   const entries = [];
   if (f.track) entries.push(["track", `Filière : ${TRACK_LABELS[f.track] || f.track}`]);
-  if (f.status) entries.push(["status", `Statut : ${statusLabel(f.status)}`]);
+  if (f.status) entries.push(["status", `Statut : ${formatStatusFilterLabel(f.status)}`]);
   if (f.zone) entries.push(["zone", `Zone : ${f.zone}`]);
   if (f.company) entries.push(["company", `Entreprise : ${f.company}`]);
   if (f.q) entries.push(["q", `Texte : « ${f.q} »`]);

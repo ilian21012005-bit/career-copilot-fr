@@ -67,31 +67,7 @@
           tabindex="-1"
           data-view="offers"
         >
-          Offres
-        </button>
-        <button
-          type="button"
-          id="tab-applications"
-          class="nav-btn"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-content"
-          tabindex="-1"
-          data-view="applications"
-        >
-          Candidatures
-        </button>
-        <button
-          type="button"
-          id="tab-kits"
-          class="nav-btn"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-content"
-          tabindex="-1"
-          data-view="kits"
-        >
-          Dossiers
+          Mon suivi
         </button>
         <button
           type="button"
@@ -103,7 +79,7 @@
           tabindex="-1"
           data-view="setup"
         >
-          Profil &amp; Zones
+          Mes réglages
         </button>
         <button
           type="button"
@@ -115,7 +91,7 @@
           tabindex="-1"
           data-view="runs"
         >
-          Activité
+          Statistiques
         </button>
       </nav>
     </header>
@@ -125,7 +101,7 @@
         <div class="auth-copy">
           <strong>Clé d'accès locale</strong>
           <p id="auth-hint" class="muted">
-            Collez la clé générée sur votre ordinateur (<code>cat bot/data/career-copilot-token</code>). Elle reste uniquement dans cette session.
+            Lancez <code>wl-copy &lt; bot/data/career-copilot-token</code> dans un terminal puis collez la clé ici (session locale uniquement).
           </p>
         </div>
         <form id="auth-form" class="auth-form" novalidate>
@@ -146,24 +122,24 @@
     </section>
 
     <main id="main-content" class="workspace">
-      <section class="summary-strip" aria-label="Indicateurs clés">
-        <button type="button" class="metric-card metric-card-btn" data-go-view="offers">
-          <span class="metric-label">Offres à voir</span>
+      <section class="summary-strip" aria-label="Pipeline de candidatures en 4 étapes">
+        <button type="button" class="metric-card metric-card-btn pipeline-step" data-go-view="offers" data-go-stage="triage" data-stage-status="new,shortlist">
+          <span class="metric-label"><span class="step-pill" aria-hidden="true">1</span> Annonces à trier</span>
           <strong id="metric-offers" class="metric-value">—</strong>
           <span id="metric-offers-sub" class="metric-sub">Total suivi : —</span>
         </button>
-        <button type="button" class="metric-card metric-card-btn" data-go-view="kits">
-          <span class="metric-label">Dossiers prêts</span>
+        <button type="button" class="metric-card metric-card-btn pipeline-step" data-go-view="kits">
+          <span class="metric-label"><span class="step-pill" aria-hidden="true">2</span> CV &amp; lettre prêts</span>
           <strong id="metric-kits" class="metric-value">—</strong>
           <span id="metric-profile-sub" class="metric-sub">Profil à régler</span>
         </button>
-        <button type="button" class="metric-card metric-card-btn" data-go-view="applications">
-          <span class="metric-label">Candidatures</span>
+        <button type="button" class="metric-card metric-card-btn pipeline-step" data-go-view="applications">
+          <span class="metric-label"><span class="step-pill" aria-hidden="true">3</span> Candidatures envoyées</span>
           <strong id="metric-sent" class="metric-value">—</strong>
           <span id="metric-reconcile-sub" class="metric-sub">Suivi OK</span>
         </button>
-        <button type="button" class="metric-card metric-card-btn" data-go-view="runs">
-          <span class="metric-label">Aujourd'hui</span>
+        <button type="button" class="metric-card metric-card-btn pipeline-step" data-go-view="runs">
+          <span class="metric-label"><span class="step-pill" aria-hidden="true">4</span> Aujourd'hui</span>
           <strong id="metric-today" class="metric-value">—</strong>
           <span id="metric-planned-sub" class="metric-sub">Planifiées : —</span>
         </button>
@@ -222,16 +198,16 @@
         <ol class="help-steps">
           <li>
             <strong>1. Récupérer votre clé d'accès locale</strong>
-            <p class="muted">Dans un terminal du projet, lisez votre clé puis collez-la via « Clé d'accès » :</p>
-            <pre class="code-block mono">cat bot/data/career-copilot-token</pre>
+            <p class="muted">Dans un terminal du projet, copiez votre clé (ou affichez-la) puis collez le résultat dans « Clé d'accès » :</p>
+            <pre class="code-block mono">wl-copy &lt; bot/data/career-copilot-token</pre>
           </li>
           <li>
-            <strong>2. Trier facilement Stage, Alternance et Job étudiant</strong>
-            <p class="muted">Dans l'onglet <strong>Offres</strong>, cliquez sur les filtres rapides en haut ou tapez <kbd>/</kbd> pour rechercher un poste, une entreprise ou une ville.</p>
+            <strong>2. Comprendre le parcours en 4 étapes</strong>
+            <p class="muted"><strong>Annonce (Offre)</strong> : offre trouvée à trier. · <strong>CV &amp; lettre (Dossier)</strong> : pièces adaptées prêtes à envoyer. · <strong>Candidature envoyée</strong> : envoi effectué et suivi jusqu'à l'<strong>Entretien</strong>.</p>
           </li>
           <li>
-            <strong>3. Régler vos zones et suivre vos dossiers</strong>
-            <p class="muted">Définissez vos villes dans <strong>Profil &amp; Zones</strong>, puis lancez une recherche ou vérifiez vos relances depuis <strong>Accueil</strong>.</p>
+            <strong>3. Trier et piloter dans Mon suivi</strong>
+            <p class="muted">Passez du tableau Kanban à la liste, filtrez Stage / Job étudiant / Alternance, ou tapez <kbd>/</kbd> pour chercher. Réglez vos villes dans <strong>Mes réglages</strong>.</p>
           </li>
         </ol>
       </div>

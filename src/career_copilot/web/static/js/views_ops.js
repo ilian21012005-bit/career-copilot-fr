@@ -141,6 +141,7 @@ export async function renderApplicationsView(container, ctx) {
   const offerIdInput = el("input", { id: "m-offer", className: "input", placeholder: "Réf. offre (ou laisser vide)" });
   const urlInput = el("input", { id: "m-url", className: "input", type: "url", placeholder: "https://…" });
   const noteInput = el("input", { id: "m-note", className: "input", placeholder: "Commentaire ou justificatif…" });
+  const addBtn = el("button", { type: "submit", className: "btn btn-primary", text: "Ajouter" });
   const manualForm = el(
     "form",
     {
@@ -151,12 +152,16 @@ export async function renderApplicationsView(container, ctx) {
           const offer_id = offerIdInput.value.trim() || null;
           const url = urlInput.value.trim() || null;
           if (!offer_id && !url) { showToast("Renseignez une référence d'offre ou une URL.", "warning"); return; }
+          if (addBtn.disabled) return;
+          addBtn.disabled = true;
           try {
             const res = await careerApi.declareManualApplication(token, { offer_id, url, channel: "candidature-manuelle", note: noteInput.value.trim() });
             showToast(res.changed ? "Candidature ajoutée au suivi." : "Candidature déjà enregistrée.");
             await ctx.refreshAll();
           } catch (err) {
             ctx.handleError(err, "Enregistrement refusé");
+          } finally {
+            addBtn.disabled = false;
           }
         },
       },
@@ -164,8 +169,30 @@ export async function renderApplicationsView(container, ctx) {
     el("div", { className: "field" }, el("label", { for: "m-offer", text: "Réf. offre" }), offerIdInput),
     el("div", { className: "field field-grow" }, el("label", { for: "m-url", text: "Lien de l'annonce" }), urlInput),
     el("div", { className: "field field-grow" }, el("label", { for: "m-note", text: "Note" }), noteInput),
-    el("button", { type: "submit", className: "btn btn-primary", text: "Ajouter" }),
+    addBtn,
   );
+
+  const mkWithdrawBtn = (item) => {
+    const btn = el("button", {
+      type: "button", className: "btn btn-danger btn-sm", text: "Retirer",
+      on: {
+        click: async () => {
+          if (btn.disabled) return;
+          btn.disabled = true;
+          try {
+            await careerApi.withdrawManualApplication(token, item.offer_id, item.url);
+            showToast("Candidature retirée du suivi.");
+            await ctx.refreshAll();
+          } catch (err) {
+            ctx.handleError(err, "Retrait refusé");
+          } finally {
+            btn.disabled = false;
+          }
+        },
+      },
+    });
+    return btn;
+  };
 
   const appTable = apps.items.length
     ? makeTable(
@@ -175,10 +202,7 @@ export async function renderApplicationsView(container, ctx) {
           el("td", null, el("div", { className: "cell-title", text: `${item.company || "Entreprise"} — ${item.title || item.offer_id}` }), ...(item.url ? [externalLink(item.url, "Ouvrir l'annonce", "cell-link")] : [])),
           el("td", null, badge(item.channel || "—", "neutral"), el("div", { className: "cell-meta tabular", text: formatDate(item.applied_at) })),
           el("td", null, item.has_proof ? badge(item.proof_kind, "success") : badge(item.manual ? "Déclarée" : "À vérifier", "warning"), ...(item.evidence ? [el("div", { className: "cell-meta", text: item.evidence })] : [])),
-          el("td", null, el("div", { className: "cell-actions" }, ...(item.offer_id ? [el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Ouvrir", on: { click: () => openOfferDetailDrawer(item.offer_id, ctx) } })] : []), ...(item.manual && item.offer_id ? [el("button", {
-            type: "button", className: "btn btn-danger btn-sm", text: "Retirer",
-            on: { click: async () => { try { await careerApi.withdrawManualApplication(token, item.offer_id, item.url); showToast("Candidature retirée du suivi."); await ctx.refreshAll(); } catch (err) { ctx.handleError(err, "Retrait refusé"); } } },
-          })] : []))),
+          el("td", null, el("div", { className: "cell-actions" }, ...(item.offer_id ? [el("button", { type: "button", className: "btn btn-secondary btn-sm", text: "Ouvrir", on: { click: () => openOfferDetailDrawer(item.offer_id, ctx) } })] : []), ...(item.manual && item.offer_id ? [mkWithdrawBtn(item)] : []))),
         )),
       )
     : stateBox("empty", "Aucune candidature enregistrée sur cette période.");
@@ -187,8 +211,10 @@ export async function renderApplicationsView(container, ctx) {
     ? el("ul", { className: "record-list" }, ...followups.candidates.map((c) => el("li", { className: "record-item" }, el("div", null, el("strong", { text: `${c.company || "Entreprise"} — ${c.title}` }), el("div", { className: "cell-meta tabular", text: `J+${c.days_since_application} · ${c.applied_date || formatDate(c.applied_at)}` })), badge(c.is_due ? "À relancer" : "En attente", c.is_due ? "warning" : "neutral"))))
     : stateBox("empty", "Aucune relance en cours.");
 
+  const backBtn = el("button", { type: "button", className: "btn btn-ghost btn-sm", text: "← Retour à Mon suivi", on: { click: () => ctx.navigate("offers") } });
+
   container.replaceChildren(
-    el("div", { className: "section-head" }, el("div", null, el("h1", { text: "Candidatures" }), el("p", { className: "muted tabular", text: `${apps.total} candidature(s) · Aujourd'hui : ${apps.applied_today} · Relances à prévoir : ${followups.count_due}` })), el("div", { className: "field" }, el("label", { for: "app-since", text: "Période" }), sinceSel)),
+    el("div", { className: "section-head" }, el("div", null, backBtn, el("h1", { text: "Candidatures envoyées" }), el("p", { className: "muted tabular", text: `${apps.total} candidature(s) · Aujourd'hui : ${apps.applied_today} · Relances à prévoir : ${followups.count_due}` })), el("div", { className: "field" }, el("label", { for: "app-since", text: "Période" }), sinceSel)),
     el("details", { className: "disclosure" }, el("summary", { text: "Déclarer une candidature envoyée hors application" }), el("div", { className: "disclosure-body" }, manualForm)),
     appTable,
     el("div", { className: "section-block" }, el("h2", { text: "Relances suggérées" }), followupList),
@@ -196,14 +222,15 @@ export async function renderApplicationsView(container, ctx) {
 }
 
 export async function renderKitsView(container, ctx) {
-  container.replaceChildren(stateBox("loading", "Chargement des dossiers…"));
+  container.replaceChildren(stateBox("loading", "Chargement des CV & lettres…"));
   const kits = await careerApi.listKits(ctx.getToken(), { ready_only: ctx.state.kitsReadyOnly ? true : "", limit: 100 });
   if (ctx.isStale?.()) return;
   const toggleCheck = el("input", {
     type: "checkbox", checked: Boolean(ctx.state.kitsReadyOnly),
     on: { change: () => { ctx.state.kitsReadyOnly = toggleCheck.checked; ctx.renderActiveView(); } },
   });
-  const head = el("div", { className: "section-head" }, el("div", null, el("h1", { text: "Dossiers prêts" }), el("p", { className: "muted tabular", text: `${kits.total} dossier(s) disponible(s).` })), el("label", { className: "field-check" }, toggleCheck, "Complets (CV + Lettre) uniquement"));
+  const backBtn = el("button", { type: "button", className: "btn btn-ghost btn-sm", text: "← Retour à Mon suivi", on: { click: () => ctx.navigate("offers") } });
+  const head = el("div", { className: "section-head" }, el("div", null, backBtn, el("h1", { text: "CV & lettres générés" }), el("p", { className: "muted tabular", text: `${kits.total} dossier(s) disponible(s).` })), el("label", { className: "field-check" }, toggleCheck, "Complets (CV + Lettre) uniquement"));
   if (!kits.items.length) {
     container.replaceChildren(head, stateBox("empty", "Aucun dossier généré pour ce filtre."));
     return;
@@ -255,7 +282,7 @@ export async function renderRunsView(container, ctx) {
     : stateBox("empty", "Aucune recherche exécutée pour l'instant.");
 
   container.replaceChildren(
-    el("div", { className: "section-head" }, el("div", null, el("h1", { text: "Activité" }), el("p", { className: "muted tabular", text: `Offres : ${analytics.kpis.offers_total} · Candidatures : ${analytics.kpis.applications_total} · Réponses : ${analytics.kpis.reply_total} · Points d'attention : ${quality.issues.length}` })), el("div", { className: "action-row" }, el("label", { className: "field-check" }, autoSubmitCheck, "Auto-envoi"), dailyBtn, syncBtn)),
+    el("div", { className: "section-head" }, el("div", null, el("h1", { text: "Statistiques" }), el("p", { className: "muted tabular", text: `Offres : ${analytics.kpis.offers_total} · Candidatures : ${analytics.kpis.applications_total} · Réponses : ${analytics.kpis.reply_total} · Points d'attention : ${quality.issues.length}` })), el("div", { className: "action-row" }, el("label", { className: "field-check" }, autoSubmitCheck, "Auto-envoi"), dailyBtn, syncBtn)),
     runsTable,
     el("div", { className: "section-block split-grid" }, el("div", { className: "card-box" }, el("h2", { text: "Répartition des statuts" }), renderStatusBars(analytics.application_statuses)), el("div", { className: "card-box" }, el("h2", { text: "Fraîcheur des sources" }), el("ul", { className: "record-list" }, ...analytics.freshness.map((f) => el("li", { className: "record-item" }, el("span", { text: f.label }), statusBadge(f.status)))))),
   );
