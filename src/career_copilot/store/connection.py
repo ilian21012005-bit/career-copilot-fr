@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sqlite3
 import threading
 from collections.abc import Callable, Generator
@@ -28,6 +29,25 @@ STATUSES: tuple[str, ...] = (
 MANUAL_APPLICATION_CHANNELS: frozenset[str] = frozenset(
     {"candidature-manuelle", "telegram-manuel", "hellowork-manual"}
 )
+_AUTO_CHANNELS: frozenset[str] = frozenset({"hellowork-auto", "email-auto", "auto"})
+_MANUAL_CHANNEL_RE = re.compile(r"[^A-Za-z0-9À-ÿ ._-]+")
+
+
+def is_manual_channel(channel: str | None) -> bool:
+    """Return True when ``channel`` identifies a user-declared manual application."""
+    clean = str(channel or "").strip()
+    if not clean:
+        return False
+    low = clean.lower()
+    return not (low in _AUTO_CHANNELS or low.startswith(("auto-", "hellowork-auto")))
+
+
+def sanitize_manual_channel(channel: str | None) -> str:
+    """Normalize a manual declaration channel while preserving extension/user labels."""
+    clean = _MANUAL_CHANNEL_RE.sub("", str(channel or "")).strip()[:48]
+    if not clean or not is_manual_channel(clean):
+        return "candidature-manuelle"
+    return clean
 
 
 def now_iso() -> str:

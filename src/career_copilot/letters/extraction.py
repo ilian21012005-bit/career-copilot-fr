@@ -10,12 +10,13 @@ from career_copilot.letters.text_utils import NOISE, fold, french, has_word, joi
 def mission_sentence(missions: list[str]) -> str:
     if not missions:
         return (
-            "J’aborderai le sujet avec méthode : cadrage clair, exécution soignée, "
-            "suivi des résultats et documentation réutilisable par l’équipe."
+            "Je souhaite m’investir pleinement sur vos projets avec rigueur "
+            "et sens du travail en équipe."
         )
+    cleaned = [lower_first(m.strip().rstrip(".")) for m in missions if m.strip()][:2]
     return (
-        f"Concrètement, je souhaite m’investir sur les étapes que vous décrivez : {join_fr(missions)}. "
-        "Je les traiterai dans l’ordre, avec des livrables suivis et une documentation claire."
+        f"Les missions proposées — {join_fr(cleaned)} — rejoignent directement "
+        "ce sur quoi je souhaite m’investir au sein de votre équipe."
     )
 
 
@@ -279,29 +280,27 @@ def missions(lines_list: list[str]) -> list[str]:
 def job_tasks(source: str) -> list[str]:
     folded = fold(source)
     catalog = (
-        ("caisse", "la caisse"),
-        ("encaissement", "l’encaissement"),
-        ("mise en rayon", "la mise en rayon"),
-        ("rayon", "le rayon"),
-        ("inventaire", "les inventaires"),
-        ("service en salle", "le service en salle"),
-        ("plonge", "la plonge"),
-        ("preparation de commandes", "la préparation de commandes"),
-        ("preparateur", "la préparation de commandes"),
-        ("manutention", "la manutention et le stockage"),
-        ("logistique", "la logistique d’entrepôt"),
-        ("trieur", "le tri de colis"),
-        ("tri ", "le tri de colis"),
-        ("conditionnement", "le conditionnement des colis"),
-        ("renfort", "le renfort d’équipe en magasin"),
+        ("caisse", "la tenue de caisse", "caisse"),
+        ("encaissement", "la tenue de caisse", "caisse"),
+        ("mise en rayon", "la mise en rayon", "rayon"),
+        ("rayon", "le réassort en rayon", "rayon"),
+        ("inventaire", "les inventaires", "inventaire"),
+        ("service en salle", "le service en salle", "salle"),
+        ("plonge", "la plonge", "plonge"),
+        ("preparation de commandes", "la préparation de commandes", "prep"),
+        ("preparateur", "la préparation de commandes", "prep"),
+        ("manutention", "la manutention et le stockage", "manut"),
+        ("logistique", "la logistique d’entrepôt", "logistique"),
+        ("trieur", "le tri de colis", "tri"),
+        ("tri ", "le tri de colis", "tri"),
+        ("conditionnement", "le conditionnement des colis", "cond"),
+        ("renfort", "le renfort d’équipe en magasin", "renfort"),
     )
     found: list[str] = []
-    for needle, label in catalog:
-        if (
-            needle in folded
-            and label not in found
-            and not (needle == "rayon" and "la mise en rayon" in found)
-        ):
+    seen_groups: set[str] = set()
+    for needle, label, group in catalog:
+        if needle in folded and group not in seen_groups:
+            seen_groups.add(group)
             found.append(label)
         if len(found) == 3:
             break

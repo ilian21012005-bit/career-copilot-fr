@@ -2,11 +2,27 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable
 from typing import Any
 
-from career_copilot.scoring.models import MAX_POINTS, Score, filters_mod, hw_profile, hw_text
+from career_copilot.geo.distance import locate_coordinates
+from career_copilot.profile import CandidateProfileConfig, get_profile
+from career_copilot.scoring.job_filters import (
+    HOLIDAY_SEASONAL_SIGNALS,
+    PART_TIME_SIGNALS,
+    SCHEDULE_HINT_SIGNALS,
+    excluded,
+    has_bounded_token,
+    has_mandatory_sunday,
+    incompatible_job_contract,
+    matches_job_reject,
+    matches_job_title,
+    missing_required_cert,
+    strip_daily_hour_ranges,
+    too_senior,
+)
+from career_copilot.scoring.models import MAX_POINTS, Score
+from career_copilot.scoring.text import fold
 
 JOB_SKILL_GROUPS: tuple[tuple[tuple[str, ...], str, int], ...] = (
     (
@@ -48,32 +64,34 @@ JOB_SKILL_GROUPS: tuple[tuple[tuple[str, ...], str, int], ...] = (
 
 def evaluate_student_job_location(
     offer: Any,
+    *,
+    cfg: CandidateProfileConfig | None = None,
 ) -> tuple[int, str, bool, str, str, float | None]:
     """Compute student-job proximity against active student-job zones."""
-    basins_mod = importlib.import_module("hellowork.basins")
-    geo = importlib.import_module("hellowork.geo")
-    lat, lon = offer.latitude, offer.longitude
-    active_job_zones = getattr(basins_mod, "JOB_ZONES", ()) or basins_mod.ZONES
+    profile = cfg if cfg is not None else get_profile()
+    lat, lon = getattr(offer, "latitude", None), getattr(offer, "longitude", None)
+    active_job_zones = profile.effective_job_zones
+    has_explicit_job_zones = bool(profile.job_zones)
+    where = getattr(offer, "location", None) or getattr(offer, "city", "") or "n/c"
     if lat is None or lon is None or not active_job_zones:
-        return (
-            0,
-            f"localisation à vérifier ({offer.location})",
-            False,
-            "unknown",
-            "",
-            None,
-        )
+        return 0, f"localisation à vérifier ({where})", False, "unknown", "", None
 
-    nearest, raw_dist = geo.nearest_zone(float(lat), float(lon), campaign="job")
-    dist = round(raw_dist, 1)
-    zone_name = str(nearest["name"])
-    has_explicit_job_zones = bool(getattr(basins_mod, "JOB_ZONES", ()))
-    zone_radius = (
-        float(nearest.get("km") or basins_mod.JOB_RADIUS_KM)
-        if has_explicit_job_zones
-        else float(basins_mod.JOB_RADIUS_KM)
+    loc = locate_coordinates(
+        float(lat),
+        float(lon),
+        active_job_zones,
+        default_radius_km=float(profile.job_radius_km),
+        use_zone_radii=has_explicit_job_zones,
     )
-    if dist <= zone_radius:
+    dist = float(loc["distance_km"])
+    zone_name = str(loc["zone"])
+    matched_zone = next((z for z in active_job_zones if str(z.get("name")) == zone_name), {})
+    zone_radius = (
+        float(matched_zone.get("km") or profile.job_radius_km)
+        if has_explicit_job_zones
+        else float(profile.job_radius_km)
+    )
+    if loc["status"] == "in_zone":
         place_points, rejected_place, loc_status = 15, False, "in_zone"
         place_reason = (
             f"dans le rayon job étudiant ({dist} km <= {zone_radius:.0f} km de {zone_name})"
@@ -95,46 +113,50 @@ def evaluate_student_job_contract(
     folded_title: str,
     folded_text: str,
     folded_contract: str,
+    *,
+    cfg: CandidateProfileConfig | None = None,
 ) -> tuple[int, str, bool]:
     """Validate student-job contract, availability, and title compatibility."""
-    flt = filters_mod()
-    fold = hw_text().fold
-    cfg = hw_profile().active_config()
-    avail = getattr(cfg, "job_availability", None) or {}
+    profile = cfg if cfg is not None else get_profile()
+    if not profile.accepts_job:
+        return 0, "job étudiant écarté (contrat job non sélectionné dans le profil)", True
+    avail = profile.job_availability or {}
     target_dict = {
         "title": offer.title,
         "text": full_text,
         "contract_type": offer.contract,
-        "source": offer.apply_mode or "hellowork",
+        "source": getattr(offer, "apply_mode", "") or "manual",
     }
     if any(w in f"{folded_contract} {folded_title}" for w in ("alternance", "apprentissage")):
         return 0, "alternance / apprentissage incompatible", True
+    if any(has_bounded_token(folded_title, w) for w in ("stage", "stagiaire")):
+        return 0, "stage incompatible avec la filière job étudiant", True
     if (
-        flt.excluded(full_text)
-        or flt.too_senior(offer.title)
-        or flt._matches_job_reject(folded_title)
+        excluded(full_text, profile)
+        or too_senior(offer.title, profile)
+        or matches_job_reject(folded_title)
     ):
         return 0, "poste écarté des critères job étudiant", True
     extra_reject = avail.get("extra_reject_keywords") or ()
     if any(fold(str(kw)) in folded_text for kw in extra_reject if kw):
         return 0, "mot-clé exclu dans les préférences job étudiant", True
-    if flt._missing_required_cert(folded_text):
+    if missing_required_cert(folded_text):
         return 0, "certification / diplôme métier manquant (CACES/CAP)", True
-    if avail.get("exclude_sunday") and flt._has_mandatory_sunday(folded_title, folded_text):
+    if avail.get("exclude_sunday") and has_mandatory_sunday(folded_title, folded_text):
         return 0, "travail le dimanche requis (exclu par les disponibilités)", True
-    if flt._incompatible_job_contract(target_dict, folded_title, folded_text):
+    if incompatible_job_contract(target_dict, folded_title, folded_text, avail=avail):
         return 0, "contrat ou horaires incompatibles avec les disponibilités", True
-    if not flt.matches_job_title(offer.title):
+    if not matches_job_title(offer.title):
         return 0, "intitulé hors job étudiant ciblé", True
-    sanitized_text = flt._strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())
+    sanitized_text = strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())
     explicit_signals = (
-        *flt.PART_TIME_SIGNALS,
-        *flt.SCHEDULE_HINT_SIGNALS,
-        *flt.HOLIDAY_SEASONAL_SIGNALS,
+        *PART_TIME_SIGNALS,
+        *SCHEDULE_HINT_SIGNALS,
+        *HOLIDAY_SEASONAL_SIGNALS,
         "etudiant",
         "etudiante",
     )
-    if any(flt._has_bounded_token(sanitized_text, sig) for sig in explicit_signals):
+    if any(has_bounded_token(sanitized_text, sig) for sig in explicit_signals):
         return 25, "contrat job étudiant / saisonnier / temps partiel compatible", False
     return 15, "job éligible (horaires temps partiel / étudiant à confirmer)", False
 
@@ -143,9 +165,10 @@ def evaluate_student_job(
     offer: Any,
     *,
     freshness_fn: Callable[[Any], tuple[int, str]],
+    cfg: CandidateProfileConfig | None = None,
 ) -> Score:
     """Evaluate a student job offer within active geographic radii."""
-    fold = hw_text().fold
+    profile = cfg if cfg is not None else get_profile()
     missions_text = offer.missions or offer.description
     full_text = " ".join(
         part for part in (offer.title, missions_text, offer.profile, offer.benefits) if part
@@ -161,9 +184,9 @@ def evaluate_student_job(
         loc_status,
         zone_name,
         dist,
-    ) = evaluate_student_job_location(offer)
+    ) = evaluate_student_job_location(offer, cfg=profile)
     contract_points, contract_reason, rejected_contract = evaluate_student_job_contract(
-        offer, full_text, folded_title, folded_text, folded_contract
+        offer, full_text, folded_title, folded_text, folded_contract, cfg=profile
     )
 
     matched: list[str] = []
@@ -208,4 +231,5 @@ def evaluate_student_job(
         zone=zone_name,
         distance_km=dist,
         location_status=loc_status,
+        min_score=profile.min_score,
     )

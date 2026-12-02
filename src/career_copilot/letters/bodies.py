@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from career_copilot.cv.routing import job_terrain_score
 from career_copilot.letters.extraction import (
     job_tasks,
     mission_sentence,
@@ -15,9 +17,12 @@ from career_copilot.letters.extraction import (
 )
 from career_copilot.letters.fit import stage_profile
 from career_copilot.letters.formatting import (
+    _clean_subject_title,
     education_intro,
     format_date_fr,
+    gender_forms,
     job_availability_paragraph,
+    letter_salutation_and_signoff,
     mobility_closing,
 )
 from career_copilot.letters.text_utils import fold, join_fr
@@ -53,40 +58,63 @@ def stage_body(
     start_fr = format_date_fr(cand.get("start"))
     end_fr = format_date_fr(cand.get("end"))
     weeks = cand.get("weeks")
+    doc_prefs = getattr(cfg, "document_prefs", None) or {}
+    start_mode = str(doc_prefs.get("letter_start_mode") or "dates")
+    salutation, signoff = letter_salutation_and_signoff(cfg)
 
+    clean_short = _clean_subject_title(short)
     if campaign == "alternance":
-        when_part = f" à compter du {start_fr}" if start_fr else ""
+        rhythm = str(cand.get("alternance_rhythm") or "").strip()
+        rhythm_part = f" ({rhythm})" if rhythm else ""
+        if start_mode == "immediate":
+            when_part = " dès maintenant"
+        elif start_mode == "flexible":
+            when_part = " selon votre calendrier"
+        else:
+            when_part = f" à compter du {start_fr}" if start_fr else ""
         opening = (
-            f"{edu_intro}, je recherche un contrat en alternance{when_part} en lien avec mon cursus. "
-            f"Je souhaite rejoindre {company}{place} sur le poste « {short} »."
+            f"{edu_intro}, je vous propose ma candidature en alternance{when_part}{rhythm_part} "
+            f"pour le poste « {clean_short} » chez {company}{place}."
         )
     else:
         period_bits: list[str] = []
-        if start_fr and end_fr:
+        if start_mode == "immediate":
+            period_bits.append("disponible dès maintenant")
+        elif start_mode == "flexible":
+            period_bits.append("selon votre calendrier")
+        elif start_fr and end_fr:
             period_bits.append(f"du {start_fr} au {end_fr}")
         if weeks:
-            period_bits.append(f"d’une durée de {weeks} semaines")
-        period_txt = (" " + ", ".join(period_bits) + ",") if period_bits else ""
+            period_bits.append(f"({weeks} semaines)")
+        period_txt = (" " + " ".join(period_bits)) if period_bits else ""
         opening = (
-            f"{edu_intro}, je recherche un stage{period_txt} dans un domaine lié à ma formation. "
-            f"Je souhaite le réaliser chez {company}{place}, sur le sujet « {short} »."
+            f"{edu_intro}, je souhaite rejoindre {company}{place} dans le cadre d’un stage{period_txt} "
+            f"sur le poste « {clean_short} »."
         )
 
     goal = usable_goal(objective(lines_list))
     resolved_missions = mission_items or missions(lines_list)
     profile_para = stage_profile(cfg, source)
-    middle = "\n\n".join(
-        part for part in (goal, profile_para, mission_sentence(resolved_missions)) if part
-    )
+    if goal and profile_para:
+        middle = f"{goal}\n\n{profile_para} {mission_sentence(resolved_missions)}"
+    else:
+        middle = "\n\n".join(
+            part for part in (profile_para, mission_sentence(resolved_missions)) if part
+        )
     closing = mobility_closing(cfg)
-    return (
-        "Madame, Monsieur,\n\n"
-        f"{opening}\n\n"
-        f"{middle}\n\n"
-        f"{closing}\n\n"
-        "Veuillez agréer, Madame, Monsieur, l’expression de mes salutations distinguées.\n\n"
-        f"{cand_name}"
-    )
+    return f"{salutation}\n\n{opening}\n\n{middle}\n\n{closing}\n\n{signoff}\n\n{cand_name}"
+
+
+def _task_confirmed(task_label: str, confirmed_folded: set[str]) -> bool:
+    tf = fold(task_label)
+    if tf in confirmed_folded:
+        return True
+    core = tf
+    for prefix in ("la ", "le ", "les ", "l'", "l’"):
+        if core.startswith(prefix):
+            core = core.removeprefix(prefix).strip()
+            break
+    return bool(len(core) >= 4 and any(core in ct for ct in confirmed_folded))
 
 
 def job_body(
@@ -98,6 +126,8 @@ def job_body(
     source: str,
 ) -> str:
     cand = cfg.candidate
+    gf = gender_forms(cfg)
+    salutation, signoff = letter_salutation_and_signoff(cfg)
     jp = cfg.job_profile or {}
     confirmed_folded = {fold(t) for t in (jp.get("confirmed_tasks") or []) if str(t).strip()}
     if not confirmed_folded:
@@ -116,45 +146,76 @@ def job_body(
     tasks = job_tasks(source)
     task_sentence = ""
     if tasks:
-        known = [task for task in tasks if fold(task) in confirmed_folded]
-        to_learn = [task for task in tasks if fold(task) not in confirmed_folded]
+        known = [task for task in tasks if _task_confirmed(task, confirmed_folded)]
+        to_learn = [task for task in tasks if not _task_confirmed(task, confirmed_folded)]
         parts: list[str] = []
         if known:
             ctx_suffix = f" {retail_ctx}" if retail_ctx else ""
-            parts.append(f"J’ai déjà pratiqué {join_fr(known)}{ctx_suffix}.")
-        if to_learn:
+            if to_learn:
+                parts.append(
+                    f"Déjà familier avec {join_fr(known)}{ctx_suffix}, je suis également "
+                    f"{gf['pret']} à prendre en main {join_fr(to_learn)} dans le respect de vos consignes."
+                )
+            else:
+                parts.append(f"J’ai déjà pratiqué {join_fr(known)}{ctx_suffix}.")
+        elif to_learn:
             parts.append(
-                f"L’annonce porte aussi sur {join_fr(to_learn)}. Mon expérience de la relation client, "
-                "du respect des procédures et du travail en équipe est transférable à ces missions."
+                f"{gf['rigoureux']} et adaptable, je suis {gf['pret']} à assurer "
+                f"{join_fr(to_learn)} dans le respect de vos procédures."
             )
         task_sentence = " " + " ".join(parts)
 
     level = str(cand.get("level") or "").strip()
     school = str(cand.get("school") or "").strip()
     if level and school:
-        student_intro = f"Étudiant en {level} à {school}"
+        student_intro = f"{gf['etudiant']} en {level} à {school}"
     elif level:
-        student_intro = f"Étudiant en {level}"
+        student_intro = f"{gf['etudiant']} en {level}"
     else:
-        student_intro = "Étudiant dans l’enseignement supérieur"
+        student_intro = f"{gf['etudiant']} dans l’enseignement supérieur"
 
     summary_lines = [
         str(sentence).strip()
         for sentence in (jp.get("summary_sentences") or [])
         if str(sentence).strip()
     ]
+    if not summary_lines:
+        exp_pool = [
+            exp
+            for exp in (cfg.experiences or ())
+            if isinstance(exp, dict) and job_terrain_score(exp) > 0
+        ]
+        if not exp_pool and getattr(cfg, "preset_id", "") == "student_job_only":
+            exp_pool = [exp for exp in (cfg.experiences or ()) if isinstance(exp, dict)]
+        exp_snippets: list[str] = []
+        for exp in exp_pool[:2]:
+            if exp.get("role") or exp.get("company"):
+                raw_role = str(exp.get("role") or "").strip()
+                raw_comp = str(exp.get("company") or "").strip()
+                role = re.sub(r"\s*\([^)]*\)", "", raw_role).strip() or raw_role
+                clean_comp = re.sub(r"\s*\([^)]*\)", "", raw_comp).strip() or raw_comp
+                if role and clean_comp:
+                    exp_snippets.append(f"{role} ({clean_comp})")
+                else:
+                    exp_snippets.append(role or clean_comp)
+        if exp_snippets:
+            summary_lines.append(
+                f"Mes expériences précédentes — {join_fr(exp_snippets)} — m’ont {gf['habitue']} "
+                "au travail en équipe, au sens du service et à la ponctualité."
+            )
     experience_para = " ".join(summary_lines) or (
-        "Lors de mes expériences en accueil client et commerce, j’ai développé le sens du service, "
-        "le respect des procédures et l’esprit d’équipe."
+        f"{gf['serieux']}, {gf['ponctuel']} et {gf['organise']}, je souhaite m’investir pleinement dans les missions "
+        "confiées au sein de votre équipe."
     )
     dispo_para = job_availability_paragraph(cfg)
+    clean_short = _clean_subject_title(short)
 
     return (
-        "Madame, Monsieur,\n\n"
-        f"{student_intro}, je recherche un emploi étudiant et je vous propose "
-        f"ma candidature pour le poste « {short} » chez {company}{place}.{task_sentence}\n\n"
+        f"{salutation}\n\n"
+        f"{student_intro}, je vous propose ma candidature pour le poste « {clean_short} » "
+        f"chez {company}{place}.{task_sentence}\n\n"
         f"{experience_para}\n\n"
         f"{dispo_para}\n\n"
-        "Veuillez agréer, Madame, Monsieur, l’expression de mes salutations distinguées.\n\n"
+        f"{signoff}\n\n"
         f"{cand_name}"
     )

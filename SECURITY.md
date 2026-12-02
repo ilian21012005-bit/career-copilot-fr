@@ -4,9 +4,9 @@
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `3.1.x` | :white_check_mark: Yes | Active release branch (WeasyPrint >= 70.0, dual geo zones, FTS5) |
-| `3.0.x` | :warning: Security fixes only | Upgrade to `3.1.x` recommended |
-| `< 3.0` | :x: No | Legacy pre-standalone layout |
+| `5.4.x` | :white_check_mark: Yes | Active release branch (France Travail v2 + LBB/ROMEO v2, Typst CV, React 19, SQLite FTS5) |
+| `5.0.x – 5.3.x` | :warning: Security fixes only | Upgrade to `5.4.x` recommended |
+| `< 5.0` | :x: No | Legacy pre-5.x branches |
 
 ## Reporting a Vulnerability
 
@@ -18,7 +18,7 @@ Please report vulnerabilities privately via GitHub Security Advisories:
 
 Include, when possible:
 
-1. Affected component (`career_copilot.api`, `career_copilot.db`, `career_copilot.fs_privacy`, `career_copilot.web`, `bot/`, or dependencies).
+1. Affected component (`career_copilot.api`, `career_copilot.db`, `career_copilot.fs_privacy`, `frontend/`, `extension/`, or dependencies).
 2. Minimal reproduction steps or proof of concept (without personal PII).
 3. Impact assessment and suggested remediation, if known.
 
@@ -38,7 +38,7 @@ You can expect an initial acknowledgment within **72 hours** and a remediation p
   - API authentication requires a minimum 32-character token verified with constant-time comparison (`hmac.compare_digest`), supporting `Authorization: Bearer` and HTTP `Basic`.
 - **Strict Content Security Policy & XSS prevention**:
   - Strict `Content-Security-Policy` headers (`default-src 'self'`, zero `unsafe-inline`, zero external CDNs).
-  - The frontend uses native ES modules with DOM construction (`textContent` / `createElement` + `addEventListener`), zero `innerHTML` / `eval` / inline `style=`.
+  - The frontend uses React 19 + TypeScript + Tailwind v4 compiled to `/static/assets/` with zero `innerHTML` / `dangerouslySetInnerHTML` / `eval` / inline `style=`.
 - **Safe automation defaults**:
   - `DISABLE_AI=1` / `AI_ENABLED=0` disables external AI providers unless explicitly enabled.
   - `AUTOPILOT_SEND=0` keeps submission sending disabled by default.

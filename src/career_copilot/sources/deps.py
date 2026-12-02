@@ -1,4 +1,4 @@
-"""Declarative plugin contract and dependency container for offer sources."""
+"""Declarative plugin contract for offer discovery connectors."""
 
 from __future__ import annotations
 
@@ -19,20 +19,3 @@ class SourcePlugin:
     legal_notice: str
     is_enabled: Callable[[dict[str, str]], bool]
     fetch_offers: Callable[[dict[str, str], str], list[dict[str, Any]]]
-
-
-@dataclass(frozen=True)
-class SourcesDeps:
-    """Explicit runtime dependencies injected into source registry operations."""
-
-    config: Any
-    candidate_config: Any
-    filters: Any
-    presets: Any
-    public_network: Any
-    source_common: Any
-    geo: Any
-    hw_offers: Any
-    scoring: Any
-    hw_store: Any
-    get_plugins: Callable[[], tuple[SourcePlugin, ...]]

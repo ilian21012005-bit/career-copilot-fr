@@ -85,6 +85,8 @@ class StatusResponse(BaseModel):
     service: str = "career-copilot-fr"
     version: str
     schema_version: int = Field(ge=0)
+    workspace_label: str = ""
+    candidate_name: str = ""
     profile_configured: bool
     preset_id: str
     contracts: list[str]
@@ -272,6 +274,10 @@ class InterviewPrepBrief(BaseModel):
     gaps_to_address: list[str]
     questions_to_prepare: list[str]
     checklist: list[str]
+    pitch_2min: str = ""
+    technical_questions: list[dict[str, Any]] = Field(default_factory=list)
+    rh_questions: list[dict[str, Any]] = Field(default_factory=list)
+    questions_for_recruiter: list[str] = Field(default_factory=list)
 
 
 class SetupStatusResponse(BaseModel):
@@ -279,6 +285,13 @@ class SetupStatusResponse(BaseModel):
 
     configured: bool
     schema_version: int
+    workspace_label: str = ""
+    candidate: dict[str, str] = Field(default_factory=dict)
+    owned_skills: list[str] = Field(default_factory=list)
+    facts: list[str] = Field(default_factory=list)
+    experiences: list[dict[str, Any]] = Field(default_factory=list)
+    projects: list[dict[str, Any]] = Field(default_factory=list)
+    educations: list[dict[str, Any]] = Field(default_factory=list)
     preset: str
     contracts: list[str]
     zone_preset: str
@@ -286,6 +299,9 @@ class SetupStatusResponse(BaseModel):
     job_zones: list[dict[str, Any]] = Field(default_factory=list)
     job_radius_km: float
     job_availability: dict[str, Any] = Field(default_factory=dict)
+    job_profile: dict[str, Any] = Field(default_factory=dict)
+    document_prefs: dict[str, Any] = Field(default_factory=dict)
+    custom_exclude_keywords: list[str] = Field(default_factory=list)
     facts_count: int = Field(ge=0)
     skills_count: int = Field(ge=0)
     min_score: int = Field(ge=0, le=100)
@@ -306,6 +322,11 @@ class SetupProfileUpdateRequest(BaseModel):
     job_availability: dict[str, Any] | None = None
     candidate: dict[str, Any] | None = None
     facts: list[str] | None = None
+    experiences: list[dict[str, Any]] | None = None
+    projects: list[dict[str, Any]] | None = None
+    educations: list[dict[str, Any]] | None = None
+    job_profile: dict[str, Any] | None = None
+    document_prefs: dict[str, Any] | None = None
     form_answers: dict[str, str] | None = None
     job_form_answers: dict[str, str] | None = None
     skills: dict[str, Any] | None = None

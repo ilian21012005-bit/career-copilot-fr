@@ -7,8 +7,41 @@ import sqlite3
 from collections.abc import Callable
 from typing import Any
 
+from career_copilot.scoring.text import fold
+from career_copilot.sources.ats_discovery import is_direct_ats_url
 from career_copilot.store.connection import STATUSES, DatabaseHandle, now_iso
 from career_copilot.store.offers_search import search_offers
+
+
+def _find_cross_source_duplicate(conn: sqlite3.Connection, offer: Any) -> sqlite3.Row | None:
+    """Match an existing offer with the same company, title, and compatible city/department."""
+    comp_key = fold(str(getattr(offer, "company", "") or ""))
+    title_key = fold(str(getattr(offer, "title", "") or ""))
+    if not comp_key or comp_key == "entreprise" or len(title_key) < 8:
+        return None
+    city_key = fold(str(getattr(offer, "city", "") or ""))
+    dept_key = str(getattr(offer, "department", "") or "").strip()
+    candidates = conn.execute(
+        "SELECT id, url, title, company, city, department, description, status FROM offers "
+        "WHERE LOWER(TRIM(company)) = LOWER(TRIM(?)) LIMIT 40",
+        (str(offer.company),),
+    ).fetchall()
+    for row in candidates:
+        if fold(str(row["company"] or "")) != comp_key:
+            continue
+        if fold(str(row["title"] or "")) != title_key:
+            continue
+        row_city = fold(str(row["city"] or ""))
+        row_dept = str(row["department"] or "").strip()
+        if (
+            city_key
+            and row_city
+            and city_key != row_city
+            and not (dept_key and dept_key == row_dept)
+        ):
+            continue
+        return row
+    return None
 
 
 def event(
@@ -38,10 +71,34 @@ def save_offer(handle: DatabaseHandle, offer: Any, score: Any) -> str:
         getattr(offer, "location_status", "") or "unknown",
     )
     with handle.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         row = conn.execute(
             "SELECT status, first_seen FROM offers WHERE id = ?", (offer.id,)
         ).fetchone()
         if row is None:
+            dup = _find_cross_source_duplicate(conn, offer)
+            if dup is not None:
+                dup_id = str(dup["id"])
+                offer.id = dup_id
+                incoming_direct = is_direct_ats_url(str(offer.url or ""))
+                existing_direct = is_direct_ats_url(str(dup["url"] or ""))
+                existing_desc = str(dup["description"] or "")
+                incoming_desc = str(offer.description or "")
+                best_desc = (
+                    incoming_desc if len(incoming_desc) > len(existing_desc) else existing_desc
+                )
+                if incoming_direct and not existing_direct:
+                    conn.execute(
+                        "UPDATE offers SET url = ?, apply_mode = ?, description = ?, last_seen = ? "
+                        "WHERE id = ?",
+                        (offer.url, offer.apply_mode, best_desc, stamp, dup_id),
+                    )
+                else:
+                    conn.execute(
+                        "UPDATE offers SET description = ?, last_seen = ? WHERE id = ?",
+                        (best_desc, stamp, dup_id),
+                    )
+                return str(dup["status"])
             conn.execute(
                 """
                 INSERT INTO offers (id, url, title, company, city, department, contract,

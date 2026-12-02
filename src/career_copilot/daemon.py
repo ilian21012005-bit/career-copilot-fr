@@ -20,6 +20,8 @@ from career_copilot.api.runs_service import DEFAULT_RUN_TIMEOUT_SECONDS, ApiServ
 from career_copilot.api.schemas import DailyRunTriggerRequest
 from career_copilot.api.service import CareerApiService
 from career_copilot.fs_privacy import ensure_private_directory, write_private_text
+from career_copilot.paths import default_data_dir, last_run_state_path
+from career_copilot.sources.catalog import run_discovery_scan
 from career_copilot.store import now_iso
 from career_copilot.store import offers as offers_store
 
@@ -30,10 +32,7 @@ DEFAULT_RETRY_COOLDOWN_SECONDS = 120.0
 
 
 def _default_data_dir() -> Path:
-    env_dir = os.getenv("CAREER_COPILOT_DATA_DIR", "").strip()
-    if env_dir:
-        return Path(env_dir).expanduser()
-    return Path.cwd() / "data"
+    return default_data_dir()
 
 
 def parse_schedule_times(raw: str | None) -> list[str]:
@@ -73,7 +72,7 @@ def _state_path(data_dir: Path) -> Path:
 
 def _load_slots_done(data_dir: Path, day: datetime.date) -> list[str]:
     path = _state_path(data_dir)
-    if not path.is_file():
+    if path.is_symlink() or not path.is_file():
         return []
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -86,7 +85,11 @@ def _load_slots_done(data_dir: Path, day: datetime.date) -> list[str]:
 def _mark_slot_done(data_dir: Path, day: datetime.date, slot: str) -> None:
     path = _state_path(data_dir)
     try:
-        data = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        data = (
+            json.loads(path.read_text(encoding="utf-8"))
+            if (path.is_file() and not path.is_symlink())
+            else {}
+        )
     except (OSError, ValueError):
         data = {}
     if not isinstance(data, dict):
@@ -111,9 +114,12 @@ def _mark_slot_done(data_dir: Path, day: datetime.date, slot: str) -> None:
 def _acquire_lock(data_dir: Path) -> Any:
     ensure_private_directory(data_dir, trusted_root=data_dir)
     lock_path = data_dir / "daemon.lock"
-    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    if lock_path.is_symlink():
+        raise ValueError("Fichier de verrou daemon symbolique interdit")
+    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+    lock_fd = os.open(lock_path, flags, 0o600)
     if os.name != "nt":
-        os.chmod(lock_path, 0o600)
+        os.fchmod(lock_fd, 0o600)
     lock_fh = os.fdopen(lock_fd, "w+", encoding="utf-8")
     try:
         import fcntl
@@ -140,15 +146,15 @@ def _release_lock(lock_fh: Any) -> None:
 
 
 def _record_last_run(data_dir: Path, summary: dict[str, Any]) -> None:
-    hw_dir = data_dir / "hellowork"
-    ensure_private_directory(hw_dir, trusted_root=data_dir)
+    target_path = last_run_state_path(data_dir)
+    ensure_private_directory(target_path.parent, trusted_root=data_dir)
     payload = {
         "last_run_at": now_iso(),
         "last_auto_success_at": now_iso(),
         "last_summary": summary,
     }
     write_private_text(
-        hw_dir / "last-run.json",
+        target_path,
         json.dumps(payload, ensure_ascii=False, indent=2) + "\n",
         trusted_root=data_dir,
     )
@@ -168,6 +174,7 @@ def run_standalone_cycle(
     def _runner(_run_id: int, auto: bool) -> dict[str, Any]:
         if cycle_fn is not None:
             return cycle_fn(data_dir, auto)
+        scan = run_discovery_scan(service.handle, profile_path=service.profile_file)
         cfg = service._profile()
         eligible = offers_store.list_offers(
             service.handle,
@@ -176,12 +183,15 @@ def run_standalone_cycle(
             limit=cfg.daily_target,
         )
         prepared = 0
-        errors: list[str] = []
+        errors: list[str] = list(scan.get("errors") or [])
         if prepare_kits and cfg.configured:
+            from career_copilot.runtime_settings import load_runtime_settings
+
+            allow_ai = bool(load_runtime_settings(service.data_dir).get("ai_on_radar", False))
             for row in eligible:
                 if row["status"] in ("new", "shortlist"):
                     try:
-                        service.generate_offer_kit(str(row["id"]))
+                        service.generate_offer_kit(str(row["id"]), allow_ai=allow_ai)
                         prepared += 1
                     except (
                         ApiServiceError,
@@ -192,6 +202,7 @@ def run_standalone_cycle(
                     ) as exc:
                         errors.append(f"{row['id']}: {type(exc).__name__}")
         summary_data = {
+            "added_offers": int(scan.get("added_offers") or 0),
             "eligible": len(eligible),
             "kits_generated": prepared,
             "auto_submit": bool(auto),
@@ -200,8 +211,8 @@ def run_standalone_cycle(
         _record_last_run(data_dir, summary_data)
         return {
             "summary": (
-                f"Cycle standalone OK ({len(eligible)} éligible(s), "
-                f"{prepared} dossier(s) généré(s))"
+                f"Cycle standalone OK ({summary_data['added_offers']} ajoutée(s), "
+                f"{len(eligible)} éligible(s), {prepared} dossier(s) généré(s))"
             ),
             **summary_data,
         }
@@ -307,7 +318,32 @@ def build_parser() -> argparse.ArgumentParser:
         default=30.0,
         help="Intervalle de vérification des créneaux en secondes (défaut : 30).",
     )
+    parser.add_argument(
+        "--every-minutes",
+        type=int,
+        default=0,
+        help="Mode radar continu : exécuter un cycle toutes les N minutes (ex. 15 ou 30).",
+    )
     return parser
+
+
+def _run_continuous_loop(
+    data_dir: Path,
+    *,
+    every_minutes: int,
+    auto_submit: bool,
+    skip_initial: bool,
+    cycle_fn: Callable[[Path, bool], dict[str, Any]] | None,
+    stop_event: threading.Event,
+) -> None:
+    interval_sec = max(60.0, float(min(max(every_minutes, 1), 240) * 60))
+    if not skip_initial and not stop_event.is_set():
+        run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+    while not stop_event.is_set():
+        stop_event.wait(timeout=interval_sec)
+        if stop_event.is_set():
+            break
+        run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
 
 
 def main(
@@ -347,6 +383,17 @@ def main(
             res = run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
             print(json.dumps(res, ensure_ascii=False), flush=True)
             return 0 if res.get("status") == "succeeded" else 1
+
+        if int(getattr(args, "every_minutes", 0) or 0) > 0:
+            _run_continuous_loop(
+                data_dir,
+                every_minutes=int(args.every_minutes),
+                auto_submit=auto_submit,
+                skip_initial=bool(args.skip_initial),
+                cycle_fn=cycle_fn,
+                stop_event=active_stop_event,
+            )
+            return 0
 
         tick = max(0.05, float(args.interval_seconds))
         cooldown = (

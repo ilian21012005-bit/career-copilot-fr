@@ -19,8 +19,8 @@ uv sync --dev
    - Keep Python modules under 450 lines and web UI modules under their line budgets (`tests/test_web_ui.py` & `tests/test_package_structure.py`).
    - Avoid `except Exception` in `src/career_copilot/`—handle specific exceptions explicitly.
 3. **Web UI Security (Strict CSP)**:
-   - Zero `innerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval()`, `document.write()`, inline `on*=`, or inline `style=` / `.style.`.
-   - Build all DOM nodes safely via `src/career_copilot/web/static/js/dom.js`.
+   - Zero `innerHTML`, `dangerouslySetInnerHTML`, `outerHTML`, `insertAdjacentHTML`, `eval()`, `document.write()`, inline `on*=`, or inline `style=` / `.style.`.
+   - Build frontend changes in `frontend/` (React 19 + TypeScript + Tailwind v4) and run `cd frontend && npm run build` so `src/career_copilot/web/` stays in sync.
 4. **Private Filesystem Operations**:
    - Use `career_copilot.fs_privacy` for atomic `0600` writes, `0700` directories, and symlink/path-traversal protection.
 
@@ -30,9 +30,10 @@ Run the full suite locally before opening a pull request:
 
 ```bash
 uv run ruff format --check src tests scripts
-uv run ruff check src tests scripts bot
+uv run ruff check src tests scripts
 uv run ty check src
 DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run pytest -q
+(cd frontend && npm run typecheck && npm run build)
 python3 scripts/verify_oss_export.py --source .
 ```
 
@@ -42,3 +43,9 @@ python3 scripts/verify_oss_export.py --source .
 2. Add or update unit tests covering your changes.
 3. Verify all checks above pass without skipping or weakening assertions.
 4. Fill out `.github/PULL_REQUEST_TEMPLATE.md` when opening your PR.
+
+## Code of Conduct & Licensing (AGPL-3.0 / Dual-License Policy)
+
+- All community interactions follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+- `career-copilot-fr` is distributed under **AGPL-3.0-or-later** ([LICENSE](LICENSE)) with optional commercial dual licensing ([NOTICE](NOTICE)).
+- **Contributor License Agreement (CLA)**: before merging non-trivial external pull requests into the core repository, contributors must confirm that they hold the rights to their contribution and agree to its inclusion under AGPL-3.0-or-later **and** its relicensing under the project's commercial licensing terms (or publish independent connectors as external plugins via the `career_copilot.sources` / `career_copilot.hooks` entry points).

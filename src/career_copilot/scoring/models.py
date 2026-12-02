@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass, field
 from typing import Any
 
+from career_copilot.profile import CandidateProfileConfig, get_profile
 from career_copilot.profile.presets_access import get_presets_module
+from career_copilot.scoring.job_filters import matches_job_title
+from career_copilot.scoring.text import fold, has, shorten
 
 MAX_POINTS: dict[str, int] = {
     "contrat": 25,
@@ -35,6 +37,21 @@ ALTERNANCE_MARKERS: tuple[str, ...] = (
     "professionnalisation",
     "alternant",
     "apprenti",
+)
+
+LEVEL_PENALTIES: tuple[tuple[str, int, str], ...] = (
+    ("bac+5", 35, "Bac+5 demandé"),
+    ("bac +5", 35, "Bac+5 demandé"),
+    ("bac+4/5", 30, "Bac+4/5 demandé"),
+    ("master 2", 30, "Master 2 demandé"),
+    ("master", 15, "Master demandé"),
+    ("école d'ingénieur", 10, "École d'ingénieur demandée"),
+    ("ecole d'ingenieur", 10, "École d'ingénieur demandée"),
+    ("doctorat", 40, "Doctorat demandé"),
+    ("3 ans d'expérience", 30, "3 ans d'expérience exigés"),
+    ("5 ans d'expérience", 40, "5 ans d'expérience exigés"),
+    ("expérience exigée", 20, "Expérience exigée"),
+    ("expérience significative", 15, "Expérience significative demandée"),
 )
 
 RESEARCH_FOCUS_MARKERS: frozenset[str] = frozenset(
@@ -82,18 +99,6 @@ OFF_TARGET_SOFT: tuple[str, ...] = _DEFAULT_PRESET.off_target_soft
 OPERATIONAL_KEEP: tuple[str, ...] = _DEFAULT_PRESET.operational_keep
 
 
-def hw_profile() -> Any:
-    return importlib.import_module("hellowork.profile")
-
-
-def hw_text() -> Any:
-    return importlib.import_module("hellowork.text")
-
-
-def filters_mod() -> Any:
-    return importlib.import_module("filters")
-
-
 @dataclass
 class Score:
     value: int
@@ -106,13 +111,12 @@ class Score:
     zone: str = ""
     distance_km: float | None = None
     location_status: str = "unknown"
+    min_score: int = 80
 
     @property
     def shortlisted(self) -> bool:
         return (
-            not self.rejected
-            and self.location_status != "unknown"
-            and self.value >= hw_profile().MIN_SCORE
+            not self.rejected and self.location_status != "unknown" and self.value >= self.min_score
         )
 
     @property
@@ -121,7 +125,7 @@ class Score:
             return "écartée"
         if self.location_status == "unknown":
             return "à vérifier"
-        if self.value >= hw_profile().MIN_SCORE:
+        if self.value >= self.min_score:
             return "à préparer"
         if self.value >= 60:
             return "limite"
@@ -143,50 +147,55 @@ class Score:
 
 
 def has_alternance_marker(text: str) -> bool:
-    folded = hw_text().fold(text)
+    folded = fold(text)
     return any(marker in folded for marker in ALTERNANCE_MARKERS)
 
 
 def offer_blob(offer: Any) -> str:
-    return hw_text().fold(
-        f"{offer.title} {offer.description} {offer.missions} {offer.profile} {offer.benefits}"
+    return fold(
+        f"{getattr(offer, 'title', '')} {getattr(offer, 'description', '')} "
+        f"{getattr(offer, 'missions', '')} {getattr(offer, 'profile', '')} "
+        f"{getattr(offer, 'benefits', '')}"
     )
 
 
-def campaign_of(offer: Any) -> str:
+def campaign_of(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> str:
     """Identify offer campaign (`job`, `alternance`, or `stage`)."""
-    text_mod = hw_text()
-    cfg = hw_profile().active_config()
-    contract_f = text_mod.fold(offer.contract or "")
-    title_f = text_mod.fold(offer.title or "")
-    mode_f = text_mod.fold(offer.apply_mode or "")
+    profile = cfg if cfg is not None else get_profile()
+    contract_f = fold(getattr(offer, "contract", "") or "")
+    title_f = fold(getattr(offer, "title", "") or "")
+    mode_f = fold(getattr(offer, "apply_mode", "") or "")
     if contract_f in ("job_etudiant", "job", "student_job") or mode_f.endswith("_job"):
         return "job"
-    combined = f"{offer.contract} {offer.title}"
+    combined = f"{getattr(offer, 'contract', '')} {getattr(offer, 'title', '')}"
     is_alt = has_alternance_marker(combined)
-    if is_alt and "alternance" in cfg.contracts:
+    if is_alt and "alternance" in profile.contracts:
         return "alternance"
     has_stage_word = any(
-        text_mod.has(f"{contract_f} {title_f}", tok)
+        has(f"{contract_f} {title_f}", tok)
         for tok in ("stage", "stagiaire", "intern", "internship")
     )
     if (
-        (cfg.preset_id == "student_job_only" or tuple(cfg.contracts) == ("job",))
+        (profile.preset_id == "student_job_only" or tuple(profile.contracts) == ("job",))
         and not has_stage_word
         and not is_alt
     ):
         return "job"
     if (
-        "job" in cfg.contracts
+        "job" in profile.contracts
         and not has_stage_word
         and not is_alt
         and (
             any(k in contract_f for k in ("cdd", "cdi", "interim", "temps partiel", "saisonnier"))
-            or filters_mod().matches_job_title(offer.title or "")
+            or matches_job_title(getattr(offer, "title", "") or "")
         )
     ):
         return "job"
-    if "alternance" in cfg.contracts and "stage" not in cfg.contracts and not has_stage_word:
+    if (
+        "alternance" in profile.contracts
+        and "stage" not in profile.contracts
+        and not has_stage_word
+    ):
         return "alternance"
     return "stage"
 
@@ -196,23 +205,22 @@ def is_eligible_for_plan(
     apply_capability: str | None = None,
     *,
     campaign: str = "stage",
+    cfg: CandidateProfileConfig | None = None,
 ) -> bool:
-    """Allow automatic queue selection from 60/100 for native HelloWork student jobs."""
-    prof = hw_profile()
+    """Allow automatic queue selection when offer clears the configured threshold."""
+    profile = cfg if cfg is not None else get_profile()
     if score.rejected or score.location_status == "unknown":
         return False
-    if score.value >= prof.MIN_SCORE:
+    if score.value >= profile.min_score:
         return True
     if (
         str(apply_capability or "").strip() == "auto_hellowork"
-        and score.value >= prof.AUTO_HELLOWORK_MIN_SCORE
+        and score.value >= profile.auto_hellowork_min_score
     ):
         return campaign == "job"
     return False
 
 
 def summary(offer: Any, score: Score) -> str:
-    return (
-        f"[{score.value:>3}/100] {offer.title} — {offer.company} "
-        f"({offer.location_label}) · {hw_text().shorten(score.verdict, 40)}"
-    )
+    loc = getattr(offer, "location_label", None) or getattr(offer, "city", "") or "n/c"
+    return f"[{score.value:>3}/100] {offer.title} — {offer.company} ({loc}) · {shorten(score.verdict, 40)}"

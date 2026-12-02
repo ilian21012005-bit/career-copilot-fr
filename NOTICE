@@ -1,0 +1,39 @@
+Career Copilot FR
+Copyright (c) 2026 Ilian & Career Copilot FR Contributors
+Repository: https://github.com/ilian21012005-bit/career-copilot-fr
+
+================================================================================
+License & Dual Licensing
+================================================================================
+
+This software is licensed under the GNU Affero General Public License,
+Version 3.0 or later (AGPL-3.0-or-later). See the verbatim `LICENSE` file for
+full terms and conditions.
+
+In accordance with Section 13 of the AGPL-3.0, any modified version operated
+over a network must provide users interacting remotely with access to the
+Corresponding Source.
+
+Commercial dual licensing (for hosted SaaS, Pass Saison, B2B CFA, and
+institutional deployments outside AGPL-3.0 terms) is available directly from
+the project maintainer via the repository contact channels.
+
+================================================================================
+Open Data & Bundled Asset Attributions
+================================================================================
+
+1. French Municipalities Dataset (`src/career_copilot/geo/data/communes_fr.json.gz`)
+   - Source: DINUM / Etalab — API Découpage administratif (`geo.api.gouv.fr`)
+   - License: Licence Ouverte / Open Licence Etalab 2.0
+     https://www.etalab.gouv.fr/licence-ouverte-open-licence/
+
+2. Bundled PDF Typography (`src/career_copilot/cv/fonts/`)
+   - Source Sans 3 Variable & Source Serif 4 Variable (Adobe)
+   - License: SIL Open Font License 1.1 (see `src/career_copilot/cv/fonts/LICENSES.txt`)
+
+3. Self-Hosted Web UI Typography (`src/career_copilot/web/static/assets/`)
+   - Newsreader, IBM Plex Sans, IBM Plex Mono (via `@fontsource/*`)
+   - License: SIL Open Font License 1.1
+
+See `THIRD_PARTY_LICENSES.md` for the consolidated inventory of bundled assets
+and third-party open-source dependencies.

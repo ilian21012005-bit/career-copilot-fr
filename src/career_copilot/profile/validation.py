@@ -34,6 +34,8 @@ from career_copilot.profile.validators_primitives import (
     require_int,
     require_str,
     validate_contracts,
+    validate_document_prefs,
+    validate_educations,
     validate_https_url,
     validate_job_availability,
     validate_job_zones,
@@ -55,6 +57,11 @@ _CANDIDATE_STRING_LIMITS: dict[str, int] = {
     "mobility": 240,
     "address": 200,
     "postal_code": 20,
+    "period": 60,
+    "driving_license": 80,
+    "alternance_rhythm": 100,
+    "languages": 240,
+    "grammatical_gender": 20,
 }
 _CANDIDATE_URL_FIELDS: tuple[str, ...] = ("linkedin_url", "github_url", "portfolio_url")
 
@@ -97,8 +104,10 @@ def migrate_v1_raw_to_v2_input(raw: Mapping[str, Any]) -> dict[str, Any]:
         "preferences",
         "experiences",
         "projects",
+        "educations",
         "job_profile",
         "job_availability",
+        "document_prefs",
     ):
         if opt_key in raw:
             converted[opt_key] = raw[opt_key]
@@ -148,6 +157,8 @@ def _validate_candidate_block(raw_cand: Any) -> dict[str, Any]:
         raise ValueError("La date de fin doit être postérieure ou égale à la date de début.")
     candidate["start"] = start_iso
     candidate["end"] = end_iso
+    g_val = candidate["grammatical_gender"].strip().lower()
+    candidate["grammatical_gender"] = g_val if g_val in {"masculin", "feminin", "neutre"} else ""
     return candidate
 
 
@@ -423,6 +434,8 @@ def validate_and_normalize_profile_payload(raw: dict[str, Any]) -> dict[str, Any
         "preferences": _validate_preferences_block(data.get("preferences")),
         "experiences": _validate_experiences(data.get("experiences")),
         "projects": _validate_projects(data.get("projects")),
+        "educations": validate_educations(data.get("educations")),
         "job_profile": _validate_job_profile(data.get("job_profile")),
         "job_availability": validate_job_availability(data.get("job_availability")),
+        "document_prefs": validate_document_prefs(data.get("document_prefs")),
     }

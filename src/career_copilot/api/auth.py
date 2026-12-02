@@ -6,6 +6,8 @@ import base64
 import hmac
 import os
 import secrets
+import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,3 +127,40 @@ def build_auth_dependency(
         return "authenticated"
 
     return _require_token_plain
+
+
+class BootstrapCodeStore:
+    """Single-use, short-lived opaque code store for frictionless local browser login."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._codes: dict[str, float] = {}
+
+    def _prune_locked(self, now: float) -> None:
+        expired = [k for k, exp in self._codes.items() if exp <= now]
+        for k in expired:
+            self._codes.pop(k, None)
+
+    def mint_code(self, *, ttl_seconds: float = 60.0) -> str:
+        now = time.monotonic()
+        code = secrets.token_urlsafe(32)
+        with self._lock:
+            self._prune_locked(now)
+            self._codes[code] = now + max(1.0, float(ttl_seconds))
+        return code
+
+    def exchange_code(self, code: str) -> bool:
+        candidate = (code or "").strip()
+        if len(candidate) < 16:
+            return False
+        now = time.monotonic()
+        with self._lock:
+            self._prune_locked(now)
+            matched_key: str | None = None
+            for stored in self._codes:
+                if hmac.compare_digest(candidate.encode("utf-8"), stored.encode("utf-8")):
+                    matched_key = stored
+            if matched_key is None:
+                return False
+            self._codes.pop(matched_key, None)
+            return True

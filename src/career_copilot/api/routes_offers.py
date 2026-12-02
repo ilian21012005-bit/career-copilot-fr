@@ -104,6 +104,8 @@ def _register_offer_and_kit_routes(
         exact_company: bool | None = None,
         min_score: int | None = None,
         zone: str | None = None,
+        location: str | None = None,
+        sort: str | None = None,
         eligible: bool = False,
         limit: int = 50,
         offset: int = 0,
@@ -117,6 +119,8 @@ def _register_offer_and_kit_routes(
                 exact_company=exact_company,
                 min_score=min_score,
                 zone=zone,
+                location=location,
+                sort=sort,
                 eligible=eligible,
                 limit=limit,
                 offset=offset,
@@ -224,15 +228,38 @@ def _register_kit_and_document_routes(
             ) from exc
         return _pdf_response(pdf_bytes, filename, response_cls)
 
+    @app.get(
+        "/api/v1/offers/{offer_id}/dossier",
+        dependencies=auth_dep,
+        tags=["offers", "kits"],
+    )
+    def get_offer_dossier(offer_id: str) -> Any:
+        try:
+            payload = service.get_offer_dossier(offer_id)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
+        if json_response_cls is not None:
+            return json_response_cls(content=payload)
+        return payload
+
     @app.post(
         "/api/v1/offers/{offer_id}/kit",
         response_model=KitSummary,
         dependencies=auth_dep,
         tags=["offers", "kits"],
     )
-    def generate_offer_kit(offer_id: str) -> Any:
+    def generate_offer_kit(
+        offer_id: str, template: str | None = None, allow_ai: bool = True
+    ) -> Any:
         try:
-            created, summary = service.generate_offer_kit(offer_id)
+            created, summary = service.generate_offer_kit(
+                offer_id, template=template, allow_ai=allow_ai
+            )
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,
@@ -255,6 +282,34 @@ def _register_kit_and_document_routes(
     )
     def list_kits(ready_only: bool = False, limit: int = 100) -> KitListResponse:
         return service.list_kits(ready_only=ready_only, limit=limit)
+
+
+def _register_preview_routes(
+    app: Any,
+    service: CareerApiService,
+    *,
+    auth_dep: list[Any],
+    http_exception_cls: type[Exception],
+    json_response_cls: Any | None = None,
+) -> None:
+    @app.get(
+        "/api/v1/offers/{offer_id}/kit/preview/{kind}",
+        dependencies=auth_dep,
+        tags=["offers", "kits"],
+    )
+    def get_offer_kit_preview(offer_id: str, kind: str, template: str | None = None) -> Any:
+        try:
+            payload = service.get_offer_preview_png(offer_id, kind, template=template)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
+        if json_response_cls is not None:
+            return json_response_cls(content=payload)
+        return payload
 
 
 def register_core_and_offer_routes(
@@ -286,5 +341,12 @@ def register_core_and_offer_routes(
         auth_dep=auth_dep,
         http_exception_cls=http_exception_cls,
         response_cls=response_cls,
+        json_response_cls=json_response_cls,
+    )
+    _register_preview_routes(
+        app,
+        service,
+        auth_dep=auth_dep,
+        http_exception_cls=http_exception_cls,
         json_response_cls=json_response_cls,
     )

@@ -11,6 +11,7 @@ from typing import Any
 from career_copilot.cv.styles import (
     GUARDRAIL_FACT_PREFIXES,
     MONTHS_SHORT_FR,
+    PRETTY_SKILL_MAP,
     UPPER_ACRONYMS,
 )
 from career_copilot.cv.tracks import fold_text, keyword_present
@@ -39,14 +40,36 @@ def parse_date_safe(raw: Any, fallback: date) -> date:
 
 
 def pretty_skill(skill: str) -> str:
-    """Format a normalized skill slug for display while preserving known acronyms."""
-    clean = skill.strip()
+    """Format a normalized skill slug for display while preserving known acronyms and casing."""
+    clean = str(skill or "").strip()
+    if not clean:
+        return ""
     low = clean.lower()
-    if low in UPPER_ACRONYMS:
-        return low.upper()
+    folded = fold_text(clean)
+    if low in PRETTY_SKILL_MAP:
+        return PRETTY_SKILL_MAP[low]
+    if folded in PRETTY_SKILL_MAP:
+        return PRETTY_SKILL_MAP[folded]
+    if low in UPPER_ACRONYMS or folded in UPPER_ACRONYMS:
+        return clean.upper()
+    if any(ch.isupper() for ch in clean[1:]):
+        return clean[0].upper() + clean[1:]
     if "." in clean or "/" in clean:
-        return clean[0].upper() + clean[1:] if clean else clean
-    return clean.capitalize()
+        return clean[0].upper() + clean[1:]
+    return clean[0].upper() + clean[1:].lower()
+
+
+def format_project_tags(tags: Iterable[str]) -> str:
+    """Format project stack tags cleanly with accent/acronym normalization and deduplication."""
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in tags:
+        pretty = pretty_skill(str(raw or ""))
+        key = fold_text(pretty)
+        if pretty and key and key not in seen:
+            seen.add(key)
+            out.append(pretty)
+    return " · ".join(out)
 
 
 def resolve_mobility(cfg: Any, *, is_job: bool) -> str:
@@ -173,12 +196,8 @@ def offer_owned_keywords(offer: Any, cfg: Any) -> list[str]:
     """Return up to 6 offer keywords that appear in ``cfg.owned_skills``."""
     blob = fold_text(
         " ".join(
-            [
-                offer.title or "",
-                offer.description or "",
-                offer.missions or "",
-                offer.profile or "",
-            ]
+            str(getattr(offer, k, "") or "")
+            for k in ("title", "description", "missions", "profile")
         )
     )
     ordered = sorted(
@@ -368,26 +387,17 @@ def render_skills_section(cfg: Any, preset: Any, tr: Any, *, compact: bool) -> s
             custom_lang = str(
                 cfg.form_answers.get("Langues") or cfg.form_answers.get("langues") or ""
             ).strip()
-            lang_text = custom_lang or body_clean
-            lang_line = (
-                f'    <p class="skills">\n'
-                f"      <strong>{escape_html(title_clean)} :</strong> {escape_html(lang_text)}\n"
-                "    </p>"
-            )
+            lang_line = f'    <p class="skills">\n      <strong>{escape_html(title_clean)} :</strong> {escape_html(custom_lang or body_clean)}\n    </p>'
             continue
         if key == "soft" or not owned_folded:
             rendered_lines.append(
-                f'    <p class="skills">\n'
-                f"      <strong>{escape_html(title_clean)} :</strong> {escape_html(body_clean)}\n"
-                "    </p>"
+                f'    <p class="skills">\n      <strong>{escape_html(title_clean)} :</strong> {escape_html(body_clean)}\n    </p>'
             )
             continue
         kept = filter_skill_block_items(body_clean, owned_folded, known_folded, covered_owned)
         if kept:
             rendered_lines.append(
-                f'    <p class="skills">\n'
-                f"      <strong>{escape_html(title_clean)} :</strong> {escape_html(' · '.join(kept))}\n"
-                "    </p>"
+                f'    <p class="skills">\n      <strong>{escape_html(title_clean)} :</strong> {escape_html(" · ".join(kept))}\n    </p>'
             )
 
     extra_owned = [
@@ -397,12 +407,9 @@ def render_skills_section(cfg: Any, preset: Any, tr: Any, *, compact: bool) -> s
         and fold_text(s) not in {"anglais", "francais", "français"}
     ]
     if extra_owned:
-        limit = 6 if compact else 10
-        extra_str = " · ".join(pretty_skill(s) for s in extra_owned[:limit])
+        extra_str = " · ".join(pretty_skill(s) for s in extra_owned[: (6 if compact else 10)])
         rendered_lines.append(
-            f'    <p class="skills">\n'
-            f"      <strong>Compétences complémentaires :</strong> {escape_html(extra_str)}\n"
-            "    </p>"
+            f'    <p class="skills">\n      <strong>Compétences complémentaires :</strong> {escape_html(extra_str)}\n    </p>'
         )
     if lang_line:
         rendered_lines.append(lang_line)
@@ -428,7 +435,4 @@ def render_education(cfg: Any) -> str:
         if cand_track and cand_track != primary
         else ""
     )
-    return (
-        "    <h2>Formation</h2>\n"
-        f'    <div class="row">\n      <b>{escape_html(primary)}</b>\n    </div>{role_html}'
-    )
+    return f'    <h2>Formation</h2>\n    <div class="row">\n      <b>{escape_html(primary)}</b>\n    </div>{role_html}'

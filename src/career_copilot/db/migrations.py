@@ -36,7 +36,11 @@ def open_wal_connection(
     if os.name != "nt":
         target.parent.chmod(0o700)
     ensure_private_directory(target.parent, trusted_root=target.parent)
-    if target.is_symlink():
+    if (
+        target.is_symlink()
+        or Path(f"{target}-wal").is_symlink()
+        or Path(f"{target}-shm").is_symlink()
+    ):
         raise ValueError("Base SQLite symbolique interdite")
 
     conn = sqlite3.connect(target, timeout=timeout)

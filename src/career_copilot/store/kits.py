@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import json
 import os
 import stat
@@ -11,6 +10,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from career_copilot.paths import kits_root_dir
 from career_copilot.profile import get_profile
 from career_copilot.store import offers as offers_mod
 from career_copilot.store.connection import DatabaseHandle, now_iso
@@ -72,13 +72,6 @@ def profile_fingerprint(*, kit_schema_version: int = KIT_SCHEMA_VERSION) -> str 
             "kit_schema_version": kit_schema_version,
             "profile": profile_dict,
         }
-        try:
-            hw_profile = importlib.import_module("hellowork.profile")
-
-            data["ai_profile"] = hw_profile.ai_profile()
-            data["candidate"] = dict(hw_profile.CANDIDATE)
-        except ImportError:
-            pass
         return hashlib.sha256(
             json.dumps(data, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
         ).hexdigest()
@@ -132,14 +125,32 @@ def save_kit(
 
 
 def normalize_kit_paths(handle: DatabaseHandle, data: dict[str, Any]) -> dict[str, Any]:
-    folder = handle.data_dir / "hellowork" / "kits" / str(data.get("offer_id") or "")
+    offer_id = str(data.get("offer_id") or "")
+    if not offer_id or "/" in offer_id or "\\" in offer_id or ".." in offer_id:
+        return data
+    root = handle.data_dir.resolve()
+    candidates = [
+        kits_root_dir(handle.data_dir) / offer_id,
+        handle.data_dir / "kits" / offer_id,
+        handle.data_dir / "hellowork" / "kits" / offer_id,
+    ]
     for key in ("letter_path", "cv_path", "dossier_path"):
         val = data.get(key)
         if val and not Path(val).exists():
             fname = Path(str(val).replace("\\", "/")).name
-            candidate = folder / fname
-            if candidate.exists():
-                data[key] = str(candidate)
+            if not fname or fname in {".", ".."}:
+                continue
+            for folder in candidates:
+                candidate = folder / fname
+                if candidate.is_symlink() or not candidate.is_file():
+                    continue
+                try:
+                    resolved = candidate.resolve(strict=True)
+                except OSError:
+                    continue
+                if resolved.is_relative_to(root):
+                    data[key] = str(resolved)
+                    break
     return data
 
 
@@ -238,20 +249,34 @@ def validation_is_current(
     if not target:
         return False
     try:
-        offer_letters = importlib.import_module("offer_letters")
+        from career_copilot.letters.storage import LetterDeps
+        from career_copilot.letters.storage import load as load_letter
+        from career_copilot.letters.storage import validation_is_current as letter_valid
 
+        letters_dir = handle.data_dir / "lettres"
+        deps = LetterDeps(
+            folder=lambda: letters_dir,
+            get_profile=get_profile,
+            ensure_private_directory=lambda p: None,
+            protect_private_file=lambda p: None,
+            write_private_text=lambda p, txt: None,
+            read_offer_page=lambda _u: "",
+            html_to_pdf=lambda _h, _p: None,
+            profile_fingerprint=profile_fingerprint,
+            ai_profile=lambda: "",
+            name_override=lambda: "",
+            sender_name=lambda: "",
+        )
         if isinstance(target, str):
             url = target.strip()
-            if not url:
-                return False
-            data = offer_letters.load(url)
+            data = load_letter(deps, url) if url else None
         elif isinstance(target, dict):
             if "validation" in target or "letter" in target or "stage" in target:
                 data = target
             elif target.get("offer_id"):
                 row = offers_mod.get(handle, str(target["offer_id"]))
                 url = str(row["url"] or "").strip() if row else ""
-                data = offer_letters.load(url) if url else None
+                data = load_letter(deps, url) if url else None
             else:
                 return False
         else:
@@ -259,7 +284,7 @@ def validation_is_current(
         if not isinstance(data, dict):
             return False
         if profile_source is _PROFILE_UNREAD:
-            return bool(offer_letters.validation_is_current(data))
-        return bool(offer_letters.validation_is_current(data, profile_source=profile_source))
+            return bool(letter_valid(deps, data))
+        return bool(letter_valid(deps, data, profile_source=profile_source))
     except (ImportError, OSError, TypeError, ValueError, KeyError):
         return False

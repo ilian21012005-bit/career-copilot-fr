@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import re
 from datetime import date
 from typing import Any
 
 from career_copilot.letters.text_utils import fold, is_alternance_text, is_stage
 from career_copilot.profile import CandidateProfileConfig
+from career_copilot.profile.availability import format_job_availability_letter
 
 MONTHS: tuple[str, ...] = (
     "janvier",
@@ -124,13 +126,30 @@ def campaign_of_target(target: dict[str, Any], title: str) -> str:
     return "job"
 
 
+_SUBJECT_PREFIX_RE = re.compile(
+    r"^(?:stage|alternance|apprentissage|job\s+[ée]tudiant|emploi\s+[ée]tudiant)\s*(?:[-–—:]\s*|\s+)",
+    re.IGNORECASE,
+)
+_HF_STRIP_RE = re.compile(
+    r"\s*(?:\(\s*[hf]\s*/\s*[hf]\s*\)|\b[hf]\s*/\s*[hf]\b)",
+    re.IGNORECASE,
+)
+
+
+def _clean_subject_title(short: str) -> str:
+    cleaned = _HF_STRIP_RE.sub("", str(short or "")).strip(" -–—·")
+    cleaned = _SUBJECT_PREFIX_RE.sub("", cleaned).strip(" -–—·")
+    return cleaned or str(short or "").strip()
+
+
 def subject_for(campaign: str, short: str, company: str) -> str:
-    """Build contract-specific application subject line."""
+    """Build contract-specific application subject line without redundant prefixes."""
+    clean_short = _clean_subject_title(short)
     if campaign == "alternance":
-        return f"Candidature en alternance – {short} – {company}"
+        return f"Candidature en alternance – {clean_short} – {company}"
     if campaign == "stage":
-        return f"Candidature au stage – {short} – {company}"
-    return f"Candidature – {short} – {company}"
+        return f"Candidature au stage – {clean_short} – {company}"
+    return f"Candidature – {clean_short} – {company}"
 
 
 def is_candidate_bac3_or_less(cfg: CandidateProfileConfig) -> bool:
@@ -157,7 +176,85 @@ def education_intro(cfg: CandidateProfileConfig) -> str:
     return f"Actuellement en {edu}"
 
 
+_GENDER_FORMS: dict[str, dict[str, str]] = {
+    "masculin": {
+        "etudiant": "Étudiant",
+        "rigoureux": "Rigoureux",
+        "serieux": "Sérieux",
+        "ponctuel": "ponctuel",
+        "organise": "organisé",
+        "habitue": "habitué",
+        "base": "Basé",
+        "heureux": "heureux",
+        "ravi": "ravi",
+        "pret": "prêt",
+    },
+    "feminin": {
+        "etudiant": "Étudiante",
+        "rigoureux": "Rigoureuse",
+        "serieux": "Sérieuse",
+        "ponctuel": "ponctuelle",
+        "organise": "organisée",
+        "habitue": "habituée",
+        "base": "Basée",
+        "heureux": "heureuse",
+        "ravi": "ravie",
+        "pret": "prête",
+    },
+    "neutre": {
+        "etudiant": "Étudiant·e",
+        "rigoureux": "Rigoureux·se",
+        "serieux": "Sérieux·se",
+        "ponctuel": "ponctuel·le",
+        "organise": "organisé·e",
+        "habitue": "habitué·e",
+        "base": "Installé·e",
+        "heureux": "ravi·e",
+        "ravi": "ravi·e",
+        "pret": "prêt·e",
+    },
+}
+
+
+def gender_forms(cfg: CandidateProfileConfig) -> dict[str, str]:
+    """Return French agreement forms (`masculin` default, `feminin`, or `neutre`)."""
+    raw = str((cfg.candidate or {}).get("grammatical_gender") or "").strip().lower()
+    return _GENDER_FORMS.get(raw, _GENDER_FORMS["masculin"])
+
+
+def letter_salutation_and_signoff(cfg: CandidateProfileConfig) -> tuple[str, str]:
+    """Return `(salutation, signoff)` matched to `document_prefs.letter_tone`."""
+    tone = (
+        str((getattr(cfg, "document_prefs", None) or {}).get("letter_tone") or "formel")
+        .strip()
+        .lower()
+    )
+    if tone == "dynamique":
+        return (
+            "Bonjour,",
+            "Au plaisir d’échanger prochainement avec vous. Bien cordialement,",
+        )
+    if tone == "direct":
+        return (
+            "Bonjour,",
+            "Je reste à votre disposition pour un premier échange. Bien cordialement,",
+        )
+    return (
+        "Madame, Monsieur,",
+        "Je vous prie d’agréer, Madame, Monsieur, mes salutations distinguées.",
+    )
+
+
+def _dedup_mobility_cities(city: str, mobility: str) -> str:
+    """Remove ``city`` from ``mobility`` list so closing never says 'Basé à X, mobile sur X, Y'."""
+    city_f = fold(city)
+    parts = [p.strip() for p in re.split(r"[,·;]", mobility) if p.strip()]
+    others = [p for p in parts if fold(p) != city_f]
+    return ", ".join(others)
+
+
 def mobility_closing(cfg: CandidateProfileConfig) -> str:
+    gf = gender_forms(cfg)
     city = dating_city(cfg)
     mobility = str(cfg.candidate.get("mobility") or "").strip()
     if not mobility and cfg.configured and cfg.zones:
@@ -166,35 +263,61 @@ def mobility_closing(cfg: CandidateProfileConfig) -> str:
             for zone in cfg.zones
             if str(zone.get("name") or "").strip()
         )
-    if city and mobility and fold(city) != fold(mobility):
-        base = f"Basé à {city}, je suis mobile sur {mobility} et disponible sur toute la période prévue."
+    other_mob = _dedup_mobility_cities(city, mobility) if city and mobility else mobility
+    if city and other_mob:
+        base = f"{gf['base']} à {city} et également mobile sur {other_mob}, je suis disponible sur toute la période prévue."
     elif city:
-        base = f"Basé à {city}, je suis disponible sur toute la période prévue."
+        base = f"{gf['base']} à {city}, je suis disponible sur toute la période prévue."
     elif mobility:
         base = f"Mobile sur {mobility}, je suis disponible sur toute la période prévue."
     else:
         base = "Je suis disponible sur toute la période prévue."
-    return f"{base} Je serais heureux d’en parler avec vous lors d’un entretien."
+
+    doc_prefs = getattr(cfg, "document_prefs", None) or {}
+    license_txt = str(cfg.candidate.get("driving_license") or "").strip()
+    if license_txt and license_txt.lower() not in base.lower():
+        base += (
+            f" ({license_txt})." if base.endswith(".") is False else f" Titulaire du {license_txt}."
+        )
+    closing_note = str(doc_prefs.get("letter_closing_note") or "").strip()
+    extra = f" {closing_note}" if closing_note else ""
+    return f"{base}{extra} Je serais {gf['heureux']} d’en parler avec vous lors d’un entretien."
 
 
 def job_availability_text(cfg: CandidateProfileConfig) -> str:
-    jfa = cfg.job_form_answers or {}
-    for key in ("disponibilité", "Disponibilité", "disponibilite", "Disponibilite"):
-        val = str(jfa.get(key) or "").strip()
-        if val:
-            return val
-    return "à temps partiel (week-ends et soirs) ainsi que pendant les vacances scolaires"
+    return format_job_availability_letter(cfg)
+
+
+def _normalize_dispo_sentence(raw_sentence: str) -> str:
+    clean = str(raw_sentence or "").strip()
+    prefix_match = re.match(r"^Je suis disponible\s*:\s*(.+)$", clean, flags=re.IGNORECASE)
+    if not prefix_match:
+        return clean
+    tail = prefix_match.group(1).strip()
+    if not tail:
+        return "Je suis disponible selon vos besoins."
+    low = tail.lower()
+    if low.startswith(("temps partiel", "temps plein")):
+        return f"Je suis disponible à {tail[0].lower()}{tail[1:]}"
+    return f"Je suis disponible {tail[0].lower()}{tail[1:]}"
 
 
 def job_availability_paragraph(cfg: CandidateProfileConfig) -> str:
-    raw = job_availability_text(cfg).rstrip(".")
-    lowered = raw.lower()
-    if lowered.startswith("je "):
-        first = raw[0].upper() + raw[1:] + "."
-    elif lowered.startswith("disponible"):
-        first = f"Je suis {raw[0].lower() + raw[1:]}."
-    elif lowered.startswith(("à ", "a ", "dès ", "des ")):
-        first = f"Je suis disponible {raw}."
-    else:
-        first = f"Je suis disponible : {raw}."
-    return f"{first} Je peux commencer rapidement et je reste disponible pour un entretien."
+    gf = gender_forms(cfg)
+    raw_sentence = format_job_availability_letter(cfg)
+    sentence = _normalize_dispo_sentence(raw_sentence)
+    doc_prefs = getattr(cfg, "document_prefs", None) or {}
+    tone = str(doc_prefs.get("letter_tone") or "formel").strip().lower()
+    closing_note = str(doc_prefs.get("letter_closing_note") or "").strip().rstrip(".")
+    license_txt = str(cfg.candidate.get("driving_license") or "").strip()
+    extras: list[str] = []
+    if license_txt:
+        extras.append(f"Mobilité facilitée ({license_txt}).")
+    if closing_note:
+        extras.append(f"{closing_note[0].upper() + closing_note[1:]}.")
+    tail = (
+        f"Disponible rapidement, je suis {gf['ravi']} d’en échanger avec vous."
+        if tone in {"dynamique", "direct"}
+        else "Je peux commencer rapidement et reste disponible pour un entretien."
+    )
+    return " ".join([sentence, *extras, tail])

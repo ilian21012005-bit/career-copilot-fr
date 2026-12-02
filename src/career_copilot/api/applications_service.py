@@ -17,9 +17,10 @@ from career_copilot.api.schemas import (
     ManualWithdrawalResponse,
 )
 from career_copilot.store import (
-    MANUAL_APPLICATION_CHANNELS,
     DatabaseHandle,
+    is_manual_channel,
     now_iso,
+    sanitize_manual_channel,
 )
 from career_copilot.store import applications as apps_store
 from career_copilot.store import offers as offers_store
@@ -30,6 +31,13 @@ def application_row_to_summary(row: Any, *, url: str = "") -> ApplicationSummary
     channel = str(row["channel"] or "")
     proof_kind = str(row["proof_kind"] or "")
     proof_ref = str(row["proof_reference"] or "")
+    raw_status = str(row["status"] or "sent")
+    offer_status = str(row_value(row, "offer_status", "") or "")
+    effective_status = (
+        offer_status
+        if raw_status == "sent" and offer_status in ("replied", "interview")
+        else raw_status
+    )
     return ApplicationSummary(
         id=int(row["id"]) if row["id"] is not None else None,
         offer_id=str(row["offer_id"] or ""),
@@ -42,8 +50,8 @@ def application_row_to_summary(row: Any, *, url: str = "") -> ApplicationSummary
         proof_kind=proof_kind,
         proof_reference=proof_ref,
         has_proof=bool(proof_kind and proof_ref),
-        manual=channel in MANUAL_APPLICATION_CHANNELS,
-        status=str(row["status"] or "sent"),
+        manual=is_manual_channel(channel),
+        status=effective_status,
     )
 
 
@@ -70,32 +78,39 @@ def list_applications(
     limit: int = 50,
     since_days: int | None = None,
 ) -> ApplicationListResponse:
-    bounded = max(1, min(int(limit), 200))
-    query = (
-        "SELECT a.*, COALESCE(o.url, '') AS url FROM applications a "
-        "LEFT JOIN offers o ON o.id = a.offer_id WHERE a.status != 'withdrawn'"
-    )
+    bounded = max(1, min(int(limit), 500))
+    where = " WHERE a.status != 'withdrawn'"
     params: list[Any] = []
     if status:
-        query += " AND a.status = ?"
-        params.append(status)
+        if status in ("replied", "interview"):
+            where += " AND a.status = 'sent' AND o.status = ?"
+            params.append(status)
+        else:
+            where += " AND a.status = ?"
+            params.append(status)
     if not include_legacy:
-        query += " AND COALESCE(a.offer_id, '') != ''"
+        where += " AND COALESCE(a.offer_id, '') != ''"
     if since_days is not None:
         bounded_days = max(1, min(int(since_days), 365))
         cutoff = (datetime.now().astimezone() - timedelta(days=bounded_days)).isoformat(
             timespec="seconds"
         )
-        query += " AND a.applied_at >= ?"
+        where += " AND a.applied_at >= ?"
         params.append(cutoff)
-    query += " ORDER BY a.applied_at DESC LIMIT ?"
-    params.append(bounded)
+    data_query = (
+        "SELECT a.*, COALESCE(o.url, '') AS url, COALESCE(o.status, '') AS offer_status "  # noqa: S608
+        "FROM applications a LEFT JOIN offers o ON o.id = a.offer_id"
+        f"{where} ORDER BY a.applied_at DESC LIMIT ?"
+    )
+    count_base = "SELECT COUNT(*) AS n FROM applications a LEFT JOIN offers o ON o.id = a.offer_id"
+    count_query = count_base + where  # noqa: S608
     with handle.db() as conn:
-        rows = list(conn.execute(query, params))
+        total_count = int(conn.execute(count_query, params).fetchone()["n"])
+        rows = list(conn.execute(data_query, [*params, bounded]))
     items = [application_row_to_summary(row) for row in rows]
     kits = list_kits(handle, data_dir=data_dir, limit=bounded).items
     return ApplicationListResponse(
-        total=len(items),
+        total=total_count,
         applied_today=apps_store.applied_today(handle),
         items=items,
         kits=kits,
@@ -132,7 +147,7 @@ def create_application(
         proof_kind=payload.proof_kind,
         proof_reference=payload.proof_reference,
         has_proof=bool(payload.proof_kind and payload.proof_reference),
-        manual=payload.channel in MANUAL_APPLICATION_CHANNELS,
+        manual=is_manual_channel(payload.channel),
     )
 
 
@@ -147,9 +162,7 @@ def declare_manual_application(
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
     offer_id = str(row["id"])
-    channel = (
-        payload.channel if payload.channel in MANUAL_APPLICATION_CHANNELS else "telegram-manuel"
-    )
+    channel = sanitize_manual_channel(payload.channel)
     existing = _latest_application_for(handle, offer_id, row)
     if existing is not None:
         return False, ManualApplicationResponse(

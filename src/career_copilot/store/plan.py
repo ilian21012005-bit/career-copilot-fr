@@ -5,6 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from career_copilot.db.migrations import open_wal_connection
 from career_copilot.store.connection import DatabaseHandle, today
 
 
@@ -94,9 +95,8 @@ def cleanup_stale_planned(
         return int(cur1.rowcount or 0) + int(cur2.rowcount or 0)
 
     if db_path is not None:
-        conn = sqlite3.connect(str(db_path), timeout=5.0)
+        conn = open_wal_connection(db_path, timeout=5.0, foreign_keys=False)
         try:
-            conn.execute("PRAGMA busy_timeout=5000")
             with conn:
                 return _apply(conn)
         finally:

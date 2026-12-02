@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from career_copilot.cv.sections import pretty_skill
 from career_copilot.letters.formatting import is_candidate_bac3_or_less
 from career_copilot.letters.text_utils import (
     FACT_STOPWORDS,
@@ -125,6 +126,55 @@ def relevance_score(blob: str, folded_offer: str, offer_tokens: set[str]) -> int
     return score
 
 
+def _clause_lower(text: str) -> str:
+    clean = str(text or "").strip().rstrip(".")
+    if not clean:
+        return ""
+    first_tok = clean.split()[0]
+    if len(first_tok) >= 2 and first_tok.isupper():
+        return clean
+    return clean[0].lower() + clean[1:]
+
+
+def _strip_parens(text: str) -> str:
+    cleaned = re.sub(r"\s*\([^)]*\)", "", str(text or "")).strip()
+    return cleaned or str(text or "").strip()
+
+
+def _extract_item_themes(
+    cfg: CandidateProfileConfig,
+    tags: list[str] | tuple[str, ...],
+    text_blob: str,
+    folded_offer: str,
+    *,
+    limit: int = 4,
+) -> list[str]:
+    folded_blob = fold(text_blob)
+    candidates: list[tuple[int, str]] = []
+    for sk in cfg.owned_skills:
+        if has_word(folded_blob, sk):
+            in_offer = 1 if has_word(folded_offer, sk) else 0
+            candidates.append(
+                (in_offer * 10 + int(cfg.skills_weights.get(sk, 1)), pretty_skill(sk))
+            )
+    for raw_tag in tags or ():
+        pretty = pretty_skill(str(raw_tag or ""))
+        if pretty:
+            in_offer = 1 if has_word(folded_offer, pretty) else 0
+            candidates.append((in_offer * 10 + 1, pretty))
+    candidates.sort(key=lambda item: (-item[0], item[1]))
+    themes: list[str] = []
+    seen: set[str] = set()
+    for _score, label in candidates:
+        key = fold(label)
+        if key and key not in seen:
+            seen.add(key)
+            themes.append(label)
+        if len(themes) >= limit:
+            break
+    return themes
+
+
 def render_experiences_and_projects(
     cfg: CandidateProfileConfig,
     folded_offer: str,
@@ -149,28 +199,27 @@ def render_experiences_and_projects(
             item[0],
         ),
     )
-    for _idx, exp in ranked_exps[:2]:
-        role = str(exp.get("role") or "").strip()
-        comp = str(exp.get("company") or "").strip()
-        bullets = [str(b).strip().rstrip(".") for b in (exp.get("bullets") or []) if str(b).strip()]
-        ranked_bullets = sorted(
-            enumerate(bullets),
-            key=lambda item: (-relevance_score(item[1], folded_offer, offer_tokens), item[0]),
+    if ranked_exps:
+        _idx, exp = ranked_exps[0]
+        role = _strip_parens(str(exp.get("role") or ""))
+        comp = _strip_parens(str(exp.get("company") or ""))
+        exp_blob = " ".join(
+            [str(exp.get("role") or ""), *(str(b) for b in (exp.get("bullets") or ()))]
         )
-        chosen = [bullet for _, bullet in ranked_bullets[:2]]
+        themes = _extract_item_themes(cfg, exp.get("tags") or (), exp_blob, folded_offer)
         where = (
-            f"En tant que {role} chez {comp}"
+            f"Mon expérience de {role} chez {comp}"
             if role and comp
-            else f"Chez {comp}"
-            if comp
-            else f"En tant que {role}"
-            if role
-            else "Lors d’une précédente expérience"
+            else f"Mon expérience ({role or comp})"
+            if (role or comp)
+            else "Une précédente expérience"
         )
-        if chosen:
-            parts.append(f"{where}, j’ai notamment mené : {' ; '.join(chosen)}.")
-        elif role or comp:
-            parts.append(f"{where}, j’ai consolidé mes compétences opérationnelles sur le terrain.")
+        if themes:
+            parts.append(f"{where} m’a permis d’intervenir concrètement sur {join_fr(themes)}.")
+        else:
+            parts.append(
+                f"{where} m’a apporté une première pratique concrète en environnement professionnel."
+            )
 
     ranked_projs = sorted(
         enumerate(cfg.projects),
@@ -189,16 +238,17 @@ def render_experiences_and_projects(
             item[0],
         ),
     )
-    proj_clauses: list[str] = []
-    for _idx, proj in ranked_projs[:2]:
-        name = str(proj.get("name") or "").strip()
-        summary = str(proj.get("summary") or "").strip().rstrip(".")
-        if name and summary:
-            proj_clauses.append(f"{name} ({summary})")
-        elif name or summary:
-            proj_clauses.append(name or summary)
-    if proj_clauses:
-        parts.append(f"Côté projets, j’ai réalisé {join_fr(proj_clauses)}.")
+    if ranked_projs:
+        _idx, proj = ranked_projs[0]
+        name = _strip_parens(str(proj.get("name") or ""))
+        proj_blob = f"{proj.get('name') or ''} {proj.get('summary') or ''}"
+        themes = _extract_item_themes(cfg, proj.get("tags") or (), proj_blob, folded_offer)
+        if name and themes:
+            parts.append(
+                f"J’ai également réalisé le projet « {name} » autour de {join_fr(themes)}."
+            )
+        elif name:
+            parts.append(f"J’ai également mené le projet « {name} ».")
     return parts
 
 

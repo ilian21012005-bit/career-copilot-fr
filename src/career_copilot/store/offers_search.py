@@ -10,7 +10,9 @@ from career_copilot.store.connection import DatabaseHandle
 
 _ALTERNANCE_TOKENS: tuple[str, ...] = (
     "alternance",
+    "alternant",
     "apprentissage",
+    "apprenti",
     "professionnalisation",
     "contrat pro",
 )
@@ -50,13 +52,15 @@ def _add_track_clause(clauses: list[str], params: list[Any], track: str | None) 
     elif wanted == "stage":
         clauses.append(
             f"NOT ({alt_cond}) AND {contract_low} NOT LIKE '%job%' "
-            f"AND ({blob} LIKE '%stage%' OR {blob} LIKE '%stagiaire%')"
+            f"AND ({blob} LIKE '%stage%' OR {blob} LIKE '%stagiaire%' "
+            f"OR {blob} LIKE '%internship%' OR (' ' || {blob} || ' ') LIKE '% intern %')"
         )
         params.extend(alt_params)
     elif wanted == "job":
         clauses.append(
             f"NOT ({alt_cond}) AND ({contract_low} LIKE '%job%' "
-            f"OR ({blob} NOT LIKE '%stage%' AND {blob} NOT LIKE '%stagiaire%'))"
+            f"OR ({blob} NOT LIKE '%stage%' AND {blob} NOT LIKE '%stagiaire%' "
+            f"AND {blob} NOT LIKE '%internship%' AND (' ' || {blob} || ' ') NOT LIKE '% intern %'))"
         )
         params.extend(alt_params)
 
@@ -126,6 +130,22 @@ def _build_offer_filters(
     return clauses, params
 
 
+_ORDER_CLAUSES: dict[str, str] = {
+    "priority": (
+        "CASE COALESCE(offers.location_status, 'unknown') "
+        "WHEN 'in_zone' THEN 0 WHEN 'unknown' THEN 1 ELSE 2 END ASC, "
+        "offers.score DESC, offers.first_seen DESC, offers.id DESC"
+    ),
+    "recent": "offers.first_seen DESC, offers.score DESC, offers.id DESC",
+    "score": "offers.score DESC, offers.first_seen DESC, offers.id DESC",
+}
+
+
+def _order_clause(sort: str | None) -> str:
+    key = (sort or "score").strip().lower()
+    return _ORDER_CLAUSES.get(key, _ORDER_CLAUSES["score"])
+
+
 def search_offers(
     handle: DatabaseHandle,
     *,
@@ -143,12 +163,14 @@ def search_offers(
     company: str | None = None,
     exact_company: bool = False,
     q: str | None = None,
+    sort: str | None = None,
 ) -> tuple[list[sqlite3.Row], int]:
     """Filter and paginate offers in SQL, using FTS5 BM25 when `q` is provided."""
     cleaned_q = (q or "").strip()
     fts_expr = fts_match_expression(cleaned_q) if cleaned_q else None
     if fts_expr and after is not None:
         raise ValueError("after cursor is incompatible with full-text search q")
+    order_sql = _order_clause(sort)
     clauses, params = _build_offer_filters(
         status=status,
         min_score=min_score,
@@ -181,7 +203,7 @@ def search_offers(
         total = int(conn.execute(count_sql, like_params).fetchone()["n"])
         data_sql = (
             f"SELECT offers.* FROM offers WHERE {where_sql} "  # noqa: S608
-            "ORDER BY offers.score DESC, offers.first_seen DESC, offers.id DESC LIMIT ? OFFSET ?"
+            f"ORDER BY {order_sql} LIMIT ? OFFSET ?"
         )
         rows = list(conn.execute(data_sql, [*like_params, bounded_limit, bounded_offset]))
         return rows, total
@@ -203,7 +225,7 @@ def search_offers(
                     conn.execute(
                         f"SELECT offers.* {from_sql} WHERE {where_sql} "  # noqa: S608
                         "ORDER BY bm25(offers_fts, 3.0, 2.0, 1.5, 1.0, 1.0, 1.0) ASC, "
-                        "offers.score DESC, offers.first_seen DESC, offers.id DESC LIMIT ? OFFSET ?",
+                        f"{order_sql} LIMIT ? OFFSET ?",
                         [*fts_params, bounded_limit, bounded_offset],
                     )
                 )

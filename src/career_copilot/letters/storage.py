@@ -58,10 +58,34 @@ class LetterDeps:
 
 def profile_digest(cfg: CandidateProfileConfig) -> str:
     cand = cfg.candidate
+    extra_blob = json.dumps(
+        {
+            "job_availability": cfg.job_availability,
+            "document_prefs": cfg.document_prefs,
+            "job_profile": cfg.job_profile,
+            "educations": cfg.educations,
+            "extra": {
+                k: cand.get(k, "")
+                for k in (
+                    "period",
+                    "driving_license",
+                    "alternance_rhythm",
+                    "languages",
+                    "grammatical_gender",
+                    "mobility",
+                )
+            },
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+        default=str,
+    )
+    extra_hash = hashlib.sha256(extra_blob.encode("utf-8")).hexdigest()[:12]
     exp_part = "|".join(f"{e.get('company', '')}:{e.get('role', '')}" for e in cfg.experiences)
     proj_part = "|".join(str(p.get("name") or "") for p in cfg.projects)
     return (
-        f"{cfg.preset_id}|{cand.get('level', '')}|{cand.get('school', '')}|{exp_part}|{proj_part}"
+        f"{cfg.preset_id}|{cand.get('level', '')}|{cand.get('school', '')}|"
+        f"{exp_part}|{proj_part}|{extra_hash}"
     )
 
 
@@ -245,11 +269,19 @@ def save(
     load_fn = deps.load_fn or (lambda u: load(deps, u))
     valid_fn = deps.validation_is_current_fn or (lambda d: validation_is_current(deps, d))
     existing_ai = load_fn(url) if url else None
+    force_regen = os.getenv("LM_FORCE", "").strip().lower() in {"1", "true", "yes"}
+    if (
+        existing_ai
+        and str(existing_ai.get("info") or "") == "Édité manuellement"
+        and str(existing_ai.get("letter") or "").strip()
+        and not force_regen
+    ):
+        return folder / f"{url_key(url)}.json"
     if (
         existing_ai
         and (existing_ai.get("ai") is True or "Généré par IA" in str(existing_ai.get("info") or ""))
         and valid_fn(existing_ai)
-        and os.getenv("LM_FORCE", "").strip().lower() not in {"1", "true", "yes"}
+        and not force_regen
     ):
         return folder / f"{url_key(url)}.json"
 

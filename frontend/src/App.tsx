@@ -1,0 +1,352 @@
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { AppShell } from "./components/AppShell";
+import { AuthGate } from "./components/AuthGate";
+import { GuideModal } from "./components/GuideModal";
+import { OfferDrawer } from "./components/OfferDrawer";
+import { LoadingSkeleton } from "./components/UiPrimitives";
+import {
+  ApiError,
+  api,
+  consumeBootstrapFragment,
+  getStoredToken,
+  setStoredToken,
+} from "./lib/api";
+import type {
+  BookmarkletDraft,
+  CvTemplateSpec,
+  NavTab,
+  StatusResponse,
+  ToastMessage,
+} from "./lib/types";
+import { HomeView } from "./views/HomeView";
+import { OffersView } from "./views/OffersView";
+
+const ProspectingView = lazy(() =>
+  import("./views/ProspectingView").then((m) => ({ default: m.ProspectingView })),
+);
+const BoardView = lazy(() =>
+  import("./views/BoardView").then((m) => ({ default: m.BoardView })),
+);
+const SetupView = lazy(() =>
+  import("./views/SetupView").then((m) => ({ default: m.SetupView })),
+);
+
+const VALID_TABS: NavTab[] = ["home", "offers", "prospecting", "board", "setup"];
+
+function tabFromHash(): NavTab {
+  const clean = window.location.hash.replace(/^#/, "").trim() as NavTab;
+  return VALID_TABS.includes(clean) ? clean : "home";
+}
+
+function consumeImportDraftFromLocation(): BookmarkletDraft | null {
+  const hash = window.location.hash || "";
+  if (hash.startsWith("#import=")) {
+    const sp = new URLSearchParams(hash.slice("#import=".length));
+    window.history.replaceState(null, "", `${window.location.pathname}${window.location.search}#offers`);
+    return {
+      url: sp.get("url") || undefined,
+      title: sp.get("title") || undefined,
+      text: sp.get("text") || undefined,
+    };
+  }
+  const sp = new URLSearchParams(window.location.search || "");
+  const sharedUrl = sp.get("url");
+  const sharedTitle = sp.get("title");
+  const sharedText = sp.get("text");
+  if (window.location.pathname === "/share" || sharedUrl || sharedTitle || sharedText) {
+    window.history.replaceState(null, "", "/#offers");
+    return {
+      url: sharedUrl || undefined,
+      title: sharedTitle || undefined,
+      text: sharedText || undefined,
+    };
+  }
+  return null;
+}
+
+export function App() {
+  const [tab, setTab] = useState<NavTab>(() => tabFromHash());
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem("cc_theme") === "dark";
+    } catch {
+      return false;
+    }
+  });
+  const [authenticated, setAuthenticated] = useState<boolean>(false);
+  const [bootstrapping, setBootstrapping] = useState<boolean>(true);
+  const [authBusy, setAuthBusy] = useState<boolean>(false);
+  const [authError, setAuthError] = useState<string>("");
+
+  const [status, setStatus] = useState<StatusResponse | null>(null);
+  const [templates, setTemplates] = useState<CvTemplateSpec[]>([]);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [offersTrack, setOffersTrack] = useState<string>("");
+  const [pendingImportDraft, setPendingImportDraft] = useState<BookmarkletDraft | null>(null);
+  const [drawerOfferId, setDrawerOfferId] = useState<string | null>(null);
+  const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const notify = useCallback(
+    (
+      text: string,
+      tone: "info" | "success" | "error" = "info",
+      action?: { label: string; onClick: () => void },
+    ) => {
+      const id = Date.now() + Math.floor(Math.random() * 1000);
+      setToasts((prev) => [
+        ...prev.slice(-2),
+        { id, text, tone, actionLabel: action?.label, onAction: action?.onClick },
+      ]);
+      window.setTimeout(
+        () => {
+          setToasts((prev) => prev.filter((t) => t.id !== id));
+        },
+        action ? 5500 : 4200,
+      );
+    },
+    [],
+  );
+
+  useEffect(() => {
+    document.documentElement.classList.toggle("dark", darkMode);
+    try {
+      window.localStorage.setItem("cc_theme", darkMode ? "dark" : "light");
+    } catch {
+      // ignore storage errors
+    }
+  }, [darkMode]);
+
+  useEffect(() => {
+    const syncHash = () => {
+      const imp = consumeImportDraftFromLocation();
+      if (imp) {
+        setPendingImportDraft(imp);
+        setTab("offers");
+        return;
+      }
+      setTab(tabFromHash());
+    };
+    syncHash();
+    window.addEventListener("hashchange", syncHash);
+    return () => window.removeEventListener("hashchange", syncHash);
+  }, []);
+
+  const verifyAndLoadShell = useCallback(
+    async (tokenCandidate?: string) => {
+      const st = await api.getStatus(tokenCandidate);
+      if (tokenCandidate) {
+        setStoredToken(tokenCandidate);
+      }
+      setStatus(st);
+      try {
+        const tplRes = await api.getCvTemplates();
+        setTemplates(tplRes.items);
+      } catch {
+        setTemplates([]);
+      }
+      setAuthenticated(true);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    let active = true;
+    const init = async () => {
+      try {
+        const exchanged = await consumeBootstrapFragment();
+        const tok = exchanged || getStoredToken();
+        if (tok && active) {
+          await verifyAndLoadShell(tok);
+        }
+      } catch (err) {
+        if (active) {
+          setStoredToken("");
+          setAuthenticated(false);
+          if (
+            err instanceof ApiError &&
+            (err.code === "invalid_bootstrap" || err.code === "stale_server")
+          ) {
+            setAuthError(err.message);
+          }
+        }
+      } finally {
+        if (active) setBootstrapping(false);
+      }
+    };
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [verifyAndLoadShell]);
+
+  const handleSubmitToken = async (token: string) => {
+    setAuthBusy(true);
+    setAuthError("");
+    try {
+      await verifyAndLoadShell(token);
+      setStoredToken(token);
+      setRefreshKey((k) => k + 1);
+    } catch (err) {
+      setStoredToken("");
+      setAuthError(
+        err instanceof ApiError
+          ? err.status === 401
+            ? "Jeton refusé par l'API locale."
+            : `Erreur API (HTTP ${err.status}) : ${err.message}. Vérifiez qu'une ancienne instance n'occupe pas ce port.`
+          : "Impossible de joindre l'API Career Copilot.",
+      );
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRefreshAll = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+    void verifyAndLoadShell().catch(() => {
+      // silent refresh fallback
+    });
+  }, [verifyAndLoadShell]);
+
+  const navigateTab = (next: NavTab, trackFilter?: string) => {
+    if (trackFilter !== undefined) {
+      setOffersTrack(trackFilter);
+    }
+    setTab(next);
+    window.location.hash = next;
+  };
+
+  const handleLogout = () => {
+    setStoredToken("");
+    setAuthenticated(false);
+    setStatus(null);
+    setDrawerOfferId(null);
+  };
+
+  if (bootstrapping) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-canvas text-sm text-ink-secondary">
+        Initialisation de Career Copilot FR…
+      </main>
+    );
+  }
+
+  if (!authenticated) {
+    return <AuthGate onSubmitToken={handleSubmitToken} busy={authBusy} error={authError} />;
+  }
+
+  return (
+    <>
+      <AppShell
+        activeTab={tab}
+        onSelectTab={navigateTab}
+        darkMode={darkMode}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onOpenGuide={() => setGuideOpen(true)}
+        onLogout={handleLogout}
+        version={status?.version || "5.4.0"}
+        workspaceLabel={status?.workspace_label || ""}
+        candidateName={status?.candidate_name || ""}
+        wideContent={tab === "offers"}
+      >
+        {tab === "home" ? (
+          <HomeView
+            status={status}
+            refreshKey={refreshKey}
+            onOpenOffer={setDrawerOfferId}
+            onNavigate={navigateTab}
+            onRefreshAll={handleRefreshAll}
+            notify={notify}
+          />
+        ) : null}
+        {tab === "offers" ? (
+          <OffersView
+            status={status}
+            templates={templates}
+            trackFilter={offersTrack}
+            onTrackFilterChange={setOffersTrack}
+            pendingImportDraft={pendingImportDraft}
+            onClearImportDraft={() => setPendingImportDraft(null)}
+            refreshKey={refreshKey}
+            onOpenOffer={setDrawerOfferId}
+            onNavigate={navigateTab}
+            onRefreshAll={handleRefreshAll}
+            notify={notify}
+          />
+        ) : null}
+        {tab === "prospecting" ? (
+          <Suspense fallback={<LoadingSkeleton rows={4} />}>
+            <ProspectingView
+              status={status}
+              onCreatedOffer={(newId) => {
+                handleRefreshAll();
+                setDrawerOfferId(newId);
+              }}
+              notify={notify}
+            />
+          </Suspense>
+        ) : null}
+        {tab === "board" ? (
+          <Suspense fallback={<LoadingSkeleton rows={4} />}>
+            <BoardView
+              refreshKey={refreshKey}
+              onOpenOffer={setDrawerOfferId}
+              onRefreshAll={handleRefreshAll}
+              notify={notify}
+            />
+          </Suspense>
+        ) : null}
+        {tab === "setup" ? (
+          <Suspense fallback={<LoadingSkeleton rows={4} />}>
+            <SetupView refreshKey={refreshKey} onRefreshAll={handleRefreshAll} notify={notify} />
+          </Suspense>
+        ) : null}
+      </AppShell>
+
+      <OfferDrawer
+        offerId={drawerOfferId}
+        templates={templates}
+        onClose={() => setDrawerOfferId(null)}
+        onChanged={handleRefreshAll}
+        notify={notify}
+      />
+
+      <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      {toasts.length > 0 ? (
+        <div
+          aria-live="polite"
+          className="fixed bottom-16 left-4 right-4 z-50 flex flex-col gap-2 sm:left-auto sm:max-w-sm lg:bottom-4"
+        >
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`flex items-center justify-between gap-3 rounded-md border px-4 py-2.5 text-sm shadow-md bg-surface ${
+                t.tone === "error"
+                  ? "border-err text-err"
+                  : t.tone === "success"
+                    ? "border-ok text-ok"
+                    : "border-hairline text-ink"
+              }`}
+            >
+              <span>{t.text}</span>
+              {t.actionLabel && t.onAction ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.onAction?.();
+                    setToasts((prev) => prev.filter((item) => item.id !== t.id));
+                  }}
+                  className="shrink-0 rounded border border-hairline bg-canvas px-2 py-0.5 text-xs font-semibold text-editorial hover:bg-subtle cursor-pointer"
+                >
+                  {t.actionLabel}
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
+      ) : null}
+    </>
+  );
+}
+export default App;

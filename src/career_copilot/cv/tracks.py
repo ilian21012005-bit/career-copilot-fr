@@ -15,7 +15,7 @@ def fold_text(text: str) -> str:
     """Lowercase ASCII-folded normalization for whole-word matching."""
     normalized = unicodedata.normalize("NFD", text or "")
     stripped = "".join(ch for ch in normalized if unicodedata.category(ch) != "Mn")
-    return re.sub(r"\s+", " ", stripped).strip().lower()
+    return re.sub(r"[\s\u00a0\u202f]+", " ", stripped).strip().lower()
 
 
 def keyword_present(blob: str, word: str) -> bool:
@@ -30,14 +30,8 @@ def offer_blob(offer: Any) -> str:
     """Concatenate and fold all searchable fields of an offer."""
     return fold_text(
         " ".join(
-            [
-                offer.title or "",
-                offer.company or "",
-                offer.description or "",
-                offer.missions or "",
-                offer.profile or "",
-                offer.contract or "",
-            ]
+            str(getattr(offer, k, "") or "")
+            for k in ("title", "company", "description", "missions", "profile", "contract")
         )
     )
 

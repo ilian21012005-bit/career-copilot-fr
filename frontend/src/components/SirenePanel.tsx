@@ -1,0 +1,377 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Building2, Copy, ExternalLink, FilePlus2 } from "lucide-react";
+import { api } from "../lib/api";
+import type { CitySuggestion, SpontaneousCompany } from "../lib/types";
+import { Badge, Button, EmptyState, ErrorBanner } from "./UiPrimitives";
+
+const QUICK_PROSPECT_PRESETS = [
+  { label: "Informatique & Cyber", query: "informatique" },
+  { label: "Réseaux & Support", query: "support informatique" },
+  { label: "Commerce & Retail", query: "commerce vente" },
+];
+
+export function SirenePanel({
+  defaultCity = "Paris",
+  defaultContract = "stage",
+  onCreatedOffer,
+  notify,
+}: {
+  defaultCity?: string;
+  defaultContract?: string;
+  onCreatedOffer?: (offerId: string) => void;
+  notify?: (text: string, tone?: "info" | "success" | "error") => void;
+}) {
+  const [query, setQuery] = useState("informatique");
+  const [city, setCity] = useState(defaultCity);
+  const [cityTouched, setCityTouched] = useState(false);
+  const [targetContract, setTargetContract] = useState(defaultContract);
+  const [pmeOnly, setPmeOnly] = useState(defaultContract === "alternance");
+  const [degreeLevel, setDegreeLevel] = useState<"bac3_5" | "bac2" | "cap_bac">("bac3_5");
+  const [creatingKey, setCreatingKey] = useState("");
+  const [suggestions, setSuggestions] = useState<CitySuggestion[]>([]);
+  const [companies, setCompanies] = useState<SpontaneousCompany[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!cityTouched && defaultCity) {
+      setCity(defaultCity);
+    }
+  }, [defaultCity, cityTouched]);
+
+  useEffect(() => {
+    setTargetContract(defaultContract);
+    if (defaultContract === "alternance") {
+      setPmeOnly(true);
+    }
+  }, [defaultContract]);
+
+  const handleCreateSpontaneous = async (c: SpontaneousCompany) => {
+    const key = `${c.source}-${c.siret || c.name}`;
+    setCreatingKey(key);
+    try {
+      const focus = query.trim() || c.naf || "Équipe";
+      const title =
+        targetContract === "alternance"
+          ? `Candidature spontanée (Alternance) — ${focus}`
+          : targetContract === "job_etudiant"
+            ? `Job étudiant Employé polyvalent / Accueil (Candidature spontanée) — ${focus}`
+            : `Candidature spontanée (Stage) — ${focus}`;
+      const res = await api.importOffer({
+        title,
+        company: c.name,
+        city: c.city || city.trim(),
+        contract: targetContract,
+        text: [
+          `Candidature spontanée ciblée auprès de ${c.name} (${c.city}${c.department ? ` - ${c.department}` : ""}).`,
+          targetContract === "job_etudiant"
+            ? "Disponibilité temps partiel étudiant (soirs, week-ends, vacances)."
+            : "",
+          c.naf ? `Code NAF : ${c.naf}.` : "",
+          c.employees_label ? `Effectif : ${c.employees_label}.` : "",
+          targetContract === "alternance" ? c.alternance_pitch || "" : "",
+          c.attribution || "",
+        ]
+          .filter(Boolean)
+          .join("\n"),
+        fetch_remote: false,
+      });
+      const newId = String(res.offer?.id || "");
+      notify?.(`Candidature spontanée créée pour ${c.name}.`, "success");
+      if (newId) onCreatedOffer?.(newId);
+    } catch (err) {
+      notify?.(
+        err instanceof Error ? err.message : "Impossible de créer la candidature spontanée.",
+        "error",
+      );
+    } finally {
+      setCreatingKey("");
+    }
+  };
+
+  const handleCopyScript = async (c: SpontaneousCompany) => {
+    const text = c.contact_script || `Bonjour, je souhaite candidater chez ${c.name}.`;
+    try {
+      await navigator.clipboard.writeText(text);
+      notify?.(`Script d'accroche copié pour ${c.name}.`, "success");
+    } catch {
+      notify?.("Copie impossible sur ce navigateur.", "error");
+    }
+  };
+
+  const handleCityInput = async (val: string) => {
+    setCityTouched(true);
+    setCity(val);
+    if (val.trim().length < 2) {
+      setSuggestions([]);
+      return;
+    }
+    try {
+      const res = await api.searchCities(val.trim());
+      setSuggestions(res.items);
+    } catch {
+      setSuggestions([]);
+    }
+  };
+
+  const runSearch = async (overrideQuery?: string) => {
+    const effectiveQuery = (overrideQuery ?? query).trim();
+    setLoading(true);
+    setError("");
+    setSuggestions([]);
+    try {
+      const res = await api.searchSpontaneous({
+        query: effectiveQuery,
+        city: city.trim(),
+        include_lba: targetContract === "alternance",
+        pme_only: pmeOnly,
+        degree_level: degreeLevel,
+        limit: 15,
+      });
+      setCompanies(res.items);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Erreur lors de la recherche d'entreprises.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSearch = (ev: FormEvent) => {
+    ev.preventDefault();
+    void runSearch();
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium text-ink-secondary">Recherches rapides :</span>
+        {QUICK_PROSPECT_PRESETS.map((preset) => (
+          <Button
+            key={preset.query}
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setQuery(preset.query);
+              void runSearch(preset.query);
+            }}
+          >
+            {preset.label}
+          </Button>
+        ))}
+      </div>
+
+      <form
+        onSubmit={handleSearch}
+        className="space-y-3 rounded-md border border-hairline bg-surface p-4"
+      >
+        <div className="grid gap-3 sm:grid-cols-4">
+          <div>
+            <label htmlFor="sirene-q" className="block text-xs font-medium text-ink-secondary">
+              Activité ou mot-clé
+            </label>
+            <input
+              id="sirene-q"
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="ex : cybersécurité, devops, librairie"
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            />
+          </div>
+          <div className="relative">
+            <label htmlFor="sirene-city" className="block text-xs font-medium text-ink-secondary">
+              Commune française (autocomplétion locale)
+            </label>
+            <input
+              id="sirene-city"
+              type="text"
+              value={city}
+              onChange={(e) => void handleCityInput(e.target.value)}
+              placeholder="ex : Lyon, Nantes, 69100"
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            />
+            {suggestions.length > 0 ? (
+              <ul className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-hairline bg-surface shadow-md">
+                {suggestions.map((c) => (
+                  <li key={`${c.insee}-${c.postal_code}`}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCityTouched(true);
+                        setCity(c.name);
+                        setSuggestions([]);
+                      }}
+                      className="w-full px-3 py-1.5 text-left text-xs hover:bg-subtle cursor-pointer"
+                    >
+                      {c.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+          <div>
+            <label htmlFor="sirene-contract" className="block text-xs font-medium text-ink-secondary">
+              Contrat visé
+            </label>
+            <select
+              id="sirene-contract"
+              value={targetContract}
+              onChange={(e) => setTargetContract(e.target.value)}
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            >
+              <option value="stage">Stage</option>
+              <option value="alternance">Alternance</option>
+              <option value="job_etudiant">Job étudiant</option>
+            </select>
+          </div>
+          <div className="flex items-end">
+            <Button type="submit" variant="primary" className="w-full" disabled={loading}>
+              <Building2 className="h-4 w-4" />
+              {loading ? "Recherche…" : "Rechercher"}
+            </Button>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-2.5 text-xs">
+          <label className="flex items-center gap-2 text-ink cursor-pointer">
+            <input
+              type="checkbox"
+              checked={pmeOnly}
+              onChange={(e) => setPmeOnly(e.target.checked)}
+            />
+            <span>
+              <strong>PME &lt; 250 salariés uniquement</strong> (aides Décret 2026-168 maintenues)
+            </span>
+          </label>
+          <div className="flex items-center gap-2">
+            <label htmlFor="sirene-degree" className="text-ink-secondary">
+              Niveau :
+            </label>
+            <select
+              id="sirene-degree"
+              value={degreeLevel}
+              onChange={(e) => setDegreeLevel(e.target.value as "bac3_5" | "bac2" | "cap_bac")}
+              className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
+            >
+              <option value="bac3_5">Bac+3 à Bac+5</option>
+              <option value="bac2">Bac+2</option>
+              <option value="cap_bac">CAP / Bac</option>
+            </select>
+          </div>
+        </div>
+      </form>
+
+      {error ? <ErrorBanner message={error} /> : null}
+      {companies.length === 0 && !loading ? (
+        <EmptyState
+          title="Trouve des PME qui recrutent autour de toi"
+          description="Clique sur une recherche rapide ci-dessus ou tape un domaine + ta ville (données officielles d'entreprises actives)."
+        />
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {companies.map((c) => (
+            <article
+              key={`${c.source}-${c.siret || c.name}`}
+              className="rounded-md border border-hairline bg-surface p-4 space-y-2.5"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  {c.annuaire_url ? (
+                    <a
+                      href={c.annuaire_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 font-medium text-ink hover:text-editorial hover:underline"
+                    >
+                      <span>{c.name}</span>
+                      <ExternalLink className="h-3 w-3 shrink-0" />
+                    </a>
+                  ) : (
+                    <h3 className="font-medium text-ink">{c.name}</h3>
+                  )}
+                  <p className="text-xs text-ink-secondary">
+                    {c.city} ({c.department})
+                    {c.employees_label ? ` · ${c.employees_label}` : ""}
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+                  {typeof c.hiring_potential === "number" ? (
+                    <Badge tone="accent">
+                      Potentiel {Math.round(c.hiring_potential)} %
+                    </Badge>
+                  ) : null}
+                  {c.is_pme !== undefined ? (
+                    <Badge tone={c.is_pme ? "ok" : "warn"}>
+                      {c.is_pme
+                        ? `PME · jusqu'à ${c.aid_amount_eur ?? c.net_aid_eur ?? 2000} € d'aide`
+                        : c.aid_amount_eur && c.aid_amount_eur > 0
+                          ? "Grande ent. (≥ 250)"
+                          : "Effectif n/c"}
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
+              {c.naf ? <p className="text-[11px] text-ink-muted">Secteur NAF {c.naf}</p> : null}
+              {targetContract === "alternance" && c.alternance_pitch ? (
+                <p className="rounded border border-hairline bg-canvas px-2.5 py-2 text-xs text-editorial">
+                  {c.alternance_pitch}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
+                  {c.annuaire_url ? (
+                    <a
+                      href={c.annuaire_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary hover:text-ink"
+                    >
+                      <ExternalLink className="h-3 w-3" />
+                      Fiche DINUM
+                    </a>
+                  ) : null}
+                  {c.website_search_url ? (
+                    <a
+                      href={c.website_search_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary hover:text-ink"
+                    >
+                      Site
+                    </a>
+                  ) : null}
+                  {c.linkedin_search_url ? (
+                    <a
+                      href={c.linkedin_search_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary hover:text-ink"
+                    >
+                      LinkedIn
+                    </a>
+                  ) : null}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyScript(c)}>
+                    <Copy className="h-3 w-3" />
+                    Script
+                  </Button>
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={creatingKey === `${c.source}-${c.siret || c.name}`}
+                  onClick={() => void handleCreateSpontaneous(c)}
+                >
+                  <FilePlus2 className="h-3.5 w-3.5" />
+                  {creatingKey === `${c.source}-${c.siret || c.name}`
+                    ? "Création…"
+                    : "Préparer dossier"}
+                </Button>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

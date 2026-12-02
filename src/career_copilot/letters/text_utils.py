@@ -144,7 +144,13 @@ def join_fr(items: list[str]) -> str:
 
 
 def lower_first(text: str) -> str:
-    return french(text.strip().rstrip(".")).lower().replace("poc", "PoC")
+    cleaned = french(text.strip().rstrip("."))
+    if not cleaned:
+        return ""
+    first_tok = cleaned.split()[0]
+    if len(first_tok) >= 2 and first_tok.isupper():
+        return cleaned
+    return cleaned[0].lower() + cleaned[1:]
 
 
 def has_word(text: str, word: str) -> bool:

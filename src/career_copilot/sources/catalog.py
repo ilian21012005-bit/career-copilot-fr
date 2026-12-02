@@ -1,12 +1,24 @@
-"""Source plugin catalog, edition compliance checks, and discovery runner."""
+"""Standalone legal source plugin catalog, edition checks, and discovery runner."""
 
 from __future__ import annotations
 
+import os
+import re
 import sqlite3
-from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-from career_copilot.sources.deps import SourcePlugin, SourcesDeps
+from career_copilot.profile import CandidateProfileConfig, load_profile
+from career_copilot.sources.common import ingest_offers
+from career_copilot.sources.deps import SourcePlugin
+from career_copilot.sources.plugins import load_external_source_plugins
+from career_copilot.sources.providers import (
+    ats_public,
+    csp,
+    francetravail,
+    lba_nonprofit,
+)
+from career_copilot.store import DatabaseHandle
 
 _DISCOVERY_ERRORS = (
     ImportError,
@@ -20,28 +32,66 @@ _DISCOVERY_ERRORS = (
 )
 
 
-def is_commercial_edition(deps: SourcesDeps, env: dict[str, str] | None = None) -> bool:
-    """Return ``True`` when strict commercial mode is active (``COMMERCIAL_SAFE=1``)."""
-    return bool(deps.config.is_commercial_safe(env))
+_ENV_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,79}$")
 
 
-def build_commercial_safe_plugins(
-    *,
-    csp_offres: Any,
-    workday: Any,
-    smartrecruiters: Any,
-    teamtailor: Any,
-    recruitee: Any,
-    ats_public: Any,
-    fetch_csp: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_france_travail: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_workday: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_smartrecruiters: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_teamtailor: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_recruitee: Callable[[dict[str, str], str], list[dict[str, Any]]],
-    fetch_ats_public: Callable[[dict[str, str], str], list[dict[str, Any]]],
-) -> tuple[SourcePlugin, ...]:
-    """Build the tuple of commercial-safe offer discovery plugins."""
+def _unescape_double_quoted(inner: str) -> str:
+    out: list[str] = []
+    i = 0
+    while i < len(inner):
+        ch = inner[i]
+        if ch == "\\" and i + 1 < len(inner) and inner[i + 1] in {'"', "\\", "$", "`"}:
+            out.append(inner[i + 1])
+            i += 2
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def parse_env_line(raw: str) -> tuple[str, str] | None:
+    """Parse one ``KEY=VALUE`` line from `.env` safely, unescaping double-quoted values."""
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        return None
+    k, v = line.split("=", 1)
+    key = k.strip()
+    if not _ENV_KEY_RE.fullmatch(key):
+        return None
+    val = v.strip()
+    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+        return key, _unescape_double_quoted(val[1:-1])
+    if len(val) >= 2 and val[0] == "'" and val[-1] == "'":
+        return key, val[1:-1]
+    return key, val
+
+
+def load_runtime_env(data_dir: Path | None = None) -> dict[str, str]:
+    """Read optional BYO credentials from `data_dir/.env` and process environment."""
+    values: dict[str, str] = {}
+    if data_dir is not None:
+        env_path = Path(data_dir) / ".env"
+        if env_path.is_file() and not env_path.is_symlink():
+            for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                parsed = parse_env_line(raw)
+                if parsed is not None:
+                    values[parsed[0]] = parsed[1]
+    for key, val in os.environ.items():
+        if val:
+            values[key] = val
+    return values
+
+
+def is_commercial_edition(env: dict[str, str] | None = None) -> bool:
+    """Return True when strict commercial mode is active (`COMMERCIAL_SAFE=1` or `CAREER_EDITION=commercial`)."""
+    cfg = env if env is not None else os.environ
+    comm = str(cfg.get("COMMERCIAL_SAFE") or os.getenv("COMMERCIAL_SAFE", "0")).strip().lower()
+    edition = str(cfg.get("CAREER_EDITION") or os.getenv("CAREER_EDITION", "")).strip().lower()
+    return comm in {"1", "true", "yes", "on", "oui"} or edition == "commercial"
+
+
+def build_builtin_plugins(cfg: CandidateProfileConfig) -> tuple[SourcePlugin, ...]:
+    """Build built-in clean source plugins (strictly excluding Workday CXS and scraping)."""
     return (
         SourcePlugin(
             id="url_import",
@@ -54,175 +104,94 @@ def build_commercial_safe_plugins(
             fetch_offers=lambda _env, _c: [],
         ),
         SourcePlugin(
+            id="sirene",
+            label="API Recherche d'entreprises (DINUM / SIRENE Etalab 2.0)",
+            commercial_safe=True,
+            contracts=("stage", "alternance", "job"),
+            requires_credentials=False,
+            legal_notice=(
+                "Licence Ouverte Etalab 2.0 — personnes morales actives et diffusibles uniquement "
+                "(Entrepreneurs Individuels exclus)."
+            ),
+            is_enabled=lambda _env: True,
+            fetch_offers=lambda _env, _c: [],
+        ),
+        SourcePlugin(
             id="csp",
             label="Choisir le Service Public (Open Data Etalab 2.0)",
             commercial_safe=True,
             contracts=("stage", "alternance"),
             requires_credentials=False,
-            legal_notice=(
-                "Licence Ouverte Etalab 2.0 (lov2) — usage OSS et commercial autorisé "
-                "avec mention de la source."
-            ),
-            is_enabled=lambda env: bool(csp_offres.enabled(env)),
-            fetch_offers=fetch_csp,
-        ),
-        SourcePlugin(
-            id="francetravail",
-            label="France Travail Offres v2",
-            commercial_safe=True,
-            contracts=("stage", "alternance", "job"),
-            requires_credentials=True,
-            legal_notice=(
-                "Licence partenaire France Travail — mention obligatoire et purge "
-                "des offres expirées."
-            ),
-            is_enabled=lambda env: bool(
-                str((env or {}).get("FT_CLIENT_ID") or "").strip()
-                and str((env or {}).get("FT_CLIENT_SECRET") or "").strip()
-            ),
-            fetch_offers=fetch_france_travail,
-        ),
-        SourcePlugin(
-            id="workday",
-            label="Portails publics Workday CXS",
-            commercial_safe=True,
-            contracts=("stage", "alternance", "job"),
-            requires_credentials=False,
-            legal_notice="Flux JSON carrières publics lecture seule avec rate-limiting.",
-            is_enabled=lambda env: bool(workday.enabled(env)),
-            fetch_offers=fetch_workday,
-        ),
-        SourcePlugin(
-            id="smartrecruiters",
-            label="API publique SmartRecruiters",
-            commercial_safe=True,
-            contracts=("stage", "alternance", "job"),
-            requires_credentials=False,
-            legal_notice="API Posting publique SmartRecruiters lecture seule.",
-            is_enabled=lambda env: bool(smartrecruiters.enabled(env)),
-            fetch_offers=fetch_smartrecruiters,
-        ),
-        SourcePlugin(
-            id="teamtailor",
-            label="Flux RSS publics Teamtailor",
-            commercial_safe=True,
-            contracts=("stage", "alternance", "job"),
-            requires_credentials=False,
-            legal_notice="Flux RSS publics Teamtailor lecture seule.",
-            is_enabled=lambda env: bool(teamtailor.enabled(env)),
-            fetch_offers=fetch_teamtailor,
-        ),
-        SourcePlugin(
-            id="recruitee",
-            label="API publique Recruitee",
-            commercial_safe=True,
-            contracts=("stage", "alternance", "job"),
-            requires_credentials=False,
-            legal_notice="Endpoints JSON publics `/api/offers/` Recruitee.",
-            is_enabled=lambda env: bool(recruitee.enabled(env)),
-            fetch_offers=fetch_recruitee,
+            legal_notice="Licence Ouverte Etalab 2.0 (lov2) — flux RSS officiels lecture seule.",
+            is_enabled=csp.enabled,
+            fetch_offers=lambda env, camp: csp.search(env, camp, cfg),
         ),
         SourcePlugin(
             id="ats_public",
-            label="API publiques Greenhouse / Lever / Ashby",
+            label="API publiques carrières (Greenhouse / Lever / Ashby / SmartRecruiters / Teamtailor / Recruitee)",
             commercial_safe=True,
-            contracts=("stage", "alternance"),
+            contracts=("stage", "alternance", "job"),
             requires_credentials=False,
-            legal_notice="Endpoints JSON carrières publics lecture seule.",
-            is_enabled=lambda env: bool(ats_public.enabled(env)),
-            fetch_offers=fetch_ats_public,
-        ),
-    )
-
-
-def build_oss_local_only_plugins(
-    *,
-    lba: Any,
-    adzuna: Any,
-    wttj: Any,
-    apec: Any,
-    jobspy_source: Any,
-    get_profile_contracts: Callable[[], tuple[str, ...]],
-    fetch_lba: Callable[[dict[str, str], str], list[dict[str, Any]]],
-) -> tuple[SourcePlugin, ...]:
-    """Build the tuple of OSS-local-only plugins blocked in commercial mode."""
-    return (
-        SourcePlugin(
-            id="lba",
-            label="La Bonne Alternance (DGEFP / beta.gouv.fr)",
-            commercial_safe=False,
-            contracts=("alternance",),
-            requires_credentials=False,
-            legal_notice=(
-                "Art. 5.2 CGU LBA : réservé aux usages non lucratifs "
-                "(activé uniquement en mode OSS local)."
-            ),
-            is_enabled=lambda env: bool(lba.enabled(env, contracts=get_profile_contracts())),
-            fetch_offers=fetch_lba,
+            legal_notice="Endpoints JSON/RSS carrières officiellement documentés, lecture seule.",
+            is_enabled=ats_public.enabled,
+            fetch_offers=lambda env, camp: ats_public.search(env, camp, cfg),
         ),
         SourcePlugin(
-            id="adzuna",
-            label="Adzuna API (BYO-Key)",
-            commercial_safe=False,
+            id="francetravail",
+            label="France Travail Offres v2 (BYO-Key partenaire)",
+            commercial_safe=True,
             contracts=("stage", "alternance", "job"),
             requires_credentials=True,
-            legal_notice="Clé développeur gratuite limitée à un usage personnel non commercial.",
-            is_enabled=lambda env: bool(adzuna.enabled(env)),
-            fetch_offers=lambda _env, _c: [],
+            legal_notice=(
+                "Licence partenaire France Travail — requiert identifiants OAuth2 utilisateur et mention de la source."
+            ),
+            is_enabled=francetravail.enabled,
+            fetch_offers=lambda env, camp: francetravail.search(env, camp, cfg),
         ),
         SourcePlugin(
-            id="jooble",
-            label="Jooble API (BYO-Key)",
+            id="lba",
+            label="La Bonne Alternance (DGEFP / beta.gouv.fr — OSS non lucratif)",
             commercial_safe=False,
-            contracts=("job",),
+            contracts=("alternance",),
             requires_credentials=True,
-            legal_notice="Clé gratuite soumise au quota journalier Jooble.",
-            is_enabled=lambda env: bool(str((env or {}).get("JOOBLE_API_KEY") or "").strip()),
-            fetch_offers=lambda _env, _c: [],
-        ),
-        SourcePlugin(
-            id="wttj",
-            label="Welcome to the Jungle (Algolia local)",
-            commercial_safe=False,
-            contracts=("stage", "alternance"),
-            requires_credentials=True,
-            legal_notice="Usage personnel local uniquement (désactivé en mode commercial).",
-            is_enabled=lambda env: bool(wttj.enabled(env)),
-            fetch_offers=lambda _env, _c: [],
-        ),
-        SourcePlugin(
-            id="apec",
-            label="APEC (Playwright local)",
-            commercial_safe=False,
-            contracts=("stage", "alternance"),
-            requires_credentials=False,
-            legal_notice="Usage personnel local uniquement (désactivé en mode commercial).",
-            is_enabled=lambda env: bool(apec.enabled(env)),
-            fetch_offers=lambda _env, _c: [],
-        ),
-        SourcePlugin(
-            id="jobspy",
-            label="JobSpy (Agrégateur local optionnel)",
-            commercial_safe=False,
-            contracts=("stage", "alternance"),
-            requires_credentials=False,
-            legal_notice="Usage personnel local uniquement (désactivé en mode commercial).",
-            is_enabled=lambda _env: bool(jobspy_source.available()),
-            fetch_offers=lambda _env, _c: [],
+            legal_notice=(
+                "API Apprentissage v3 (api.apprentissage.beta.gouv.fr) — requiert LBA_API_KEY "
+                "gratuite et reste réservé aux usages non lucratifs (désactivé en mode commercial)."
+            ),
+            is_enabled=lambda env: lba_nonprofit.enabled(env, cfg.contracts),
+            fetch_offers=lambda env, camp: lba_nonprofit.search(env, camp, cfg),
         ),
     )
+
+
+def get_registered_plugins(
+    cfg: CandidateProfileConfig,
+    *,
+    include_external: bool = True,
+) -> tuple[SourcePlugin, ...]:
+    """Return built-in plugins plus any valid external `entry_points` plugins."""
+    builtins = build_builtin_plugins(cfg)
+    if not include_external:
+        return builtins
+    known = {p.id for p in builtins}
+    extras = tuple(p for p in load_external_source_plugins() if p.id not in known)
+    return (*builtins, *extras)
 
 
 def list_sources_status(
-    deps: SourcesDeps, env: dict[str, str] | None = None
+    cfg: CandidateProfileConfig,
+    *,
+    data_dir: Path | None = None,
+    env: dict[str, str] | None = None,
+    include_external: bool = True,
 ) -> list[dict[str, Any]]:
     """Return status and commercial compliance metadata for every registered source plugin."""
-    active_env = dict(deps.config.load_env())
+    active_env = load_runtime_env(data_dir)
     if env:
         active_env.update(env)
-    comm_safe = is_commercial_edition(deps, active_env)
+    comm_safe = is_commercial_edition(active_env)
     items: list[dict[str, Any]] = []
-    for plugin in deps.get_plugins():
+    for plugin in get_registered_plugins(cfg, include_external=include_external):
         allowed_in_edition = plugin.commercial_safe if comm_safe else True
         enabled_now = bool(allowed_in_edition and plugin.is_enabled(active_env))
         items.append(
@@ -240,32 +209,23 @@ def list_sources_status(
     return items
 
 
-def _ingest_campaign_offers(
-    deps: SourcesDeps, campaign: str, raw_offers: list[dict[str, Any]]
-) -> int:
-    if campaign == "alternance":
-        return int(deps.source_common.ingest_alternance_offers_to_store(raw_offers))
-    if campaign == "job":
-        return int(deps.source_common.ingest_job_offers_to_store(raw_offers))
-    return int(deps.source_common.ingest_stage_offers_to_store(raw_offers))
-
-
 def run_discovery_scan(
-    deps: SourcesDeps,
-    env: dict[str, str] | None = None,
+    handle: DatabaseHandle,
     *,
+    profile_path: Path | None = None,
+    env: dict[str, str] | None = None,
     commercial_safe: bool | None = None,
     campaigns: list[str] | None = None,
-    unify_fn: Callable[[], dict[str, int]] | None = None,
+    include_external: bool = True,
 ) -> dict[str, Any]:
-    """Run multi-source discovery via the plugin catalog without Gmail or Chrome."""
-    active_env = dict(deps.config.load_env())
+    """Run multi-source standalone discovery directly into `handle`."""
+    active_env = load_runtime_env(handle.data_dir)
     if env:
         active_env.update(env)
     if commercial_safe is not None:
         active_env["COMMERCIAL_SAFE"] = "1" if commercial_safe else "0"
-    comm_mode = is_commercial_edition(deps, active_env)
-    cfg = deps.candidate_config.get_profile()
+    comm_mode = is_commercial_edition(active_env)
+    cfg = load_profile(profile_path or (handle.data_dir / "candidate-profile.json"))
     target_campaigns = tuple(campaigns or cfg.contracts or ("stage",))
 
     checked_sources: list[str] = []
@@ -273,7 +233,7 @@ def run_discovery_scan(
     errors: list[str] = []
     total_ingested = 0
 
-    for plugin in deps.get_plugins():
+    for plugin in get_registered_plugins(cfg, include_external=include_external):
         if comm_mode and not plugin.commercial_safe:
             skipped_commercial.append(plugin.id)
             continue
@@ -286,11 +246,10 @@ def run_discovery_scan(
             try:
                 raw_offers = plugin.fetch_offers(active_env, camp)
                 if raw_offers:
-                    total_ingested += _ingest_campaign_offers(deps, camp, raw_offers)
+                    total_ingested += ingest_offers(handle, cfg, raw_offers, campaign=camp)
             except _DISCOVERY_ERRORS as exc:
                 errors.append(f"{plugin.id} ({camp}): {type(exc).__name__}")
 
-    migration = unify_fn() if unify_fn is not None else {"migrated_offers": 0}
     return {
         "ok": True,
         "commercial_safe": comm_mode,
@@ -298,6 +257,5 @@ def run_discovery_scan(
         "checked_sources": checked_sources,
         "skipped_non_commercial": skipped_commercial,
         "added_offers": total_ingested,
-        "migrated_from_legacy": migration["migrated_offers"],
         "errors": errors,
     }

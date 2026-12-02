@@ -37,7 +37,7 @@ def load_prep(url: str, folder: Path) -> dict[str, Any] | None:
     if not url:
         return None
     path = folder / f"{prep_key(url)}.json"
-    if not path.exists():
+    if path.is_symlink() or not path.is_file():
         return None
     try:
         parsed = json.loads(path.read_text(encoding="utf-8"))
@@ -80,7 +80,7 @@ def generate_deterministic_prep(
     city = (target.get("city") or "").strip()
     notes = str(target.get("description") or target.get("notes") or "")
     campaign = str(target.get("campaign") or target.get("type") or "").strip().lower()
-    is_job_offer = campaign == "job"
+    is_job_offer = campaign == "job" or campaign.startswith("job")
     t_lower = f"{title} {notes}".lower()
 
     projets: Sequence[Mapping[str, str]] = ctx["projets_phares"]
@@ -105,6 +105,12 @@ def generate_deterministic_prep(
     }
 
 
+def _profile_fp_for(cfg: Any) -> str:
+    raw = cfg.to_dict() if hasattr(cfg, "to_dict") else repr(cfg)
+    blob = json.dumps(raw, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(blob).hexdigest()[:24]
+
+
 def get_or_create_prep(
     target: dict[str, Any],
     deps: InterviewDeps,
@@ -126,13 +132,16 @@ def get_or_create_prep(
     generator = deps.generate_prep_fn or (
         lambda t: generate_deterministic_prep(t, deps.get_profile)
     )
+    prof_fp = _profile_fp_for(deps.get_profile())
 
     if not force_regenerate:
         cached = loader(url)
-        if cached:
+        if cached and (deps.load_prep_fn is not None or cached.get("profile_fp") == prof_fp):
             return cached
 
     prep_data = generator(target)
+    if isinstance(prep_data, dict):
+        prep_data = {**prep_data, "profile_fp": prof_fp}
     if url:
         saver(url, prep_data)
     return prep_data

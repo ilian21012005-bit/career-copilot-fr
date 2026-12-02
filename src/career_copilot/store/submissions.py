@@ -9,8 +9,8 @@ from career_copilot.store import applications as apps_mod
 from career_copilot.store import offers as offers_mod
 from career_copilot.store import plan as plan_mod
 from career_copilot.store.connection import (
-    MANUAL_APPLICATION_CHANNELS,
     DatabaseHandle,
+    is_manual_channel,
     now_iso,
     today,
 )
@@ -25,7 +25,7 @@ def declare_manual_application(
     applied_at: str = "",
     allow_existing: bool = True,
 ) -> bool:
-    if channel not in MANUAL_APPLICATION_CHANNELS:
+    if not is_manual_channel(channel):
         raise ValueError("Canal de déclaration manuelle invalide")
     with handle.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
@@ -48,16 +48,15 @@ def declare_manual_application(
         ):
             offers_mod.set_status(handle, offer_id, "applied", note, conn=conn)
             return True
-        return (
-            allow_existing
-            and conn.execute(
-                """SELECT 1 FROM applications WHERE offer_id = ? AND channel IN (?, ?, ?)
-                   AND status = 'sent' AND COALESCE(external_id, '') = ''
-                   AND COALESCE(proof_kind, '') = ''""",
-                (offer_id, *sorted(MANUAL_APPLICATION_CHANNELS)),
-            ).fetchone()
-            is not None
-        )
+        if not allow_existing:
+            return False
+        rows = conn.execute(
+            """SELECT channel FROM applications WHERE offer_id = ?
+               AND status = 'sent' AND COALESCE(external_id, '') = ''
+               AND COALESCE(proof_kind, '') = ''""",
+            (offer_id,),
+        ).fetchall()
+        return any(is_manual_channel(str(row["channel"] or "")) for row in rows)
 
 
 def release_uncertain_submission(
@@ -107,7 +106,7 @@ def withdraw_manual_application(handle: DatabaseHandle, offer_id: str) -> bool:
             (offer_id,),
         ).fetchall()
         if not rows or any(
-            row["channel"] not in MANUAL_APPLICATION_CHANNELS
+            not is_manual_channel(row["channel"])
             or row["external_id"]
             or row["proof_kind"]
             or row["status"] != "sent"

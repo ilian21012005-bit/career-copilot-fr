@@ -1,0 +1,9 @@
+Polices embarquées pour la compilation PDF Typst (portabilité complète sans polices système) :
+
+- Source Sans 3 Variable (SourceSans3-VF.ttf, SourceSans3-Italic-VF.ttf)
+  Auteur : Paul D. Hunt / Adobe
+  Licence : SIL Open Font License 1.1 (https://openfontlicense.org)
+
+- Source Serif 4 Variable (SourceSerif4-VF.ttf, SourceSerif4-Italic-VF.ttf)
+  Auteur : Frank Grießhammer / Adobe
+  Licence : SIL Open Font License 1.1 (https://openfontlicense.org)

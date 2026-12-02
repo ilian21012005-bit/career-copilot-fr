@@ -4,28 +4,45 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Callable
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from career_copilot.sources.deps import SourcesDeps
+from career_copilot.geo.distance import resolve_offer_location
+from career_copilot.net import NetworkPolicyError, public_network
+from career_copilot.profile import CandidateProfileConfig, load_profile
+from career_copilot.scoring.engine import evaluate
+from career_copilot.scoring.models import campaign_of
+from career_copilot.scoring.text import fold
+from career_copilot.sources.common import (
+    UA,
+    NormalizedOffer,
+    extract_department,
+    infer_fr_city,
+    stable_id,
+    strip_html,
+)
+from career_copilot.store import DatabaseHandle
+from career_copilot.store import offers as offers_store
 
 LOG = logging.getLogger("career_copilot.sources.importer")
 
-_FETCH_ERRORS = (OSError, RuntimeError, TimeoutError, ValueError)
+_FETCH_ERRORS = (NetworkPolicyError, OSError, RuntimeError, TimeoutError, ValueError)
 
 
 def infer_imported_contract(
     raw_contract: str,
     raw_title: str,
     raw_text: str,
-    cfg: Any,
-    fold_fn: Callable[[str], str],
+    cfg: CandidateProfileConfig,
 ) -> str:
     """Infer normalized contract type for a manually imported offer."""
     if raw_contract not in ("stage", "alternance", "job", "job_etudiant"):
-        folded_all = fold_fn(f"{raw_title} {raw_text[:600]}")
-        if any(k in folded_all for k in ("alternance", "apprentissage", "apprenti", "contrat pro")):
+        folded_all = fold(f"{raw_title} {raw_text[:600]}")
+        if any(
+            k in folded_all
+            for k in ("alternance", "alternant", "apprentissage", "apprenti", "contrat pro")
+        ):
             return "Alternance"
         if any(k in folded_all for k in ("stage", "stagiaire", "intern", "internship")):
             return "Stage"
@@ -43,15 +60,11 @@ def infer_imported_contract(
     return raw_contract
 
 
-def _fetch_remote_offer_text(
-    raw_url: str,
-    raw_title: str,
-    deps: SourcesDeps,
-) -> tuple[str, str]:
+def _fetch_remote_offer_text(raw_url: str, raw_title: str) -> tuple[str, str]:
     try:
-        status, body = deps.public_network.fetch(
+        status, body = public_network.fetch(
             raw_url,
-            headers={"User-Agent": deps.source_common.UA, "Accept": "text/html"},
+            headers={"User-Agent": UA, "Accept": "text/html"},
             timeout=10,
             max_bytes=1 * 1024 * 1024,
         )
@@ -61,44 +74,21 @@ def _fetch_remote_offer_text(
             if not title:
                 match = re.search(r"(?is)<title[^>]*>(.*?)</title>", html_str)
                 if match:
-                    title = deps.source_common.strip_html(match.group(1), limit=180)
-            text = deps.source_common.strip_html(html_str, limit=6000)
+                    title = strip_html(match.group(1), limit=180)
+            text = strip_html(html_str, limit=6000)
             return title, text
     except _FETCH_ERRORS as exc:
-        LOG.debug("Récupération distante ignorée (%s): %s", raw_url, exc)
+        LOG.debug("Récupération distante ignorée (%s): %s", raw_url, type(exc).__name__)
     return raw_title, ""
 
 
-def _resolve_offer_geo(
-    offer: Any,
-    raw_city: str,
-    cfg: Any,
-    deps: SourcesDeps,
+def import_offer_from_url_or_text(
+    payload: dict[str, Any],
     *,
-    use_network: bool,
-) -> None:
-    def _geocoder(city: str, dept: str = "") -> tuple[float, float] | None:
-        direct = deps.geo.geocode(city, dept, network=False)
-        if direct:
-            return direct
-        muni = deps.geo.geocode_municipality(city, network=use_network)
-        if muni and muni.get("lat") is not None:
-            return (float(muni["lat"]), float(muni["lon"]))
-        return None
-
-    deps.geo.resolve(offer, geocoder=_geocoder)
-    if offer.latitude is None and cfg.zones:
-        z0 = cfg.zones[0]
-        if not raw_city or deps.filters._fold(raw_city) == deps.filters._fold(
-            str(z0.get("name") or "")
-        ):
-            offer.latitude = float(z0["lat"])
-            offer.longitude = float(z0["lon"])
-            deps.geo.resolve(offer, geocoder=lambda _c, _d="": (offer.latitude, offer.longitude))
-
-
-def import_offer_from_url_or_text(payload: dict[str, Any], deps: SourcesDeps) -> dict[str, Any]:
-    """Import, geocode, validate, and score an offer submitted via URL, text, or bookmarklet."""
+    handle: DatabaseHandle,
+    profile_path: Path | None = None,
+) -> dict[str, Any]:
+    """Import, geocode offline, score, and persist an offer from URL, text, or bookmarklet."""
     if not isinstance(payload, dict):
         raise ValueError("Les données de l'offre doivent être un objet JSON.")
 
@@ -112,12 +102,15 @@ def import_offer_from_url_or_text(payload: dict[str, Any], deps: SourcesDeps) ->
     if raw_url:
         if len(raw_url) > 2048:
             raise ValueError("L'URL de l'offre est trop longue.")
-        scheme, host, _port, _path = deps.public_network.target(raw_url)
+        try:
+            scheme, host, _port, _path = public_network.target(raw_url)
+        except NetworkPolicyError as exc:
+            raise ValueError(f"URL refusée par la politique réseau : {exc}") from exc
         if scheme not in ("http", "https") or not host:
             raise ValueError("Une URL HTTP/HTTPS publique valide est requise.")
 
     if raw_url and not raw_text and bool(payload.get("fetch_remote", False)):
-        raw_title, raw_text = _fetch_remote_offer_text(raw_url, raw_title, deps)
+        raw_title, raw_text = _fetch_remote_offer_text(raw_url, raw_title)
 
     if not raw_title and raw_text:
         first_line = next((ln.strip() for ln in raw_text.splitlines() if len(ln.strip()) >= 4), "")
@@ -126,36 +119,60 @@ def import_offer_from_url_or_text(payload: dict[str, Any], deps: SourcesDeps) ->
         raise ValueError("Le titre de l'offre (ou le texte de l'annonce) est requis.")
 
     if not raw_city and (raw_title or raw_text):
-        inferred_city, _dept = deps.source_common.infer_fr_city(raw_title, raw_text)
+        inferred_city, _dept = infer_fr_city(raw_title, raw_text)
         if inferred_city:
             raw_city = inferred_city
 
-    cfg = deps.candidate_config.get_profile()
-    if not raw_city and cfg.zones:
-        raw_city = str(cfg.zones[0].get("name") or "")
+    cfg = load_profile(profile_path or (handle.data_dir / "candidate-profile.json"))
+    contract = infer_imported_contract(raw_contract, raw_title, raw_text, cfg)
+    fallback_zones = cfg.effective_job_zones if contract == "job_etudiant" else cfg.zones
+    if not raw_city and fallback_zones:
+        raw_city = str(fallback_zones[0].get("name") or "")
 
-    contract = infer_imported_contract(raw_contract, raw_title, raw_text, cfg, deps.filters._fold)
     company = raw_company or "Entreprise"
-    oid = deps.source_common.stable_id("manual", raw_url or f"{raw_title}|{company}|{raw_city}")
-    offer = deps.hw_offers.Offer(
+    oid = stable_id("manual", raw_url or f"{raw_title}|{company}|{raw_city}")
+    offer = NormalizedOffer(
         id=oid,
         url=raw_url or f"https://manual.local/offers/{oid}",
         title=raw_title[:200],
         company=company[:140],
         city=raw_city[:120],
-        department=deps.source_common.extract_department(raw_city),
+        department=extract_department(raw_city),
         contract=contract,
         posted_at=datetime.now().astimezone().strftime("%Y-%m-%d"),
         description=raw_text[:8000] or raw_title,
         missions=raw_text[:4000],
         apply_mode="manual",
+        source="manual",
     )
 
-    _resolve_offer_geo(offer, raw_city, cfg, deps, use_network=bool(payload.get("network", False)))
+    camp = campaign_of(offer, cfg=cfg)
+    zones = cfg.effective_job_zones if camp == "job" else cfg.zones
+    default_km = float(cfg.job_radius_km) if camp == "job" else 30.0
+    resolve_offer_location(
+        offer,
+        zones,
+        default_radius_km=default_km,
+        use_zone_radii=(bool(cfg.job_zones) if camp == "job" else True),
+    )
+    if offer.latitude is None and zones:
+        z0 = zones[0]
+        if not raw_city or fold(raw_city) == fold(str(z0.get("name") or "")):
+            fb_lat = float(z0["lat"])
+            fb_lon = float(z0["lon"])
+            offer.latitude = fb_lat
+            offer.longitude = fb_lon
+            resolve_offer_location(
+                offer,
+                zones,
+                default_radius_km=default_km,
+                use_zone_radii=(bool(cfg.job_zones) if camp == "job" else True),
+                geocoder=lambda _c, _d="": (fb_lat, fb_lon),
+            )
 
-    score_res = deps.scoring.evaluate(offer)
-    deps.hw_store.init()
-    deps.hw_store.save_offer(offer, score_res)
+    score_res = evaluate(offer, cfg=cfg)
+    handle.init()
+    offers_store.save_offer(handle, offer, score_res)
     return {
         "ok": True,
         "offer": {
@@ -165,7 +182,7 @@ def import_offer_from_url_or_text(payload: dict[str, Any], deps: SourcesDeps) ->
             "company": offer.company,
             "city": offer.city,
             "contract": offer.contract,
-            "campaign": deps.scoring.campaign_of(offer),
+            "campaign": camp,
             "zone": score_res.zone,
             "distance_km": score_res.distance_km,
             "location_status": score_res.location_status,

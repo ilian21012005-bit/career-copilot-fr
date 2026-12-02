@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from .availability import (
+    AVAILABILITY_SLOT_LABELS,
+    VALID_AVAILABILITY_SLOTS,
+    format_job_availability_cv,
+    format_job_availability_letter,
+    format_mobility_with_license,
+)
 from .model import (
-    BOT_DIR,
     DEFAULT_END_DATE,
     DEFAULT_JOB_RADIUS_KM,
     DEFAULT_PROFILE_PATH,
@@ -53,7 +59,7 @@ from .validation import (
 )
 
 __all__ = [
-    "BOT_DIR",
+    "AVAILABILITY_SLOT_LABELS",
     "DEFAULT_END_DATE",
     "DEFAULT_JOB_RADIUS_KM",
     "DEFAULT_PROFILE_PATH",
@@ -77,11 +83,15 @@ __all__ = [
     "PROFILE_PATH_ENV",
     "SCHEMA_VERSION",
     "STANDALONE_ENV",
+    "VALID_AVAILABILITY_SLOTS",
     "CandidateProfileConfig",
     "build_config_from_normalized",
     "build_example_profile_v2",
     "compute_contract_exclusions",
     "default_unconfigured",
+    "format_job_availability_cv",
+    "format_job_availability_letter",
+    "format_mobility_with_license",
     "get_profile",
     "is_standalone_mode",
     "is_v1_payload",

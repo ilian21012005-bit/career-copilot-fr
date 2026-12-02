@@ -10,11 +10,11 @@ import logging
 import re
 import shutil
 import subprocess
-import tempfile
-from collections.abc import Callable
 from typing import Any
 
-from career_copilot.sources.deps import SourcesDeps
+from career_copilot.profile.presets_access import get_presets_module
+from career_copilot.scoring.text import fold
+from career_copilot.sources.common import infer_fr_city
 
 LOG = logging.getLogger("career_copilot.sources.cv_parser")
 
@@ -38,47 +38,66 @@ _NAME_NOISE_WORDS: tuple[str, ...] = (
 )
 
 
+_MAX_PDF_PAGES = 15
+_MAX_EXTRACTED_CHARS = 35_000
+
+
 def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
-    """Extract text locally from PDF bytes via ``pdftotext``, ``pypdf``, or literal fallback."""
+    """Extract text locally from PDF bytes via ``pypdf``, ``pdftotext``, or literal fallback."""
     if not pdf_bytes or not pdf_bytes.startswith(b"%PDF"):
         raise ValueError("Le fichier fourni n'est pas un document PDF valide.")
     if len(pdf_bytes) > 5 * 1024 * 1024:
         raise ValueError("Le PDF dépasse la taille maximale autorisée (5 Mo).")
 
-    pdftotext_bin = shutil.which("pdftotext")
-    if pdftotext_bin:
-        with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as tmp_pdf:
-            tmp_pdf.write(pdf_bytes)
-            tmp_pdf.flush()
-            res = subprocess.run(  # noqa: S603
-                [pdftotext_bin, "-enc", "UTF-8", tmp_pdf.name, "-"],
-                capture_output=True,
-                text=True,
-                timeout=10,
-                check=False,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                return res.stdout.strip()
     try:
         pypdf = importlib.import_module("pypdf")
+        pypdf_errors = getattr(pypdf, "errors", None)
+        pypdf_err_cls = getattr(pypdf_errors, "PyPdfError", RuntimeError)
+        try:
+            reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
+            chunks: list[str] = []
+            total_len = 0
+            for page in reader.pages[:_MAX_PDF_PAGES]:
+                piece = page.extract_text() or ""
+                if piece:
+                    chunks.append(piece)
+                    total_len += len(piece)
+                    if total_len >= _MAX_EXTRACTED_CHARS:
+                        break
+            extracted = "\n".join(chunks)[:_MAX_EXTRACTED_CHARS].strip()
+            if extracted:
+                return extracted
+        except (pypdf_err_cls, OSError, RuntimeError, TypeError, ValueError) as exc:
+            LOG.debug("Extraction pypdf impossible: %s", type(exc).__name__)
+    except ImportError as exc:
+        LOG.debug("Extraction pypdf indisponible: %s", type(exc).__name__)
 
-        reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-        return "\n".join((page.extract_text() or "") for page in reader.pages).strip()
-    except (ImportError, OSError, RuntimeError, TypeError, ValueError) as exc:
-        LOG.debug("Extraction pypdf indisponible: %s", exc)
+    pdftotext_bin = shutil.which("pdftotext")
+    if pdftotext_bin:
+        res = subprocess.run(  # noqa: S603
+            [pdftotext_bin, "-l", str(_MAX_PDF_PAGES), "-enc", "UTF-8", "-", "-"],
+            input=pdf_bytes,
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+        if res.returncode == 0 and res.stdout:
+            decoded = res.stdout[: 64 * 1024].decode("utf-8", errors="replace").strip()
+            if decoded:
+                return decoded[:_MAX_EXTRACTED_CHARS]
 
-    chunks = re.findall(rb"\(([^()\\]{3,200})\)", pdf_bytes)
-    decoded = " ".join(c.decode("latin-1", errors="ignore") for c in chunks)
-    return decoded.strip()
+    raw_chunks = re.findall(rb"\(([^()\\]{3,200})\)", pdf_bytes[: 512 * 1024])
+    return " ".join(c.decode("latin-1", errors="ignore") for c in raw_chunks[:500])[
+        :_MAX_EXTRACTED_CHARS
+    ].strip()
 
 
 def detect_preset_and_skills(
     folded_text: str,
     preset_hint: str,
-    presets_mod: Any,
-    fold_fn: Callable[[str], str],
 ) -> tuple[str, list[str]]:
     """Detect the closest career preset and owned skills strictly from CV text."""
+    presets_mod = get_presets_module()
     best_preset_id = (
         preset_hint if preset_hint in presets_mod.CAREER_PRESETS else presets_mod.DEFAULT_PRESET_ID
     )
@@ -87,7 +106,7 @@ def detect_preset_and_skills(
     for pid, preset_obj in presets_mod.CAREER_PRESETS.items():
         hits: list[str] = []
         for sk in preset_obj.skills_weights:
-            sk_f = fold_fn(sk)
+            sk_f = fold(sk)
             if sk_f and re.search(rf"(?<![a-z0-9]){re.escape(sk_f)}(?![a-z0-9])", folded_text):
                 hits.append(sk)
         matched_skills_by_preset[pid] = sorted(dict.fromkeys(hits))
@@ -97,14 +116,14 @@ def detect_preset_and_skills(
     return best_preset_id, matched_skills_by_preset.get(best_preset_id, [])
 
 
-def _extract_candidate_name(lines: list[str], fold_fn: Callable[[str], str]) -> str:
+def _extract_candidate_name(lines: list[str]) -> str:
     for ln in lines[:6]:
         if (
             "@" not in ln
             and not re.search(r"\d{2}", ln)
             and 2 <= len(ln.split()) <= 4
             and len(ln) <= 60
-            and not any(w in fold_fn(ln) for w in _NAME_NOISE_WORDS)
+            and not any(w in fold(ln) for w in _NAME_NOISE_WORDS)
         ):
             return ln
     return ""
@@ -131,7 +150,6 @@ def _extract_facts(lines: list[str], email: str, phone: str) -> list[str]:
 
 
 def parse_cv_to_profile_draft(
-    deps: SourcesDeps,
     *,
     raw_text: str = "",
     pdf_base64: str = "",
@@ -161,15 +179,12 @@ def parse_cv_to_profile_draft(
     github = github_m.group(0).replace("http://", "https://").rstrip("/") if github_m else ""
 
     lines = [re.sub(r"\s+", " ", ln).strip() for ln in text.splitlines() if ln.strip()]
-    fold_fn = deps.filters._fold
-    folded_text = fold_fn(text)
-    name = _extract_candidate_name(lines, fold_fn)
+    folded_text = fold(text)
+    name = _extract_candidate_name(lines)
     level = _extract_level(folded_text)
-    best_preset_id, detected_skills = detect_preset_and_skills(
-        folded_text, preset_hint, deps.presets, fold_fn
-    )
+    best_preset_id, detected_skills = detect_preset_and_skills(folded_text, preset_hint)
     facts = _extract_facts(lines, email, phone)
-    inferred_city, _ = deps.source_common.infer_fr_city(text[:400], text[:2000])
+    inferred_city, _ = infer_fr_city(text[:400], text[:2000])
 
     return {
         "ok": True,

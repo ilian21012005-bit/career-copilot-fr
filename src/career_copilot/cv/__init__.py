@@ -2,14 +2,6 @@
 
 from __future__ import annotations
 
-from career_copilot.cv.render import (
-    CvDeps,
-    build_pdf_for_offer,
-    pdf_page_count,
-    render_cv_document,
-    render_html,
-    render_html_compact,
-)
 from career_copilot.cv.sections import (
     escape_html,
     filter_skill_block_items,
@@ -54,9 +46,7 @@ __all__ = [
     "GUARDRAIL_FACT_PREFIXES",
     "MONTHS_SHORT_FR",
     "UPPER_ACRONYMS",
-    "CvDeps",
     "Track",
-    "build_pdf_for_offer",
     "detect_track",
     "escape_html",
     "filter_skill_block_items",
@@ -67,15 +57,11 @@ __all__ = [
     "offer_blob",
     "offer_owned_keywords",
     "parse_date_safe",
-    "pdf_page_count",
     "pretty_skill",
     "render_availability_box",
-    "render_cv_document",
     "render_education",
     "render_experiences",
     "render_header",
-    "render_html",
-    "render_html_compact",
     "render_projects",
     "render_skills_section",
     "render_v1_facts",

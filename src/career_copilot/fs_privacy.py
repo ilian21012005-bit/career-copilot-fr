@@ -8,6 +8,14 @@ import tempfile
 from pathlib import Path
 
 
+def _mkdir_private(node: Path) -> None:
+    if node.is_symlink():
+        raise ValueError("Répertoire privé symbolique interdit")
+    node.mkdir(parents=False, exist_ok=True, mode=0o700)
+    if os.name != "nt":
+        node.chmod(0o700)
+
+
 def ensure_private_directory(path: Path, *, trusted_root: Path | None = None) -> None:
     """Create and restrict a directory tree to owner-only access (0700)."""
     target = path.absolute()
@@ -19,17 +27,11 @@ def ensure_private_directory(path: Path, *, trusted_root: Path | None = None) ->
             raise ValueError("Chemin privé hors de la racine autorisée") from exc
         if ".." in relative.parts:
             raise ValueError("Chemin privé invalide")
-        if root.is_symlink():
-            raise ValueError("Répertoire racine symbolique interdit")
         current = root
-        for component in (None, *relative.parts):
-            if component is not None:
-                current = current / component
-            if current.is_symlink():
-                raise ValueError("Répertoire privé symbolique interdit")
-            current.mkdir(parents=False, exist_ok=True, mode=0o700)
-            if os.name != "nt":
-                current.chmod(0o700)
+        _mkdir_private(current)
+        for component in relative.parts:
+            current = current / component
+            _mkdir_private(current)
         return
 
     missing: list[Path] = []
@@ -42,11 +44,8 @@ def ensure_private_directory(path: Path, *, trusted_root: Path | None = None) ->
     if probe.is_symlink():
         raise ValueError("Répertoire privé symbolique interdit")
     for directory in reversed(missing):
-        directory.mkdir(parents=False, exist_ok=True, mode=0o700)
-        if os.name != "nt":
-            directory.chmod(0o700)
-    if target.is_symlink():
-        raise ValueError("Répertoire privé symbolique interdit")
+        _mkdir_private(directory)
+    _mkdir_private(target)
 
 
 def protect_private_file(path: Path, *, trusted_root: Path | None = None) -> None:
@@ -70,17 +69,20 @@ def write_private_bytes(
     ensure_private_directory(path.parent, trusted_root=trusted_root)
     parent = path.parent.absolute()
     fd, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=parent)
+    fd_open = True
     try:
         if os.name != "nt":
             os.fchmod(fd, 0o600)
         with os.fdopen(fd, "wb") as stream:
+            fd_open = False
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
         os.replace(temporary, path)
     except BaseException:
-        with contextlib.suppress(OSError):
-            os.close(fd)
+        if fd_open:
+            with contextlib.suppress(OSError):
+                os.close(fd)
         with contextlib.suppress(OSError):
             os.unlink(temporary)
         raise

@@ -9,7 +9,12 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
-from career_copilot.profile.model import MAX_URL_LEN, default_job_availability
+from career_copilot.profile.availability import VALID_AVAILABILITY_SLOTS
+from career_copilot.profile.model import (
+    MAX_URL_LEN,
+    default_document_prefs,
+    default_job_availability,
+)
 from career_copilot.profile.presets_access import get_presets_module
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -259,12 +264,21 @@ def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
         return defaults
     if not isinstance(raw_avail, Mapping):
         raise ValueError("Le champ « job_availability » doit être un objet JSON.")
+    exclude_sunday = require_bool(
+        raw_avail.get("exclude_sunday"),
+        "job_availability.exclude_sunday",
+        default=bool(defaults["exclude_sunday"]),
+    )
+    raw_slots = validate_string_list(
+        raw_avail.get("slots"),
+        "job_availability.slots",
+        max_items=len(VALID_AVAILABILITY_SLOTS),
+        max_item_len=32,
+    )
+    valid_set = set(VALID_AVAILABILITY_SLOTS)
+    slots = [s for s in raw_slots if s in valid_set and (not exclude_sunday or s != "dimanche")]
     return {
-        "exclude_sunday": require_bool(
-            raw_avail.get("exclude_sunday"),
-            "job_availability.exclude_sunday",
-            default=bool(defaults["exclude_sunday"]),
-        ),
+        "exclude_sunday": exclude_sunday,
         "part_time_only": require_bool(
             raw_avail.get("part_time_only"),
             "job_availability.part_time_only",
@@ -294,7 +308,98 @@ def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
             max_items=40,
             max_item_len=80,
         ),
+        "slots": slots,
+        "flexible_with_timetable": require_bool(
+            raw_avail.get("flexible_with_timetable"),
+            "job_availability.flexible_with_timetable",
+            default=False,
+        ),
+        "availability_note": require_str(
+            raw_avail.get("availability_note", ""),
+            "job_availability.availability_note",
+            max_len=240,
+        ),
     }
+
+
+def validate_document_prefs(raw_prefs: Any) -> dict[str, Any]:
+    defaults = default_document_prefs()
+    if raw_prefs is None:
+        return defaults
+    if not isinstance(raw_prefs, Mapping):
+        raise ValueError("Le champ « document_prefs » doit être un objet JSON.")
+    tpl = require_str(
+        raw_prefs.get("cv_template", defaults["cv_template"]), "cv_template", max_len=40
+    )
+    if tpl not in {"bicolonne_fr", "classique_fr", "moderne_ats", "academique_stage"}:
+        tpl = str(defaults["cv_template"])
+    tone = require_str(
+        raw_prefs.get("letter_tone", defaults["letter_tone"]), "letter_tone", max_len=24
+    )
+    if tone not in {"formel", "dynamique", "direct"}:
+        tone = str(defaults["letter_tone"])
+    start_mode = require_str(
+        raw_prefs.get("letter_start_mode", defaults["letter_start_mode"]),
+        "letter_start_mode",
+        max_len=24,
+    )
+    if start_mode not in {"dates", "immediate", "flexible"}:
+        start_mode = str(defaults["letter_start_mode"])
+    return {
+        "cv_template": tpl,
+        "cv_headline": require_str(raw_prefs.get("cv_headline", ""), "cv_headline", max_len=280),
+        "cv_qualities": validate_string_list(
+            raw_prefs.get("cv_qualities"),
+            "document_prefs.cv_qualities",
+            max_items=8,
+            max_item_len=50,
+        ),
+        "cv_show_keywords": require_bool(
+            raw_prefs.get("cv_show_keywords"),
+            "document_prefs.cv_show_keywords",
+            default=True,
+        ),
+        "cv_show_qualities": require_bool(
+            raw_prefs.get("cv_show_qualities"),
+            "document_prefs.cv_show_qualities",
+            default=True,
+        ),
+        "letter_tone": tone,
+        "letter_start_mode": start_mode,
+        "letter_closing_note": require_str(
+            raw_prefs.get("letter_closing_note", ""),
+            "document_prefs.letter_closing_note",
+            max_len=240,
+        ),
+    }
+
+
+def validate_educations(raw_edus: Any) -> list[dict[str, Any]]:
+    if raw_edus is None:
+        return []
+    if not is_list_like(raw_edus) or len(raw_edus) > 6:
+        raise ValueError("Le champ « educations » doit être une liste (max 6).")
+    out: list[dict[str, Any]] = []
+    for idx, item in enumerate(raw_edus):
+        if not isinstance(item, Mapping):
+            raise ValueError(f"educations[{idx}] doit être un objet JSON.")
+        out.append(
+            {
+                "degree": require_str(
+                    item.get("degree", ""), f"educations[{idx}].degree", max_len=160
+                ),
+                "school": require_str(
+                    item.get("school", ""), f"educations[{idx}].school", max_len=160
+                ),
+                "period": require_str(
+                    item.get("period", ""), f"educations[{idx}].period", max_len=80
+                ),
+                "details": require_str(
+                    item.get("details", ""), f"educations[{idx}].details", max_len=240
+                ),
+            }
+        )
+    return out
 
 
 def validate_job_zones(

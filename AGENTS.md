@@ -20,15 +20,15 @@ Développer et maintenir **career-copilot-fr**, copilote open source, local et z
 
 ```bash
 # Tests du package src/career_copilot/
-PYTHONPATH=src python -m unittest discover -s tests -t . -q
+DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run pytest -q
 
-# Suite legacy bot/ (compatibilité Phase A)
-cd bot
-DISABLE_AI=1 AI_LOCAL_ENABLED=0 AI_GEMINI_ENABLED=0 AI_OPENROUTER_ENABLED=0 \
-  python -m unittest discover -s tests -t . -q
+# Qualité statique & typage
+uv run ruff check src tests scripts
+uv run ruff format --check src tests scripts
+uv run ty check src
 
-# Qualité statique
-ruff check src tests
+# Vérification export zero-PII
+DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run python scripts/verify_oss_export.py --source .
 ```
 
 ## Langue

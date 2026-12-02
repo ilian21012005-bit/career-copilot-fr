@@ -115,7 +115,13 @@ def merge_partial_payload(
         merged.pop("zones", None)
 
     for key, value in incoming.items():
-        if key in {"candidate", "preferences", "job_availability"} and isinstance(value, Mapping):
+        if key in {
+            "candidate",
+            "preferences",
+            "job_availability",
+            "document_prefs",
+            "job_profile",
+        } and isinstance(value, Mapping):
             existing_sub = merged.get(key)
             sub_dict = dict(existing_sub) if isinstance(existing_sub, Mapping) else {}
             sub_dict.update(value)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -258,6 +259,98 @@ def register_application_and_ops_routes(
     )
 
 
+_PWA_MANIFEST: dict[str, Any] = {
+    "name": "Career Copilot FR",
+    "short_name": "Career Copilot",
+    "description": "Copilote mobile-first et zero-PII pour stages, alternances et jobs étudiants.",
+    "start_url": "/",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f6f3ee",
+    "theme_color": "#1e3a5f",
+    "lang": "fr",
+    "icons": [
+        {
+            "src": "/static/icon.svg",
+            "sizes": "any",
+            "type": "image/svg+xml",
+            "purpose": "any maskable",
+        }
+    ],
+    "share_target": {
+        "action": "/share",
+        "method": "GET",
+        "params": {"title": "title", "text": "text", "url": "url"},
+    },
+}
+
+_PWA_SERVICE_WORKER_JS = """const CACHE_NAME = "career-copilot-shell-v5";
+self.addEventListener("install", () => self.skipWaiting());
+self.addEventListener("activate", (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+self.addEventListener("fetch", (event) => {
+  const url = new URL(event.request.url);
+  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+    return;
+  }
+  event.respondWith(
+    fetch(event.request)
+      .then((res) => {
+        if (res.ok && url.pathname.startsWith("/static/")) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+        }
+        return res;
+      })
+      .catch(() => caches.match(event.request))
+  );
+});
+"""
+
+
+def _register_pwa_routes(
+    app: Any,
+    *,
+    index_file: Path,
+    html_response_cls: Any | None,
+    response_cls: Any | None,
+) -> None:
+    if response_cls is not None:
+
+        @app.get("/manifest.webmanifest", include_in_schema=False)
+        def pwa_manifest() -> Any:
+            return response_cls(
+                content=json.dumps(_PWA_MANIFEST, ensure_ascii=False),
+                media_type="application/manifest+json",
+            )
+
+        @app.get("/sw.js", include_in_schema=False)
+        def pwa_service_worker() -> Any:
+            return response_cls(
+                content=_PWA_SERVICE_WORKER_JS,
+                media_type="application/javascript",
+            )
+
+    if html_response_cls is not None:
+
+        @app.get("/", response_class=html_response_cls, include_in_schema=False)
+        @app.get("/share", response_class=html_response_cls, include_in_schema=False)
+        def index_page() -> str:
+            if index_file.is_file():
+                return index_file.read_text(encoding="utf-8")
+            return "<!doctype html><html><body><h1>Career Copilot</h1></body></html>"
+
+        @app.get("/favicon.ico", status_code=204, include_in_schema=False)
+        def favicon_empty() -> None:
+            return None
+
+
 def register_setup_and_web_routes(
     app: Any,
     service: CareerApiService,
@@ -266,8 +359,9 @@ def register_setup_and_web_routes(
     http_exception_cls: type[Exception],
     web_root: Path,
     html_response_cls: Any | None = None,
+    response_cls: Any | None = None,
 ) -> None:
-    """Bind profile setup routes and optional standalone web UI entrypoint."""
+    """Bind profile setup routes, PWA assets, and optional standalone web UI entrypoint."""
 
     @app.get(
         "/api/v1/setup",
@@ -295,11 +389,9 @@ def register_setup_and_web_routes(
                 code="invalid_profile",
             ) from exc
 
-    if html_response_cls is not None:
-        index_file = web_root / "templates" / "index.html"
-
-        @app.get("/", response_class=html_response_cls, include_in_schema=False)
-        def index_page() -> str:
-            if index_file.is_file():
-                return index_file.read_text(encoding="utf-8")
-            return "<!doctype html><html><body><h1>Career Copilot</h1></body></html>"
+    _register_pwa_routes(
+        app,
+        index_file=web_root / "templates" / "index.html",
+        html_response_cls=html_response_cls,
+        response_cls=response_cls,
+    )

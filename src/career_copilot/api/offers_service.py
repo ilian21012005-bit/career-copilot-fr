@@ -23,7 +23,15 @@ from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
 
 _URL_RE = re.compile(r"https?://[^\s<>'\"()]+", re.IGNORECASE)
-_ALTERNANCE_TOKENS = ("alternance", "apprentissage", "professionnalisation", "contrat pro")
+_ALTERNANCE_TOKENS = (
+    "alternance",
+    "alternant",
+    "apprentissage",
+    "apprenti",
+    "professionnalisation",
+    "contrat pro",
+)
+_INTERN_RE = re.compile(r"\bintern(?:ship)?\b", re.IGNORECASE)
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -52,7 +60,8 @@ def classify_offer_track(contract: str, title: str) -> tuple[bool, bool]:
         return False, True
     if "job" in contract.lower():
         return False, False
-    return ("stage" in blob or "stagiaire" in blob), False
+    is_stage = "stage" in blob or "stagiaire" in blob or bool(_INTERN_RE.search(blob))
+    return is_stage, False
 
 
 def extract_ats_url(partner_url: str | None, notes: str) -> str | None:
@@ -144,6 +153,8 @@ def list_offers(
     exact_company: bool | None = None,
     min_score: int | None = None,
     zone: str | None = None,
+    location: str | None = None,
+    sort: str | None = None,
     eligible: bool = False,
     limit: int = 50,
     offset: int = 0,
@@ -155,11 +166,13 @@ def list_offers(
         status=status,
         min_score=int(min_score) if min_score is not None else 0,
         zone=zone,
+        location=location,
         eligible=eligible,
         track=track,
         company=company,
         exact_company=bool(exact_company),
         q=q,
+        sort=sort,
         limit=bounded_limit,
         offset=bounded_offset,
     )
@@ -252,6 +265,37 @@ def get_offer_cv_pdf(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> t
             safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
             return safe.read_bytes(), f"cv-{safe_id}.pdf"
     raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
+
+
+def get_offer_dossier_json(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> dict[str, Any]:
+    """Return persisted `dossier.json` for an offer or synthesize its safe metadata dossier."""
+    row = offers_store.get(handle, offer_id)
+    if row is None:
+        raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
+    kit = kits_store.kit_for(handle, offer_id)
+    if kit and kit.get("dossier_path"):
+        safe = _safe_data_file(data_dir, Path(str(kit["dossier_path"])))
+        if safe is not None and safe.suffix.lower() == ".json":
+            try:
+                loaded = json.loads(safe.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    return loaded
+            except (OSError, ValueError):
+                pass
+    return {
+        "offer_id": str(row["id"]),
+        "url": str(row["url"] or ""),
+        "title": str(row["title"] or ""),
+        "company": str(row["company"] or ""),
+        "city": str(row["city"] or ""),
+        "contract": str(row["contract"] or ""),
+        "score": int(row["score"] or 0),
+        "status": str(row["status"] or ""),
+        "reasons": decode_json_list(row["reasons"]),
+        "gaps": decode_json_list(row["gaps"]),
+        "has_cv": bool(kit and _has_safe_kit_file(data_dir, kit.get("cv_path"))),
+        "has_letter": bool(kit and _has_safe_kit_file(data_dir, kit.get("letter_path"))),
+    }
 
 
 def _has_safe_kit_file(data_dir: Path, raw_value: Any) -> bool:

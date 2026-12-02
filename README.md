@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/ilian21012005-bit/career-copilot-fr/actions/workflows/ci.yml/badge.svg)](https://github.com/ilian21012005-bit/career-copilot-fr/actions/workflows/ci.yml)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/downloads/)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)
 [![Zero-PII](https://img.shields.io/badge/privacy-zero--PII-0f766e.svg)](SECURITY.md)
 [![FastAPI + SQLite FTS5](https://img.shields.io/badge/stack-FastAPI%20%2B%20SQLite%20WAL%20FTS5-1d4ed8.svg)](ARCHITECTURE.md)
 
@@ -24,8 +24,10 @@ flowchart LR
 - **Package autonome `src/career_copilot`** : CLI (`career-copilot`), API FastAPI (`career-copilot-api`), SQLite WAL + FTS5, et moteur de scoring déterministe.
 - **Double périmètre géographique & disponibilités job étudiant** : séparation stricte entre `zones` (Stage / Alternance) et `job_zones` (Job étudiant, avec repli sur `zones` si absent), plus filtrage `job_availability` (`exclude_sunday`, `part_time_only`, `max_weekly_hours`, `exclude_long_weekday_shifts`).
 - **Base SQLite WAL + FTS5 versionnée** : connexion privée `0600`/`0700`, refus des liens symboliques, migrations idempotentes pilotées par `PRAGMA user_version` et recherche plein texte FTS5.
-- **API HTTP FastAPI + Interface Web stricte CSP** : factory `create_app()`, authentification constante (`Bearer` / `Basic`), `/healthz`, endpoints `/api/v1/*`, génération de kits PDF/lettres (`WeasyPrint >= 70.0`) et récapitulatif HTML + texte.
-- **Profil candidat v2 zero-PII** : validation stricte, rétrocompatibilité v1, écriture atomique `0600`, aucun fait inventé.
+- **API HTTP FastAPI + Moteur PDF Typst natif** : factory `create_app()`, authentification locale par code `#code` / Bearer, 4 modèles CV ATS français (`classique_fr`, `bicolonne_fr`, `moderne_ats`, `academique_stage`) avec aperçu A4 PNG en direct, compilés sans Pango/GTK via `typst` et vérifiés par `pypdf`, plus Pont IA zero-PII & BYOK/Ollama optionnel (`DISABLE_AI=1` par défaut).
+- **Serveur MCP local & Extension ATS Co-pilot** : serveur stdio `career-copilot-mcp` (lecture/préparation locale sans exposition réseau) et extension navigateur MV3 (`extension/`) de pré-remplissage HITL sans envoi automatique.
+- **Profil candidat v2 zero-PII & Mode démo instantané** : validation stricte, rétrocompatibilité v1, écriture atomique `0600`, aucun fait inventé, et bac à sable fictif prêt en 1 commande (`career-copilot demo`).
+- **Interface Éditoriale React 19 + Tailwind v4 CSP stricte** : design « Instrument Éditorial Français » (polices auto-hébergées `Newsreader` & `IBM Plex`, mode clair papier + thème sombre encre, 0 CDN, 0 style inline) servi directement depuis `/static/assets/`.
 
 ## Démarrage rapide
 
@@ -45,10 +47,17 @@ uv run career-copilot --data-dir ./tmp-data init-example
 uv run career-copilot --data-dir ./tmp-data health
 ```
 
-### 2. Serveur API & Interface Web FastAPI
+### 2. Mode démo instantané ou serveur API FastAPI
 
 ```bash
-CAREER_COPILOT_DATA_DIR=./tmp-data uv run career-copilot-api
+# Essayer immédiatement avec 8 offres fictives et 2 kits CV/Lettre Typst pré-générés
+uv run career-copilot demo
+
+# Ou lancer votre espace réel en 1 clic (radar continu + bascule auto de port + navigateur)
+uv run career-copilot start
+
+# Ou démarrer explicitement le serveur HTTP sur 127.0.0.1:8765
+uv run career-copilot serve --open
 # Interface Web & OpenAPI disponibles uniquement sur http://127.0.0.1:8765
 ```
 
@@ -74,17 +83,36 @@ Conteneur non-root (`10001:10001`), système de fichiers `read_only: true`, `cap
 
 ```bash
 uv run ruff format --check src tests scripts
-uv run ruff check src tests scripts bot
+uv run ruff check src tests scripts
 uv run ty check src
 DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run pytest -q
 python3 scripts/verify_oss_export.py --source .
 ```
+
+## Modes d'utilisation & Journée type
+
+`career-copilot-fr` gère **Stage**, **Alternance** et **Job étudiant** ensemble ou **de façon totalement indépendante** :
+
+- **Stage seul** : cochez uniquement `Stage` dans **Profil & Sources**, renseignez vos dates/semaines de convention et vos villes cibles. Les offres d'alternance et de job étudiant sont automatiquement écartées.
+- **Alternance seule** : cochez uniquement `Alternance`. La Bonne Alternance (en mode OSS non lucratif), Choisir le Service Public, les tableaux ATS publics et France Travail (si configuré) collectent uniquement des alternances.
+- **Job étudiant seul** : sélectionnez le mode rapide *Job étudiant seul* (ou cochez uniquement `Job étudiant`), définissez vos zones de proximité (`job_zones`, ex. 10–15 km du campus) et vos disponibilités horaires (temps partiel, sans dimanche, plafond hebdomadaire).
+- **Combiné (ex. Stage + Job étudiant ou les 3 filières)** : chaque filière garde ses propres règles de scoring, son double périmètre géographique (`zones` pour Stage/Alternance, `job_zones` pour Job étudiant) et ses filtres dédiés dans **Offres & Prospection**.
+
+### Journée type (15 min / jour)
+
+1. **Collecte automatique ou manuelle** : cliquez sur *Lancer une découverte* (ou planifiez `career-copilot daemon`), collez une annonce trouvée ailleurs via *Importer une offre*, ou prospectez des entreprises actives via *Prospection SIRENE*.
+2. **Tri par filière** : filtrez par `Stage`, `Alternance` ou `Job étudiant` et ouvrez les offres au meilleur score dans le tiroir latéral.
+3. **Génération du dossier ATS 1 page** : choisissez un modèle CV Typst (`classique_fr`, `bicolonne_fr`, `moderne_ats`, `academique_stage`), contrôlez l'aperçu A4, ajustez la lettre si besoin puis téléchargez `CV PDF` + `Lettre PDF`.
+4. **Envoi & suivi J+7** : postulez sur le portail recruteur, cliquez sur *Déclarer envoyée (Suivi J+7)* dans le tiroir, puis suivez vos réponses, entretiens (avec brief dédié) et relances dans **Suivi & Relances**.
 
 ## Documentation
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — découpage des packages, schéma SQLite WAL/FTS5 et contrat API.
 - [RUNBOOK.md](RUNBOOK.md) — exploitation locale, migrations, Docker et sauvegardes.
 - [SECURITY.md](SECURITY.md) — politique de divulgation et garanties de sécurité zero-PII.
-- [CONTRIBUTING.md](CONTRIBUTING.md) — guide de contribution et vérifications obligatoires.
-- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0`, `v3.1.0`).
+- [CONTRIBUTING.md](CONTRIBUTING.md) — guide de contribution, CLA et vérifications obligatoires.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — code de conduite de la communauté.
+- [NOTICE](NOTICE) & [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — licence AGPL-3.0, double licence et attributions tierces (OFL / Etalab 2.0).
+- [extension/README.md](extension/README.md) — installation locale de l'extension navigateur Co-pilot ATS (Chrome / Firefox).
+- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v5.4.0`).
 - [AGENTS.md](AGENTS.md) — règles d'ingénierie et garde-fous pour les agents.

@@ -10,11 +10,12 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from career_copilot.paths import PROFILE_FILENAME, default_data_dir
+from career_copilot.profile.availability import default_document_prefs, default_job_availability
 from career_copilot.profile.presets_access import get_presets_module
 
 JOB_ROOT = Path(__file__).resolve().parents[3]
-BOT_DIR = JOB_ROOT / "bot"
-DEFAULT_PROFILE_PATH = BOT_DIR / "data" / "candidate-profile.json"
+DEFAULT_PROFILE_PATH = default_data_dir() / PROFILE_FILENAME
 PROFILE_PATH_ENV = "CANDIDATE_PROFILE_PATH"
 STANDALONE_ENV = "STANDALONE_CAREER_MODE"
 
@@ -39,18 +40,6 @@ MAX_CUSTOM_QUERIES = 60
 MAX_CUSTOM_EXCLUDES = 80
 MAX_URL_LEN = 300
 DEFAULT_MAX_WEEKLY_HOURS = 24
-
-
-def default_job_availability() -> dict[str, Any]:
-    """Return default student-job availability constraints."""
-    return {
-        "exclude_sunday": False,
-        "part_time_only": True,
-        "allow_seasonal_full_time": True,
-        "max_weekly_hours": DEFAULT_MAX_WEEKLY_HOURS,
-        "exclude_long_weekday_shifts": False,
-        "extra_reject_keywords": [],
-    }
 
 
 _ALTERNANCE_TOKENS: tuple[str, ...] = (
@@ -78,15 +67,17 @@ _JOB_ONLY_EXCLUDE_TITLE_TOKENS: tuple[str, ...] = (
 def profile_path(
     path: Path | str | None = None,
     *,
-    default_path: Path = DEFAULT_PROFILE_PATH,
+    default_path: Path | None = None,
 ) -> Path:
-    """Resolve candidate profile path (explicit arg > env > default)."""
+    """Resolve candidate profile path (explicit arg > env > XDG default)."""
     if path is not None:
         return Path(path)
     env_value = os.getenv(PROFILE_PATH_ENV, "").strip()
     if env_value:
         return Path(env_value).expanduser()
-    return default_path
+    if default_path is not None and default_path != DEFAULT_PROFILE_PATH:
+        return default_path
+    return default_data_dir() / PROFILE_FILENAME
 
 
 def is_standalone_mode(
@@ -162,9 +153,11 @@ class CandidateProfileConfig:
     custom_exclude_keywords: tuple[str, ...]
     experiences: tuple[dict[str, Any], ...] = ()
     projects: tuple[dict[str, Any], ...] = ()
+    educations: tuple[dict[str, Any], ...] = ()
     job_profile: dict[str, Any] | None = None
     job_zones: tuple[dict[str, Any], ...] = ()
     job_availability: dict[str, Any] | None = None
+    document_prefs: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         if self.job_profile is None:
@@ -179,6 +172,8 @@ class CandidateProfileConfig:
             )
         if self.job_availability is None:
             object.__setattr__(self, "job_availability", default_job_availability())
+        if self.document_prefs is None:
+            object.__setattr__(self, "document_prefs", default_document_prefs())
 
     @property
     def effective_job_zones(self) -> tuple[dict[str, Any], ...]:
@@ -264,9 +259,11 @@ class CandidateProfileConfig:
             },
             "experiences": [copy.deepcopy(exp) for exp in self.experiences],
             "projects": [copy.deepcopy(proj) for proj in self.projects],
+            "educations": [copy.deepcopy(edu) for edu in self.educations],
             "job_profile": copy.deepcopy(self.job_profile),
             "job_zones": [dict(z) for z in self.job_zones],
             "job_availability": copy.deepcopy(self.job_availability),
+            "document_prefs": copy.deepcopy(self.document_prefs),
         }
 
 
@@ -332,11 +329,13 @@ def build_config_from_normalized(
         custom_exclude_keywords=tuple(prefs["custom_exclude_keywords"]),
         experiences=tuple(copy.deepcopy(x) for x in (normalized.get("experiences") or ())),
         projects=tuple(copy.deepcopy(x) for x in (normalized.get("projects") or ())),
+        educations=tuple(copy.deepcopy(x) for x in (normalized.get("educations") or ())),
         job_profile=copy.deepcopy(normalized.get("job_profile")),
         job_zones=tuple(dict(z) for z in (normalized.get("job_zones") or ())),
         job_availability=copy.deepcopy(
             normalized.get("job_availability") or default_job_availability()
         ),
+        document_prefs=copy.deepcopy(normalized.get("document_prefs") or default_document_prefs()),
     )
 
 

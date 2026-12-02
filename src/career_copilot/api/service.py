@@ -13,7 +13,9 @@ from career_copilot import __version__
 from career_copilot.api.analytics_service import (
     build_analytics,
     build_followups,
+    build_interview_prep_brief,
     build_quality_summary,
+    build_setup_status,
     read_last_run_state,
 )
 from career_copilot.api.applications_service import (
@@ -24,7 +26,6 @@ from career_copilot.api.applications_service import (
 )
 from career_copilot.api.kit_generator import generate_offer_kit
 from career_copilot.api.offers_service import (
-    decode_json_list,
     get_offer_cv_pdf,
     get_offer_letter,
     get_offer_letter_pdf,
@@ -32,6 +33,7 @@ from career_copilot.api.offers_service import (
     list_offers,
     row_to_offer_detail,
 )
+from career_copilot.api.preview_service import get_offer_document_preview
 from career_copilot.api.runs_service import (
     DEFAULT_RUN_TIMEOUT_SECONDS,
     ApiServiceError,
@@ -74,6 +76,7 @@ from career_copilot.api.schemas import (
     SyncRunTriggerResponse,
 )
 from career_copilot.db.migrations import current_version
+from career_copilot.paths import PROFILE_FILENAME, resolve_db_path
 from career_copilot.profile import (
     CandidateProfileConfig,
     load_profile,
@@ -95,17 +98,15 @@ class CareerApiService:
         *,
         data_dir: Path | str,
         profile_path: Path | str | None = None,
-        db_name: str = "hellowork.db",
+        db_name: str | None = None,
         daily_runner: Callable[[int, bool], dict[str, Any] | None] | None = None,
         sync_runner: Callable[[str], int] | None = None,
         run_timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
     ) -> None:
         self.data_dir = Path(data_dir)
-        self.db_path = self.data_dir / db_name
+        self.db_path = resolve_db_path(self.data_dir, db_name=db_name)
         self.profile_file = (
-            Path(profile_path)
-            if profile_path is not None
-            else self.data_dir / "candidate-profile.json"
+            Path(profile_path) if profile_path is not None else self.data_dir / PROFILE_FILENAME
         )
         self.handle = DatabaseHandle.for_path(self.db_path, data_dir=self.data_dir)
         self._daily_runner = daily_runner
@@ -199,9 +200,13 @@ class CareerApiService:
             if isinstance(raw_last, dict)
             else StatusLastSummary()
         )
+        workspace_label = self.data_dir.name or "local"
+        cand_name = str(cfg.candidate.get("name") or "").strip() if cfg.configured else ""
         return StatusResponse(
             version=__version__,
             schema_version=schema_ver,
+            workspace_label=workspace_label,
+            candidate_name=cand_name,
             profile_configured=cfg.configured,
             preset_id=cfg.preset_id,
             contracts=list(cfg.contracts),
@@ -243,6 +248,8 @@ class CareerApiService:
         exact_company: bool | None = None,
         min_score: int | None = None,
         zone: str | None = None,
+        location: str | None = None,
+        sort: str | None = None,
         eligible: bool = False,
         limit: int = 50,
         offset: int = 0,
@@ -257,6 +264,12 @@ class CareerApiService:
                     code="invalid_status",
                 )
             normalized_status = ",".join(parts)
+        norm_loc = (location or "").strip().lower() or None
+        if norm_loc is not None and norm_loc not in {"in_zone", "unknown", "out_zone"}:
+            raise ApiServiceError(400, "Filtre location invalide.", code="invalid_location")
+        norm_sort = (sort or "").strip().lower() or None
+        if norm_sort is not None and norm_sort not in {"score", "priority", "recent"}:
+            raise ApiServiceError(400, "Tri demandé invalide.", code="invalid_sort")
         return list_offers(
             self.handle,
             track=track,
@@ -266,6 +279,8 @@ class CareerApiService:
             exact_company=exact_company,
             min_score=min_score,
             zone=zone,
+            location=norm_loc,
+            sort=norm_sort,
             eligible=eligible,
             limit=limit,
             offset=offset,
@@ -291,8 +306,37 @@ class CareerApiService:
     def get_offer_cv_pdf(self, offer_id: str) -> tuple[bytes, str]:
         return get_offer_cv_pdf(self.handle, self.data_dir, offer_id)
 
-    def generate_offer_kit(self, offer_id: str) -> tuple[bool, KitSummary]:
-        return generate_offer_kit(self.handle, self.data_dir, self.profile_file, offer_id)
+    def get_offer_preview_png(
+        self, offer_id: str, kind: str, *, template: str | None = None
+    ) -> dict[str, Any]:
+        return get_offer_document_preview(
+            self.handle,
+            self.data_dir,
+            self.profile_file,
+            offer_id,
+            kind,
+            template=template,
+        )
+
+    def generate_offer_kit(
+        self,
+        offer_id: str,
+        *,
+        template: str | None = None,
+        allow_ai: bool = True,
+        cv_headline_override: str | None = None,
+        cv_overrides: dict[str, Any] | None = None,
+    ) -> tuple[bool, KitSummary]:
+        return generate_offer_kit(
+            self.handle,
+            self.data_dir,
+            self.profile_file,
+            offer_id,
+            template=template,
+            allow_ai=allow_ai,
+            cv_headline_override=cv_headline_override,
+            cv_overrides=cv_overrides,
+        )
 
     def list_kits(self, *, ready_only: bool = False, limit: int = 100) -> KitListResponse:
         return list_kits(
@@ -366,62 +410,15 @@ class CareerApiService:
         )
 
     def get_interview_prep(self, offer_id: str) -> InterviewPrepBrief | None:
-        row = offers_store.get(self.handle, offer_id)
-        if row is None:
-            return None
-        cfg = self._profile()
-        offer_text = " ".join(
-            str(row[field] or "") for field in ("title", "description", "missions", "profile")
-        ).lower()
-        matched_facts = [
-            fact
-            for fact in cfg.facts
-            if any(
-                token for token in fact.lower().split() if len(token) > 4 and token in offer_text
-            )
-        ] or list(cfg.facts[:3])
-        gaps = decode_json_list(row["gaps"])
-        company = str(row["company"] or "l'entreprise")
-        title = str(row["title"] or "le poste")
-        return InterviewPrepBrief(
-            offer_id=str(row["id"]),
-            company=company,
-            title=title,
-            contract=str(row["contract"] or ""),
-            score=max(0, min(100, int(row["score"] or 0))),
-            matched_facts=matched_facts[:6],
-            gaps_to_address=gaps[:6],
-            questions_to_prepare=[
-                f"Quelles seront les priorités des 30 premiers jours sur « {title} » ?",
-                f"Comment l'équipe de {company} organise-t-elle l'encadrement et les revues ?",
-                "Quels outils ou environnements sont utilisés au quotidien sur ce périmètre ?",
-            ],
-            checklist=[
-                "Relire uniquement les faits vérifiés du profil candidat (zéro invention).",
-                "Préparer deux exemples STAR courts reliés aux missions annoncées.",
-                "Vérifier la logistique (date, lieu/visio, interlocuteurs, disponibilité).",
-            ],
-        )
+        return build_interview_prep_brief(self.handle, self.data_dir, self._profile(), offer_id)
+
+    def get_offer_dossier(self, offer_id: str) -> dict[str, Any]:
+        from career_copilot.api.offers_service import get_offer_dossier_json
+
+        return get_offer_dossier_json(self.handle, self.data_dir, offer_id)
 
     def get_setup(self) -> SetupStatusResponse:
-        cfg = self._profile()
-        return SetupStatusResponse(
-            configured=cfg.configured,
-            schema_version=cfg.schema_version,
-            preset=cfg.preset_id,
-            contracts=list(cfg.contracts),
-            zone_preset=cfg.zone_preset,
-            zones=[dict(z) for z in cfg.zones],
-            job_zones=[dict(z) for z in cfg.job_zones],
-            job_radius_km=cfg.job_radius_km,
-            job_availability=dict(cfg.job_availability or {}),
-            facts_count=len(cfg.facts),
-            skills_count=len(cfg.owned_skills),
-            min_score=cfg.min_score,
-            daily_target=cfg.daily_target,
-            daily_max=cfg.daily_max,
-            load_error=cfg.load_error,
-        )
+        return build_setup_status(self._profile(), self.data_dir)
 
     def update_setup(self, payload: SetupProfileUpdateRequest) -> SetupStatusResponse:
         raw = payload.model_dump(exclude_none=True)

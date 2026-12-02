@@ -1,0 +1,183 @@
+"""API orchestration for AI presets, live test, zero-PII Prompt Bridge, and combined offer compose."""
+
+from __future__ import annotations
+
+from career_copilot.ai.composer import (
+    build_bridge_prompt,
+    compose_offer_with_ai,
+    parse_and_verify_bridge_reply,
+    test_ai_connection,
+)
+from career_copilot.ai.presets import list_ai_presets
+from career_copilot.api.discovery_service import update_offer_letter
+from career_copilot.api.kit_generator import _row_to_offer_obj
+from career_copilot.api.runs_service import ApiServiceError
+from career_copilot.api.schemas_ai import (
+    AiBridgeApplyResponse,
+    AiBridgePromptResponse,
+    AiEnhanceResponse,
+    AiPresetListResponse,
+    AiPresetSpec,
+    AiQuickLink,
+    AiTestResponse,
+)
+from career_copilot.api.schemas_discovery import OfferLetterUpdateRequest
+from career_copilot.api.service import CareerApiService
+from career_copilot.runtime_settings import load_runtime_settings, save_runtime_settings
+from career_copilot.sources.catalog import is_commercial_edition
+from career_copilot.store import kits as kits_store
+from career_copilot.store import offers as offers_store
+
+
+def _require_offer_and_draft(service: CareerApiService, offer_id: str) -> tuple[object, str, str]:
+    row = offers_store.get(service.handle, offer_id)
+    if row is None:
+        raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
+    offer = _row_to_offer_obj(row)
+    try:
+        letter_res = service.get_offer_letter(offer_id)
+        current_letter = letter_res.letter
+    except ApiServiceError:
+        service.generate_offer_kit(offer_id, allow_ai=False)
+        letter_res = service.get_offer_letter(offer_id)
+        current_letter = letter_res.letter
+    kit = kits_store.kit_for(service.handle, offer_id) or {}
+    subject = str(kit.get("subject") or f"Candidature – {offer.title}")
+    return offer, subject, current_letter
+
+
+def get_ai_presets_list(service: CareerApiService) -> AiPresetListResponse:
+    """Return free/paid AI provider presets filtered by commercial safety policy."""
+    cfg_rt = load_runtime_settings(service.data_dir)
+    commercial_safe = is_commercial_edition() or bool(cfg_rt.get("commercial_safe", False))
+    raw_items = list_ai_presets(commercial_safe=commercial_safe)
+    return AiPresetListResponse(
+        commercial_safe=commercial_safe,
+        presets=[AiPresetSpec(**item) for item in raw_items],
+    )
+
+
+def run_ai_connection_test(service: CareerApiService) -> AiTestResponse:
+    """Run a live ping + model discovery and persist auto-selected fallback model if healthy."""
+    res = test_ai_connection(data_dir=service.data_dir)
+    resolved = str(res.get("model") or "").strip()
+    if res.get("ok") and resolved:
+        current = str(load_runtime_settings(service.data_dir).get("ai_model") or "").strip()
+        if resolved != current:
+            save_runtime_settings(service.data_dir, {"ai_model": resolved})
+    return AiTestResponse(**res)
+
+
+def build_offer_bridge_prompt(service: CareerApiService, offer_id: str) -> AiBridgePromptResponse:
+    """Build a zero-PII prompt ready to paste into ChatGPT, Le Chat, Gemini, or Claude."""
+    offer, _subject, current_letter = _require_offer_and_draft(service, offer_id)
+    cfg = service._profile()
+    data = build_bridge_prompt(offer, cfg, current_letter)
+    return AiBridgePromptResponse(
+        offer_id=offer_id,
+        prompt=str(data["prompt"]),
+        masked_fields=[str(x) for x in data["masked_fields"]],
+        quick_links=[AiQuickLink(**link) for link in data["quick_links"]],
+    )
+
+
+def apply_offer_bridge_reply(
+    service: CareerApiService,
+    offer_id: str,
+    raw_reply: str,
+    *,
+    template: str | None = None,
+    compile_pdf: bool = True,
+) -> AiBridgeApplyResponse:
+    """Clean, rehydrate, verify, save, and optionally compile CV + letter PDFs from a web AI reply."""
+    offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
+    cfg = service._profile()
+    try:
+        parsed = parse_and_verify_bridge_reply(raw_reply, offer, cfg)
+    except ValueError as exc:
+        raise ApiServiceError(400, str(exc), code="invalid_bridge_reply") from exc
+
+    final_letter = str(parsed.get("letter") or "").strip() or current_letter
+    if parsed.get("letter"):
+        updated = update_offer_letter(
+            service,
+            offer_id,
+            OfferLetterUpdateRequest(subject=subject, letter=final_letter),
+        )
+        final_letter = updated.letter
+
+    cv_overrides = parsed.get("cv_overrides") or {}
+    cv_headline = str(parsed.get("cv_headline") or "").strip()
+    cv_updated = bool(parsed.get("cv_updated"))
+    pdf_ready = False
+    if compile_pdf:
+        service.generate_offer_kit(
+            offer_id,
+            template=template,
+            allow_ai=False,
+            cv_headline_override=cv_headline or None,
+            cv_overrides=cv_overrides or None,
+        )
+        pdf_ready = True
+    return AiBridgeApplyResponse(
+        offer_id=offer_id,
+        subject=subject,
+        letter=final_letter,
+        cv_headline=cv_headline,
+        cv_updated=cv_updated,
+        warnings=[str(w) for w in (parsed.get("warnings") or [])],
+        pdf_ready=pdf_ready,
+    )
+
+
+def enhance_offer_with_ai_service(
+    service: CareerApiService,
+    offer_id: str,
+    *,
+    template: str | None = None,
+) -> AiEnhanceResponse:
+    """Compose offer-specific CV headline & cover letter via active AI provider, then build PDFs."""
+    offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
+    cfg = service._profile()
+    composed = compose_offer_with_ai(offer, cfg, current_letter, data_dir=service.data_dir)
+    if not composed["ok"]:
+        return AiEnhanceResponse(
+            ok=False,
+            offer_id=offer_id,
+            subject=subject,
+            letter=current_letter,
+            cv_headline="",
+            model_used=str(composed.get("model_used") or ""),
+            warnings=[str(w) for w in (composed.get("warnings") or [])],
+            error_code=str(composed.get("error_code") or "ai_failed"),
+            detail=str(composed.get("detail") or "Génération IA impossible."),
+        )
+
+    final_letter = str(composed["letter"] or current_letter)
+    headline = str(composed.get("cv_headline") or "").strip()
+    cv_overrides = composed.get("cv_overrides") or {}
+    if final_letter != current_letter:
+        update_offer_letter(
+            service,
+            offer_id,
+            OfferLetterUpdateRequest(subject=subject, letter=final_letter),
+        )
+    service.generate_offer_kit(
+        offer_id,
+        template=template,
+        allow_ai=False,
+        cv_headline_override=headline or None,
+        cv_overrides=cv_overrides or None,
+    )
+    return AiEnhanceResponse(
+        ok=True,
+        offer_id=offer_id,
+        subject=subject,
+        letter=final_letter,
+        cv_headline=headline,
+        cv_updated=bool(composed.get("cv_updated")),
+        model_used=str(composed.get("model_used") or ""),
+        warnings=[str(w) for w in (composed.get("warnings") or [])],
+        error_code="",
+        detail=str(composed.get("detail") or "CV et lettre améliorés et compilés en PDF."),
+    )

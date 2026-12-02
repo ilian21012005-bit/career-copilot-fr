@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Career Copilot FR — Co-pilot</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <div>
+          <p class="eyebrow">Co-pilot local · Zéro auto-envoi</p>
+          <h1 class="title">Career Copilot FR</h1>
+        </div>
+        <span id="ats-badge" class="badge">Vérification…</span>
+      </header>
+
+      <details id="config-box" class="card">
+        <summary class="card-summary">Connexion API locale</summary>
+        <div class="field-group">
+          <label for="api-url">URL locale (127.0.0.1 / localhost)</label>
+          <input id="api-url" type="url" placeholder="http://127.0.0.1:8765" />
+        </div>
+        <div class="field-group">
+          <label for="api-token">Jeton Bearer local</label>
+          <input id="api-token" type="password" placeholder="Colle ton jeton 32+ car." />
+        </div>
+        <button id="save-btn" type="button" class="btn btn-secondary">
+          Enregistrer &amp; Tester
+        </button>
+      </details>
+
+      <section class="actions">
+        <button id="prepare-fill-btn" type="button" class="btn btn-primary" disabled>
+          Importer + Générer Kit + Pré-remplir
+        </button>
+        <button id="profile-fill-btn" type="button" class="btn btn-secondary" disabled>
+          Pré-remplir le profil seul
+        </button>
+        <button id="declare-btn" type="button" class="btn btn-ghost" disabled>
+          Déclarer envoyée (Suivi J+7)
+        </button>
+      </section>
+
+      <p id="status-msg" class="status"></p>
+      <p class="notice">
+        Mode Co-pilot : vérifie toujours les questions du recruteur puis clique toi-même sur
+        <strong>Envoyer</strong>.
+      </p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

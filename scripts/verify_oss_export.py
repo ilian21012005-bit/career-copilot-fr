@@ -23,6 +23,7 @@ EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
         "1-Job-etudiant",
         "2-Stage-SOC",
         "3-Archives",
+        "data",
         ".cursor",
         ".git",
         ".venv",
@@ -32,12 +33,14 @@ EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
     }
 )
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset(
-    {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache"}
+    {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules"}
 )
 EXCLUDED_BOT_SUBDIRS: frozenset[str] = frozenset({"data", "tests", "static"})
 EXCLUDED_FILES: frozenset[str] = frozenset(
     {
         "candidate-profile.json",
+        "career-copilot-token",
+        "runtime-settings.json",
         "dashboard_post_commerce.py",
         "bot_units.py",
         "Dockerfile.dockerignore",
@@ -101,6 +104,15 @@ def _is_env_secret_name(name: str) -> bool:
     return name != ".env.example" and (name == ".env" or name.startswith(".env."))
 
 
+def _is_extension_icon(relative: Path) -> bool:
+    return (
+        len(relative.parts) == 2
+        and relative.parts[0] == "extension"
+        and relative.name.startswith("icon-")
+        and relative.name.endswith(".png")
+    )
+
+
 def _should_exclude(relative: Path) -> bool:
     parts = relative.parts
     if not parts or parts[0] in EXCLUDED_TOP_DIRS:
@@ -110,7 +122,9 @@ def _should_exclude(relative: Path) -> bool:
     if len(parts) >= 2 and parts[0] == "bot" and parts[1] in EXCLUDED_BOT_SUBDIRS:
         return True
     name = relative.name
-    if _is_env_secret_name(name) or name.lower().endswith(FORBIDDEN_SUFFIXES):
+    if _is_env_secret_name(name):
+        return True
+    if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_extension_icon(relative):
         return True
     return name in EXCLUDED_FILES and (len(parts) == 1 or parts[0] == "bot")
 
@@ -159,7 +173,13 @@ def _scan_text_content(relative: Path, text: str) -> list[str]:
 def scan_tree(root: Path) -> list[str]:
     """Scan a staged OSS tree for PII, secrets, forbidden paths, and disallowed files."""
     findings: list[str] = []
-    forbidden_names = {"dashboard_post_commerce.py", "bot_units.py", "candidate-profile.json"}
+    forbidden_names = {
+        "dashboard_post_commerce.py",
+        "bot_units.py",
+        "candidate-profile.json",
+        "career-copilot-token",
+        "runtime-settings.json",
+    }
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         if path.is_symlink():
@@ -176,7 +196,7 @@ def scan_tree(root: Path) -> list[str]:
             findings.append(f"répertoire runtime bot/data présent : {relative}")
         if _is_env_secret_name(name):
             findings.append(f"fichier d'environnement interdit : {relative}")
-        if name.lower().endswith(FORBIDDEN_SUFFIXES):
+        if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_extension_icon(relative):
             findings.append(f"extension interdite : {relative}")
         if name in forbidden_names:
             findings.append(f"fichier interdit présent : {relative}")

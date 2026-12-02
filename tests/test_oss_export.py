@@ -51,6 +51,14 @@ class VerifyOssExportTest(unittest.TestCase):
             (src / "3-Archives" / "old.txt").write_text("private", encoding="utf-8")
             (src / "bot" / "data").mkdir(parents=True)
             (src / "bot" / "data" / "hellowork.db").write_bytes(b"sqlite")
+            (src / "data" / "lettres").mkdir(parents=True)
+            (src / "data" / "career-copilot-token").write_text("tok" * 12, encoding="utf-8")
+            (src / "data" / "career-copilot.db").write_bytes(b"sqlite")
+            (src / "data" / "lettres" / "a.txt").write_text("private", encoding="utf-8")
+            (src / "frontend" / "node_modules" / "pkg").mkdir(parents=True)
+            (src / "frontend" / "node_modules" / "pkg" / "index.js").write_text(
+                "module.exports = {};\n", encoding="utf-8"
+            )
             (src / "bot" / ".env").write_text("SECRET=1\n", encoding="utf-8")
             (src / "bot" / ".env.example").write_text("AI_ENABLED=0\n", encoding="utf-8")
             (src / "src" / "career_copilot_fr.egg-info").mkdir(parents=True)
@@ -75,6 +83,8 @@ class VerifyOssExportTest(unittest.TestCase):
             self.assertFalse((dest / "2-Stage-SOC").exists())
             self.assertFalse((dest / "3-Archives").exists())
             self.assertFalse((dest / "bot" / "data").exists())
+            self.assertFalse((dest / "data").exists())
+            self.assertFalse((dest / "frontend" / "node_modules").exists())
             self.assertFalse((dest / "bot" / ".env").exists())
             self.assertFalse((dest / "bot" / "dashboard_post_commerce.py").exists())
             self.assertFalse((dest / "bot" / ("bot_" + "units.py")).exists())

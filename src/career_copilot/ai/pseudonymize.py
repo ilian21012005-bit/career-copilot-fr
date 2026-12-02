@@ -1,0 +1,197 @@
+"""Local PII pseudonymization & rehydration barrier before external LLM calls."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from typing import Any
+
+_LEFTOVER_RE = re.compile(
+    r"\[(?:CANDIDAT|ECOLE|ÉCOLE|ENT|ENTREPRISE|VILLE|NOM|PRENOM|PRÉNOM|TEL|TÉL|EMAIL|LIEN|ADRESSE|CP|TODO|À\s*compléter)[^\]]{0,32}\]",
+    re.IGNORECASE,
+)
+_GENERIC_EMAIL_RE = re.compile(r"\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b", re.IGNORECASE)
+_GENERIC_FR_PHONE_RE = re.compile(
+    r"(?<!\d)(?:(?:\+33|0033)[\s.-]?(?:\(0\)[\s.-]?)?|0)[1-9](?:[\s.-]?\d{2}){4}(?!\d)"
+)
+_GENERIC_PROFILE_URL_RE = re.compile(
+    r"(?:https?://)?(?:www\.)?(?:linkedin\.com|github\.com|gitlab\.com)/[^\s)>\]\"']+",
+    re.IGNORECASE,
+)
+_GENERIC_FR_POSTAL_RE = re.compile(r"\b\d{5}\b")
+_STREET_HINT_RE = re.compile(
+    r"(?:\d|\b(?:rue|avenue|boulevard|place|impasse|all[ée]e|chemin|route|cours|quai|square|bd|av)\b)",
+    re.IGNORECASE,
+)
+
+
+def _looks_like_street_address(raw_addr: Any) -> bool:
+    clean = str(raw_addr or "").strip()
+    if len(clean) < 5:
+        return False
+    return bool(_STREET_HINT_RE.search(clean) or len(clean.split()) >= 3)
+
+
+def _is_alpha_token(val: str) -> bool:
+    return bool(re.fullmatch(r"[A-Za-zÀ-ÖØ-öø-ÿ'’\-\s]{2,18}", val))
+
+
+@dataclass(frozen=True)
+class PseudonymMap:
+    """Reversible token mapping separating candidate identity from AI prompts."""
+
+    token_to_real: dict[str, str] = field(default_factory=dict)
+    masked_labels: tuple[str, ...] = ()
+
+
+def _register(
+    pairs: list[tuple[str, str]],
+    seen_values: set[str],
+    masked_labels: list[str],
+    token: str,
+    raw_value: Any,
+    label: str,
+) -> None:
+    clean = str(raw_value or "").strip()
+    if not clean or len(clean) < 2:
+        return
+    low = clean.lower()
+    if low in seen_values:
+        return
+    seen_values.add(low)
+    pairs.append((token, clean))
+    if label not in masked_labels:
+        masked_labels.append(label)
+
+
+def _phone_variants(raw_phone: str) -> list[str]:
+    digits = re.sub(r"\D", "", raw_phone)
+    if digits.startswith("33") and len(digits) == 11:
+        digits = "0" + digits[2:]
+    out = [raw_phone.strip()]
+    if len(digits) == 10 and digits.startswith("0"):
+        pairs = [digits[i : i + 2] for i in range(0, 10, 2)]
+        out.extend([" ".join(pairs), ".".join(pairs), "-".join(pairs), digits])
+        out.append("+33 " + " ".join([digits[1], *pairs[1:]]))
+    return [v for v in dict.fromkeys(out) if v]
+
+
+def build_pseudonym_map(cfg: Any) -> PseudonymMap:
+    """Build reversible placeholders for candidate identity, links, locations, schools, and employers."""
+    cand = dict(getattr(cfg, "candidate", None) or {})
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    labels: list[str] = []
+
+    _register(pairs, seen, labels, "[CANDIDAT_EMAIL]", cand.get("email"), "email")
+
+    raw_phone = str(cand.get("phone") or "").strip()
+    for p_idx, variant in enumerate(_phone_variants(raw_phone), start=1):
+        tok = "[CANDIDAT_TEL]" if p_idx == 1 else f"[CANDIDAT_TEL_V{p_idx}]"
+        _register(pairs, seen, labels, tok, variant, "téléphone")
+
+    name = str(cand.get("name") or "").strip()
+    _register(pairs, seen, labels, "[CANDIDAT_NOM]", name, "nom")
+    for idx, part in enumerate(re.split(r"[\s\-]+", name), start=1):
+        if len(part) >= 3:
+            _register(pairs, seen, labels, f"[CANDIDAT_NOM_{idx}]", part, "nom")
+
+    for url_idx, key in enumerate(("linkedin_url", "github_url", "portfolio_url"), start=1):
+        raw_url = str(cand.get(key) or "").strip()
+        if raw_url:
+            _register(pairs, seen, labels, f"[CANDIDAT_LIEN_{url_idx}]", raw_url, "liens")
+            no_scheme = re.sub(r"^https?://", "", raw_url, flags=re.IGNORECASE).rstrip("/")
+            _register(
+                pairs,
+                seen,
+                labels,
+                f"[CANDIDAT_LIEN_COURT_{url_idx}]",
+                no_scheme,
+                "liens",
+            )
+
+    if _looks_like_street_address(cand.get("address")):
+        _register(pairs, seen, labels, "[CANDIDAT_ADRESSE]", cand.get("address"), "adresse")
+    _register(pairs, seen, labels, "[CANDIDAT_CP]", cand.get("postal_code"), "code postal")
+    _register(pairs, seen, labels, "[ECOLE_1]", cand.get("school"), "établissement")
+
+    for exp_idx, exp in enumerate(getattr(cfg, "experiences", ()) or (), start=1):
+        if not isinstance(exp, dict):
+            continue
+        _register(pairs, seen, labels, f"[ENT_{exp_idx}]", exp.get("company"), "entreprises")
+
+    for proj_idx, proj in enumerate(getattr(cfg, "projects", ()) or (), start=1):
+        if not isinstance(proj, dict):
+            continue
+        _register(pairs, seen, labels, f"[PROJET_LIEN_{proj_idx}]", proj.get("url"), "liens")
+
+    for edu_idx, edu in enumerate(getattr(cfg, "educations", ()) or (), start=2):
+        if not isinstance(edu, dict):
+            continue
+        _register(pairs, seen, labels, f"[ECOLE_{edu_idx}]", edu.get("school"), "établissement")
+
+    primary_tokens = {tok: val for tok, val in pairs if not tok.startswith("[CANDIDAT_TEL_V")}
+    return PseudonymMap(
+        token_to_real={**primary_tokens, **{tok: val for tok, val in pairs}},
+        masked_labels=tuple(labels),
+    )
+
+
+def pseudonymize_text(text: str, pmap: PseudonymMap) -> str:
+    """Replace sensitive personal/quasi-identifier strings and generic PII patterns with placeholders."""
+    out = str(text or "")
+    if not out:
+        return out
+    if pmap.token_to_real:
+        ordered = sorted(pmap.token_to_real.items(), key=lambda kv: len(kv[1]), reverse=True)
+        for token, real_val in ordered:
+            if len(real_val) < 3:
+                continue
+            canonical = "[CANDIDAT_TEL]" if token.startswith("[CANDIDAT_TEL_V") else token
+            escaped = re.escape(real_val)
+            if _is_alpha_token(real_val):
+                pattern = re.compile(
+                    rf"(?<![A-Za-zÀ-ÖØ-öø-ÿ]){escaped}(?![A-Za-zÀ-ÖØ-öø-ÿ])",
+                    re.IGNORECASE,
+                )
+            else:
+                pattern = re.compile(escaped, re.IGNORECASE)
+            out = pattern.sub(canonical, out)
+    out = _GENERIC_EMAIL_RE.sub("[CANDIDAT_EMAIL]", out)
+    out = _GENERIC_FR_PHONE_RE.sub("[CANDIDAT_TEL]", out)
+    out = _GENERIC_PROFILE_URL_RE.sub("[CANDIDAT_LIEN]", out)
+    out = _GENERIC_FR_POSTAL_RE.sub("[CANDIDAT_CP]", out)
+    return out
+
+
+def rehydrate_text(text: str, pmap: PseudonymMap) -> str:
+    """Restore reversible placeholders back into original local strings."""
+    out = str(text or "")
+    if not out or not pmap.token_to_real:
+        return out
+    for token, real_val in sorted(
+        pmap.token_to_real.items(), key=lambda kv: len(kv[0]), reverse=True
+    ):
+        if token.startswith("[CANDIDAT_TEL_V"):
+            continue
+        out = re.sub(re.escape(token), lambda _m, v=real_val: v, out, flags=re.IGNORECASE)
+    return out
+
+
+def find_leftover_placeholders(text: str) -> tuple[str, ...]:
+    """Return any unresolved placeholder tokens remaining in text after rehydration."""
+    found = _LEFTOVER_RE.findall(str(text or ""))
+    seen: list[str] = []
+    for tok in found:
+        if tok not in seen:
+            seen.append(tok)
+    return tuple(seen)
+
+
+__all__ = [
+    "PseudonymMap",
+    "build_pseudonym_map",
+    "find_leftover_placeholders",
+    "pseudonymize_text",
+    "rehydrate_text",
+]

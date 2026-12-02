@@ -1,39 +1,32 @@
-# Career Copilot FR — Déploiement Docker standalone durci.
-#
-# Démarrage depuis la racine du dépôt :
-#   docker compose up -d
-#
-# Le port n'est publié que sur la boucle locale de l'hôte (127.0.0.1).
-# CAREER_COPILOT_HOST=0.0.0.0 écoute sur l'interface du conteneur uniquement,
-# jamais exposé à l'extérieur de 127.0.0.1.
-
 services:
   career-copilot:
-    build:
-      context: .
-      dockerfile: Dockerfile
-    container_name: career-copilot
+    build: .
+    container_name: career-copilot-fr
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:8765:8765"
-    environment:
-      STANDALONE_CAREER_MODE: "1"
-      DISABLE_AI: "${DISABLE_AI:-1}"
-      AUTOPILOT_SEND: "${AUTOPILOT_SEND:-0}"
-      CAREER_COPILOT_HOST: "0.0.0.0"
-      CAREER_COPILOT_PORT: "8765"
-      CAREER_COPILOT_DATA_DIR: "/app/data"
-      # Si vide, l'API génère automatiquement un jeton persistant en 0600 dans /app/data.
-      CAREER_COPILOT_TOKEN: "${CAREER_COPILOT_TOKEN:-}"
-    volumes:
-      - career_copilot_data:/app/data
     read_only: true
-    tmpfs:
-      - /tmp:size=64m,mode=1777
     cap_drop:
       - ALL
     security_opt:
-      - "no-new-privileges:true"
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=64m
+    pids_limit: 128
+    mem_limit: 512m
+    ports:
+      - "127.0.0.1:8765:8765"
+    environment:
+      CAREER_COPILOT_HOST: "0.0.0.0"
+      CAREER_COPILOT_PORT: "8765"
+      CAREER_COPILOT_DATA_DIR: "/data"
+      # IA désactivée par défaut (DISABLE_AI=1 implicite) ; laisser non défini pour permettre l'activation depuis l'UI.
+      # Décommenter DISABLE_AI: "1" pour verrouiller l'IA définitivement au niveau conteneur.
+      # DISABLE_AI: "1"
+      AUTOPILOT_SEND: "0"
+      # Pour ouvrir depuis votre téléphone via Tailscale ou réseau local,
+      # ajoutez votre nom d'hôte Tailscale/LAN séparé par une virgule :
+      # CAREER_COPILOT_ALLOWED_HOSTS: "mon-pc.tailnet.ts.net,192.168.1.50"
+    volumes:
+      - career_copilot_data:/data
 
 volumes:
   career_copilot_data:

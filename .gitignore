@@ -8,6 +8,7 @@ bot/data/
 data/
 .venv/
 .venv.*/
+node_modules/
 *.db
 *.db-wal
 *.db-shm
@@ -16,6 +17,10 @@ data/
 *.pdf
 *.docx
 *.png
+!extension/icon-*.png
+candidate-profile.json
+career-copilot-token
+runtime-settings.json
 __pycache__/
 *.py[cod]
 .ruff_cache/
