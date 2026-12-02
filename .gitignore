@@ -5,7 +5,7 @@ bot/.env
 bot/.env.*
 !bot/.env.example
 bot/data/
-data/
+/data/
 .venv/
 .venv.*/
 node_modules/

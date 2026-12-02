@@ -37,7 +37,7 @@ jobs:
 
       - name: Install build tooling and package dependencies
         run: |
-          python3 -m pip install --upgrade pip build
+          python3 -m pip install --upgrade pip build httpx
           python3 -m pip install .
 
       - name: Verify zero-PII OSS export and tests
