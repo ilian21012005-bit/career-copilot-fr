@@ -176,6 +176,38 @@ export function OfferDetailPanel({
     }
   };
 
+  const downloadLetterPdf = async () => {
+    if (!offer) return;
+    try {
+      await downloadProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Téléchargement lettre impossible.", "error");
+    }
+  };
+
+  const handleCleanBridgeLetter = async (rawText: string) => {
+    if (!offer) return;
+    setBusyAction(true);
+    setAiWarnings([]);
+    try {
+      const res = await api.applyBridgeLetter(offer.id, rawText, false);
+      setLetterText(res.letter);
+      setSavedLetter(res.letter);
+      setAiWarnings(res.warnings || []);
+      onChanged();
+      notify(
+        res.warnings.length > 0
+          ? "Lettre nettoyée — relis les points signalés avant de compiler le PDF."
+          : "Lettre nettoyée et vérifiée (0 alerte). Tu peux compiler le PDF.",
+        "success",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Nettoyage impossible.", "error");
+    } finally {
+      setBusyAction(false);
+    }
+  };
+
   const handleDeclareApplied = async () => {
     if (!offer) return;
     setBusyAction(true);
@@ -303,9 +335,11 @@ export function OfferDetailPanel({
             onGenerateDraft={() => void handleGenerateDraft()}
             onEnhanceDirect={() => void handleEnhanceDirect()}
             onSaveLetter={() => void handleSaveLetter()}
+            onCleanBridgeLetter={(raw) => void handleCleanBridgeLetter(raw)}
             onOpenCvPdf={(cat) => void openCvPdf(cat)}
             onDownloadCvPdf={(cat, fname) => void downloadCvPdf(cat, fname)}
             onOpenLetterPdf={() => void openLetterPdf()}
+            onDownloadLetterPdf={() => void downloadLetterPdf()}
             onCopyLetter={() => void handleCopyLetter()}
             onNotify={notify}
           />

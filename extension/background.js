@@ -62,14 +62,38 @@ async function apiJson(path, options = {}) {
   return data;
 }
 
-async function apiBytesBase64(path) {
+function sanitizePdfFilename(raw, fallback) {
+  const base = String(raw || "")
+    .replace(/^.*[/\\]/, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 90);
+  if (!base) return fallback;
+  return base.toLowerCase().endsWith(".pdf") ? base : `${base}.pdf`;
+}
+
+function filenameFromDisposition(header, fallback) {
+  if (header) {
+    const m = String(header).match(/filename\*?=(?:UTF-8''|"?)([^";\r\n]+)/i);
+    if (m && m[1]) {
+      try {
+        return sanitizePdfFilename(decodeURIComponent(m[1]), fallback);
+      } catch {
+        return sanitizePdfFilename(m[1], fallback);
+      }
+    }
+  }
+  return fallback;
+}
+
+async function apiPdfWithFilename(path, fallbackFilename) {
   const { baseUrl, token } = await getConfig();
-  if (!token) return "";
+  if (!token) return { base64: "", filename: fallbackFilename };
   const res = await fetch(`${baseUrl}${path}`, {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(30000),
   });
-  if (!res.ok) return "";
+  if (!res.ok) return { base64: "", filename: fallbackFilename };
   const buf = await res.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let binary = "";
@@ -77,7 +101,10 @@ async function apiBytesBase64(path) {
   for (let i = 0; i < bytes.length; i += chunk) {
     binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
-  return btoa(binary);
+  return {
+    base64: btoa(binary),
+    filename: filenameFromDisposition(res.headers.get("Content-Disposition"), fallbackFilename),
+  };
 }
 
 function detectContractHint(offer) {
@@ -105,6 +132,14 @@ async function handleMessage(msg) {
     };
   }
 
+  if (msg.type === "COPILOT_LIST_CVS") {
+    const data = await apiJson("/api/v1/cvs");
+    const uploaded = Array.isArray(data.items)
+      ? data.items.filter((it) => it && it.uploaded)
+      : [];
+    return { ok: true, items: uploaded };
+  }
+
   if (msg.type === "COPILOT_PROFILE_ONLY") {
     const profile = await apiJson("/api/v1/copilot/profile");
     if (!profile || !profile.configured) {
@@ -114,11 +149,32 @@ async function handleMessage(msg) {
           "Profil non configuré sur ce serveur local. Vérifie l'URL locale (ex: http://127.0.0.1:8765) ou enregistre ton profil.",
       };
     }
-    return { ok: true, profile };
+    let cvPdfBase64 = "";
+    let cvFilename = "";
+    if (msg.includeCv) {
+      let chosenCat = String(msg.cvCategory || "").trim();
+      if (!chosenCat || chosenCat === "auto") {
+        const cvs = await apiJson("/api/v1/cvs").catch(() => ({ items: [] }));
+        const uploaded = Array.isArray(cvs.items) ? cvs.items.filter((it) => it && it.uploaded) : [];
+        if (uploaded.length > 0) chosenCat = String(uploaded[0].category || "");
+      }
+      if (chosenCat && ["stage", "alternance", "job"].includes(chosenCat)) {
+        const safeName = (profile.full_name || "Candidat").replace(/[^A-Za-z0-9_-]+/g, "-");
+        const pdf = await apiPdfWithFilename(
+          `/api/v1/cvs/${encodeURIComponent(chosenCat)}.pdf`,
+          `CV-${safeName}.pdf`,
+        ).catch(() => ({ base64: "", filename: "" }));
+        cvPdfBase64 = pdf.base64;
+        cvFilename = pdf.filename;
+      }
+    }
+    return { ok: true, profile, cvPdfBase64, cvFilename, cvReady: Boolean(cvPdfBase64) };
   }
 
   if (msg.type === "COPILOT_PREPARE_AND_FETCH") {
     const offer = msg.offer || {};
+    const cvCategory = String(msg.cvCategory || "").trim();
+    const attachValidatedLetter = Boolean(msg.attachValidatedLetter);
     const profile = await apiJson("/api/v1/copilot/profile");
     if (!profile || !profile.configured) {
       return {
@@ -147,34 +203,82 @@ async function handleMessage(msg) {
       if (keys.length > 50) delete byUrl[keys[0]];
       await ext.storage.local.set({ lastOfferByUrl: byUrl });
     }
-    let letter = "";
-    let cvPdfBase64 = "";
-    if (offerId) {
-      await apiJson(`/api/v1/offers/${encodeURIComponent(offerId)}/kit`, {
-        method: "POST",
-      });
-      const [letterRes, cvB64] = await Promise.all([
-        apiJson(`/api/v1/offers/${encodeURIComponent(offerId)}/letter`).catch(() => ({ letter: "" })),
-        apiBytesBase64(`/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf`).catch(() => ""),
-      ]);
-      letter = String(letterRes.letter || "");
-      cvPdfBase64 = cvB64;
-    }
     const safeName = (profile.full_name || "Candidat").replace(/[^A-Za-z0-9_-]+/g, "-");
+    let letter = "";
+    let letterValidated = false;
+    let cvPdfBase64 = "";
+    let cvFilename = `CV-${safeName}.pdf`;
+    let letterPdfBase64 = "";
+    let letterFilename = "";
+
+    if (offerId) {
+      // Reuse existing prepared letter without overwriting or triggering slow LLM calls
+      let letterRes = await apiJson(
+        `/api/v1/offers/${encodeURIComponent(offerId)}/letter`,
+      ).catch(() => null);
+      if (!letterRes) {
+        await apiJson(`/api/v1/offers/${encodeURIComponent(offerId)}/kit?allow_ai=false`, {
+          method: "POST",
+        });
+        letterRes = await apiJson(
+          `/api/v1/offers/${encodeURIComponent(offerId)}/letter`,
+        ).catch(() => ({ letter: "", is_customized: false }));
+      }
+      letter = String((letterRes && letterRes.letter) || "");
+      letterValidated = Boolean(letterRes && letterRes.is_customized);
+
+      const catQs =
+        cvCategory && ["stage", "alternance", "job"].includes(cvCategory)
+          ? `?category=${encodeURIComponent(cvCategory)}`
+          : "";
+      const cvRes = await apiPdfWithFilename(
+        `/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf${catQs}`,
+        cvFilename,
+      ).catch(() => ({ base64: "", filename: cvFilename }));
+      cvPdfBase64 = cvRes.base64;
+      cvFilename = cvRes.filename;
+
+      // Safety rule: NEVER auto-attach an unreviewed generic template cover letter PDF
+      if (attachValidatedLetter && letterValidated) {
+        const ldmRes = await apiPdfWithFilename(
+          `/api/v1/offers/${encodeURIComponent(offerId)}/letter.pdf`,
+          `Lettre-${safeName}.pdf`,
+        ).catch(() => ({ base64: "", filename: "" }));
+        letterPdfBase64 = ldmRes.base64;
+        letterFilename = ldmRes.filename;
+      }
+    }
+
     const payload = {
       profile,
       letter,
       cvPdfBase64,
-      cvFilename: `CV-${safeName}.pdf`,
+      cvFilename,
+      letterPdfBase64,
+      letterFilename,
     };
     if (typeof msg.tabId === "number") {
-      const fillRes = await ext.tabs.sendMessage(msg.tabId, {
-        type: "FILL_FORM",
-        payload,
-      });
-      return { ok: true, offerId, cvReady: Boolean(cvPdfBase64), fillRes };
+      const sendOpts = typeof msg.frameId === "number" ? { frameId: msg.frameId } : undefined;
+      const fillRes = sendOpts
+        ? await ext.tabs.sendMessage(msg.tabId, { type: "FILL_FORM", payload }, sendOpts)
+        : await ext.tabs.sendMessage(msg.tabId, { type: "FILL_FORM", payload });
+      return {
+        ok: true,
+        offerId,
+        cvReady: Boolean(cvPdfBase64),
+        letterValidated,
+        letterReady: Boolean(letterPdfBase64),
+        fillRes,
+      };
     }
-    return { ok: true, offerId, cvReady: Boolean(cvPdfBase64), ...payload };
+    return {
+      ok: true,
+      offerId,
+      cvReady: Boolean(cvPdfBase64),
+      letterValidated,
+      letterReady: Boolean(letterPdfBase64),
+      ...payload,
+    };
   }
 
   if (msg.type === "COPILOT_DECLARE_APPLIED") {

@@ -12,6 +12,7 @@ from career_copilot.api.schemas import (
     ApplicationCreateRequest,
     ApplicationListResponse,
     ApplicationSummary,
+    FollowupAckResponse,
     ManualApplicationRequest,
     ManualApplicationResponse,
     ManualWithdrawalResponse,
@@ -35,7 +36,7 @@ def application_row_to_summary(row: Any, *, url: str = "") -> ApplicationSummary
     offer_status = str(row_value(row, "offer_status", "") or "")
     effective_status = (
         offer_status
-        if raw_status == "sent" and offer_status in ("replied", "interview")
+        if raw_status == "sent" and offer_status in ("replied", "interview", "rejected")
         else raw_status
     )
     return ApplicationSummary(
@@ -82,7 +83,7 @@ def list_applications(
     where = " WHERE a.status != 'withdrawn'"
     params: list[Any] = []
     if status:
-        if status in ("replied", "interview"):
+        if status in ("replied", "interview", "rejected"):
             where += " AND a.status = 'sent' AND o.status = ?"
             params.append(status)
         else:
@@ -211,3 +212,22 @@ def withdraw_manual_application(
         title=str(updated["title"] or ""),
         status=str(updated["status"] or "new"),
     )
+
+
+def acknowledge_followup(
+    handle: DatabaseHandle, offer_id: str, *, note: str = ""
+) -> FollowupAckResponse:
+    """Record a `followup_sent` event for `offer_id` so the due followup queue clears."""
+    clean_id = str(offer_id or "").strip()
+    if not clean_id:
+        raise ApiServiceError(400, "Identifiant d'offre requis", code="invalid_request")
+    with handle.db() as conn:
+        app_row = conn.execute(
+            "SELECT offer_id FROM applications WHERE offer_id = ? AND status != 'withdrawn' LIMIT 1",
+            (clean_id,),
+        ).fetchone()
+    if app_row is None and offers_store.get(handle, clean_id) is None:
+        raise ApiServiceError(404, "Candidature introuvable", code="offer_not_found")
+    stamp = now_iso()
+    offers_store.event(handle, "followup_sent", clean_id, str(note or "Relance effectuée")[:240])
+    return FollowupAckResponse(ok=True, offer_id=clean_id, acknowledged_at=stamp)

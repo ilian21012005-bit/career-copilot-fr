@@ -10,6 +10,7 @@ const STATUS_OPTIONS: { value: OfferStatus; label: string }[] = [
   { value: "applied", label: "Envoyée" },
   { value: "replied", label: "Réponse reçue" },
   { value: "interview", label: "Entretien" },
+  { value: "rejected", label: "Refusée" },
   { value: "ignored", label: "Écartée" },
 ];
 

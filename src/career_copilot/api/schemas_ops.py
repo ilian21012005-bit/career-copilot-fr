@@ -59,6 +59,14 @@ class FollowupListResponse(BaseModel):
     candidates: list[FollowupCandidate] = Field(default_factory=list)
 
 
+class FollowupAckResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ok: bool = True
+    offer_id: str
+    acknowledged_at: str
+
+
 class AnalyticsKpis(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

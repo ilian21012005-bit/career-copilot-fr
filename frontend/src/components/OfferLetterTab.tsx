@@ -10,7 +10,6 @@ import {
   Mail,
   Sparkles,
   Wand2,
-  X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type {
@@ -19,7 +18,28 @@ import type {
   OfferDetail,
   OfferPreviewResponse,
 } from "../lib/types";
+import { OfferCvSection } from "./OfferCvSection";
+import { OfferPreviewLightbox } from "./OfferPreviewLightbox";
 import { Badge, Button } from "./UiPrimitives";
+
+function countLetterWords(text: string): number {
+  const cleaned = text.trim();
+  if (!cleaned) return 0;
+  return cleaned.split(/\s+/).filter(Boolean).length;
+}
+
+function buildShortEmailMessage(offer: OfferDetail): string {
+  const company = offer.company || "votre équipe";
+  return [
+    "Bonjour,",
+    "",
+    `Je vous adresse ma candidature pour le poste « ${offer.title} » chez ${company}.`,
+    "Vous trouverez ci-joint mon CV ainsi que ma lettre de motivation au format PDF.",
+    "Je reste disponible pour échanger lors d'un entretien.",
+    "",
+    "Bien cordialement,",
+  ].join("\n");
+}
 
 export function OfferLetterTab({
   offer,
@@ -33,9 +53,11 @@ export function OfferLetterTab({
   onGenerateDraft,
   onEnhanceDirect,
   onSaveLetter,
+  onCleanBridgeLetter,
   onOpenCvPdf,
   onDownloadCvPdf,
   onOpenLetterPdf,
+  onDownloadLetterPdf,
   onCopyLetter,
   onNotify,
 }: {
@@ -50,9 +72,11 @@ export function OfferLetterTab({
   onGenerateDraft: () => void;
   onEnhanceDirect: () => void;
   onSaveLetter: () => void;
+  onCleanBridgeLetter: (raw: string) => void;
   onOpenCvPdf: (category?: string) => void;
   onDownloadCvPdf: (category?: string, filename?: string) => void;
   onOpenLetterPdf: () => void;
+  onDownloadLetterPdf: () => void;
   onCopyLetter: () => void;
   onNotify: (text: string, tone?: "info" | "success" | "error") => void;
 }) {
@@ -115,22 +139,52 @@ export function OfferLetterTab({
     return () => ctrl.abort();
   }, [offer.id, previewKind, selectedCategory, previewRefreshKey]);
 
-  useEffect(() => {
-    if (!previewKind) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        setPreviewKind(null);
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [previewKind]);
-
   const uploadedSlots = cvSlots.filter((s) => s.uploaded);
   const activeSlot =
     uploadedSlots.find((s) => s.category === selectedCategory) || uploadedSlots[0] || null;
+
+  const isJobOffer =
+    copyPrompt?.category === "job" ||
+    (offer.contract || "").toLowerCase().includes("job");
+  const wordCount = countLetterWords(letterText);
+  const wordTargetLabel = isJobOffer ? "cible 95–140" : "cible 180–250";
+  const wordTone: "neutral" | "ok" | "warn" =
+    wordCount === 0
+      ? "neutral"
+      : isJobOffer
+        ? wordCount >= 75 && wordCount <= 170
+          ? "ok"
+          : "warn"
+        : wordCount >= 140 && wordCount <= 290
+          ? "ok"
+          : "warn";
+
+  const handleCleanClick = async () => {
+    const trimmed = letterText.trim();
+    if (trimmed.length >= 20) {
+      onCleanBridgeLetter(trimmed);
+      return;
+    }
+    try {
+      const clip = (await navigator.clipboard.readText()).trim();
+      if (clip.length >= 20) {
+        onCleanBridgeLetter(clip);
+        return;
+      }
+      onNotify("Presse-papiers trop court : colle ta lettre (Ctrl+V) dans le champ.", "info");
+    } catch {
+      onNotify("Colle d'abord ta lettre (Ctrl+V) dans le champ, puis clique Nettoyer & vérifier.", "info");
+    }
+  };
+
+  const handleCopyShortEmail = async () => {
+    try {
+      await navigator.clipboard.writeText(buildShortEmailMessage(offer));
+      onNotify("Message court Email copié (pense à joindre CV + Lettre PDF).", "success");
+    } catch {
+      onNotify("Copie impossible sur ce navigateur.", "error");
+    }
+  };
 
   const handleCopyOfferPrompt = async () => {
     if (!copyPrompt) return;
@@ -169,72 +223,14 @@ export function OfferLetterTab({
 
   return (
     <div className="max-w-[65ch] space-y-4">
-      {/* Bloc 1 : Mon CV PDF uploadé */}
-      <section className="rounded-md border border-hairline bg-canvas p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-sm font-semibold text-ink">1. Mon CV PDF</span>
-            {activeSlot ? (
-              <Badge tone="ok">{activeSlot.label}</Badge>
-            ) : (
-              <Badge tone="warn">Aucun CV déposé</Badge>
-            )}
-          </div>
-          {uploadedSlots.length > 1 ? (
-            <select
-              aria-label="Choisir quel CV PDF utiliser"
-              value={activeSlot?.category || ""}
-              onChange={(e) => setSelectedCategory(e.target.value)}
-              className="rounded border border-hairline bg-surface px-2.5 py-1 text-xs text-ink"
-            >
-              {uploadedSlots.map((slot) => (
-                <option key={slot.category} value={slot.category}>
-                  {slot.label} ({slot.filename})
-                </option>
-              ))}
-            </select>
-          ) : null}
-        </div>
-
-        {activeSlot ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => onDownloadCvPdf(activeSlot.category, activeSlot.filename)}
-            >
-              <Download className="h-3.5 w-3.5" />
-              Télécharger {activeSlot.filename}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => onOpenCvPdf(activeSlot.category)}
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-              Ouvrir PDF
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPreviewKind("cv")}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              Aperçu CV
-            </Button>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
-            <span>Dépose ton CV PDF (Stage, Alternance ou Job) une seule fois dans ton profil.</span>
-            <a
-              href="#setup"
-              className="font-medium text-editorial underline"
-            >
-              Aller dans Profil → Mes CV PDF
-            </a>
-          </div>
-        )}
-      </section>
+      <OfferCvSection
+        uploadedSlots={uploadedSlots}
+        activeSlot={activeSlot}
+        onSelectCategory={setSelectedCategory}
+        onDownloadCvPdf={onDownloadCvPdf}
+        onOpenCvPdf={onOpenCvPdf}
+        onPreviewCv={() => setPreviewKind("cv")}
+      />
 
       {/* Bloc 2 : Copier l'offre pour ChatGPT / Claude / Gemini */}
       <section className="rounded-md border border-hairline bg-canvas p-4 space-y-2.5">
@@ -295,6 +291,10 @@ export function OfferLetterTab({
                 {aiEnhancing ? "Rédaction IA…" : "Générer lettre (IA)"}
               </Button>
             ) : null}
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => void handleCleanClick()}>
+              <Check className="h-3.5 w-3.5" />
+              Nettoyer &amp; vérifier
+            </Button>
             <Button variant="secondary" size="sm" disabled={busy} onClick={onGenerateDraft}>
               <Sparkles className="h-3.5 w-3.5" />
               Brouillon auto
@@ -308,10 +308,16 @@ export function OfferLetterTab({
               Aperçu Lettre
             </Button>
             {offer.has_kit ? (
-              <Button variant="secondary" size="sm" onClick={onOpenLetterPdf}>
-                <FileText className="h-3.5 w-3.5" />
-                Lettre PDF
-              </Button>
+              <>
+                <Button variant="secondary" size="sm" onClick={onDownloadLetterPdf}>
+                  <Download className="h-3.5 w-3.5" />
+                  Télécharger PDF
+                </Button>
+                <Button variant="secondary" size="sm" onClick={onOpenLetterPdf}>
+                  <FileText className="h-3.5 w-3.5" />
+                  Ouvrir PDF
+                </Button>
+              </>
             ) : null}
           </div>
         </div>
@@ -328,9 +334,26 @@ export function OfferLetterTab({
           rows={11}
           value={letterText}
           onChange={(e) => onLetterChange(e.target.value)}
-          placeholder="Colle ici la lettre générée par ChatGPT/Claude, ou clique sur « Brouillon auto »…"
+          placeholder="Colle ici la lettre générée par ChatGPT/Claude (puis clique « Nettoyer & vérifier »), ou clique sur « Brouillon auto »…"
           className="w-full rounded-md border border-hairline bg-surface p-3 text-sm leading-relaxed text-ink"
         />
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Badge tone={wordTone} mono>
+              {wordCount} mots · {wordTargetLabel}
+            </Badge>
+            {previewData && previewData.kind === "letter" && previewData.pages > 0 ? (
+              <Badge tone={previewData.pages === 1 ? "ok" : "warn"} mono>
+                {previewData.pages === 1 ? "1 page A4" : `${previewData.pages} pages`}
+              </Badge>
+            ) : null}
+          </div>
+          <Button variant="ghost" size="sm" onClick={() => void handleCopyShortEmail()}>
+            <Mail className="h-3.5 w-3.5" />
+            Copier message court Email
+          </Button>
+        </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
@@ -338,7 +361,7 @@ export function OfferLetterTab({
               <>
                 <Button variant="secondary" size="sm" onClick={onCopyLetter}>
                   <Copy className="h-3.5 w-3.5" />
-                  Copier
+                  Copier la lettre
                 </Button>
                 <a
                   href={mailtoHref}
@@ -361,45 +384,14 @@ export function OfferLetterTab({
         </div>
       </section>
 
-      {previewKind ? (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-label={previewKind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}
-          onClick={() => setPreviewKind(null)}
-        >
-          <div
-            className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-md border border-hairline bg-surface shadow-xl"
-            onClick={(ev) => ev.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
-              <span className="font-editorial text-lg font-medium text-ink">
-                Aperçu —{" "}
-                {previewKind === "cv" ? activeSlot?.label || "CV PDF" : "Lettre de motivation PDF"}
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => setPreviewKind(null)} aria-label="Fermer l'aperçu">
-                <X className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="overflow-y-auto p-4 bg-canvas">
-              {previewLoading ? (
-                <p className="py-12 text-center text-sm text-ink-secondary">
-                  Chargement de l&apos;aperçu…
-                </p>
-              ) : null}
-              {previewError ? <p className="text-sm text-err">{previewError}</p> : null}
-              {previewData && previewData.kind === previewKind && !previewError ? (
-                <img
-                  src={previewData.data_url}
-                  alt={previewKind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}
-                  className="mx-auto w-full max-w-2xl rounded border border-hairline bg-white shadow-sm"
-                />
-              ) : null}
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <OfferPreviewLightbox
+        kind={previewKind}
+        title={previewKind === "cv" ? activeSlot?.label || "CV PDF" : "Lettre de motivation PDF"}
+        loading={previewLoading}
+        error={previewError}
+        data={previewData}
+        onClose={() => setPreviewKind(null)}
+      />
     </div>
   );
 }

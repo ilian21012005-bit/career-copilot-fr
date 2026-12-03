@@ -1,4 +1,10 @@
+(() => {
 "use strict";
+
+if (globalThis.__careerCopilotContentLoaded) {
+  return;
+}
+globalThis.__careerCopilotContentLoaded = true;
 
 const ext = globalThis.browser || globalThis.chrome;
 
@@ -547,52 +553,104 @@ function isImageOnlyFileInput(inp, hint) {
   return /(avatar|photo|picture|portrait|profile[-_ ]?image|headshot)/.test(hint);
 }
 
-function isCoverLetterFileInput(hint) {
-  return /(cover[-_ ]?letter|lettre|motivation)/.test(hint) && !/(cv|resume|curriculum)/.test(hint);
+function isCoverLetterOwnHint(ownHint) {
+  return /(cover[-_ ]?letter|lettre|motivation)/.test(ownHint) && !/(cv|resume|curriculum)/.test(ownHint);
 }
 
-function attachPdfToFileInput(cvPdfBase64, cvFilename) {
-  if (!cvPdfBase64) return false;
-  const fileInputs = queryAllDeep(document, 'input[type="file"]');
-  const scored = fileInputs
-    .map((inp) => ({
-      inp,
-      hint: collectFileInputHint(inp),
-      accept: String(inp.getAttribute("accept") || "").toLowerCase(),
-    }))
-    .filter(({ inp, hint }) => !isImageOnlyFileInput(inp, hint) && !isCoverLetterFileInput(hint));
+function isCoverLetterFileInput(inp, fullHint) {
+  const ownHint = collectHintTiers(inp).slice(0, 2).join(" ").toLowerCase();
+  if (isCoverLetterOwnHint(ownHint)) return true;
+  if (/(cv|resume|curriculum)/.test(ownHint)) return false;
+  return isCoverLetterOwnHint(fullHint);
+}
 
-  // Prefer dedicated CV/Resume upload over autofill parser dropzone when both exist
-  const targetEntry =
-    scored.find(
-      ({ hint }) => /(cv|resume|curriculum)/.test(hint) && !/(autofill|easy[-_ ]?apply|parse)/.test(hint),
-    ) ||
-    scored.find(({ hint }) => /(cv|resume|curriculum)/.test(hint)) ||
-    scored.find(
-      ({ hint, accept }) =>
-        /(dropzone|fichier|file|upload|candidature|oneclick|document|pdf)/.test(hint) ||
-        accept.includes("pdf"),
-    ) ||
-    scored[0] ||
-    null;
-
-  if (!targetEntry) return false;
-  const target = targetEntry.inp;
-
-  const raw = atob(cvPdfBase64);
+function base64ToPdfFile(b64, filename) {
+  const raw = atob(b64);
   const bytes = new Uint8Array(raw.length);
   for (let i = 0; i < raw.length; i += 1) {
     bytes[i] = raw.charCodeAt(i);
   }
-  const file = new File([bytes], cvFilename || "CV-Career-Copilot.pdf", {
+  return new File([bytes], filename || "Document-Career-Copilot.pdf", {
     type: "application/pdf",
   });
+}
+
+function assignFilesToInput(target, files) {
   const dt = new DataTransfer();
-  dt.items.add(file);
+  for (const file of files) {
+    dt.items.add(file);
+  }
   target.files = dt.files;
   target.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   target.dispatchEvent(new Event("change", { bubbles: true, composed: true }));
-  return true;
+}
+
+function attachPdfFiles(cvPdfBase64, cvFilename, letterPdfBase64, letterFilename) {
+  const fileInputs = queryAllDeep(document, 'input[type="file"]');
+  const entries = fileInputs
+    .map((inp) => ({
+      inp,
+      ownHint: collectHintTiers(inp).slice(0, 2).join(" ").toLowerCase(),
+      hint: collectFileInputHint(inp),
+      accept: String(inp.getAttribute("accept") || "").toLowerCase(),
+    }))
+    .filter(({ inp, hint }) => !isImageOnlyFileInput(inp, hint));
+
+  let cvEntry = null;
+  if (cvPdfBase64) {
+    const cvPool = entries.filter(({ inp, hint }) => !isCoverLetterFileInput(inp, hint));
+    cvEntry =
+      cvPool.find(
+        ({ hint }) => /(cv|resume|curriculum)/.test(hint) && !/(autofill|easy[-_ ]?apply|parse)/.test(hint),
+      ) ||
+      cvPool.find(({ hint }) => /(cv|resume|curriculum)/.test(hint)) ||
+      cvPool.find(
+        ({ hint, accept }) =>
+          /(dropzone|fichier|file|upload|candidature|oneclick|document|pdf)/.test(hint) ||
+          accept.includes("pdf"),
+      ) ||
+      cvPool[0] ||
+      null;
+  }
+
+  let letterEntry = null;
+  if (letterPdfBase64) {
+    const distinctEntries = entries.filter((e) => !cvEntry || e.inp !== cvEntry.inp);
+    letterEntry =
+      distinctEntries.find(({ inp, hint }) => isCoverLetterFileInput(inp, hint)) ||
+      distinctEntries.find(({ ownHint, hint }) => /(cover[-_ ]?letter|lettre|motivation)/.test(`${ownHint} ${hint}`)) ||
+      null;
+    // Only share the CV file input if it explicitly accepts multiple files
+    if (!letterEntry && cvEntry && cvEntry.inp.multiple) {
+      letterEntry = cvEntry;
+    }
+  }
+
+  let attachedCv = false;
+  let attachedLetter = false;
+  if (cvEntry && letterEntry && cvEntry.inp === letterEntry.inp && cvEntry.inp.multiple) {
+    assignFilesToInput(cvEntry.inp, [
+      base64ToPdfFile(cvPdfBase64, cvFilename || "CV-Career-Copilot.pdf"),
+      base64ToPdfFile(letterPdfBase64, letterFilename || "Lettre-Career-Copilot.pdf"),
+    ]);
+    attachedCv = true;
+    attachedLetter = true;
+  } else {
+    if (cvEntry && cvPdfBase64) {
+      assignFilesToInput(cvEntry.inp, [
+        base64ToPdfFile(cvPdfBase64, cvFilename || "CV-Career-Copilot.pdf"),
+      ]);
+      attachedCv = true;
+    }
+    if (letterEntry && letterPdfBase64) {
+      assignFilesToInput(letterEntry.inp, [
+        base64ToPdfFile(letterPdfBase64, letterFilename || "Lettre-Career-Copilot.pdf"),
+      ]);
+      attachedLetter = true;
+    }
+  }
+
+  return { attachedCv, attachedLetter };
 }
 
 function fillAtsForm(payload) {
@@ -600,7 +658,7 @@ function fillAtsForm(payload) {
   const letter = String((payload && payload.letter) || "");
   const filledFields = [];
 
-  // Human-in-the-loop only: fills fields & attaches PDF, NEVER clicks Submit/Send.
+  // Human-in-the-loop only: fills fields & attaches PDFs, NEVER clicks Submit/Send.
   const inputs = queryAllDeep(document, "input, textarea");
   let editableCount = 0;
   for (const el of inputs) {
@@ -616,11 +674,20 @@ function fillAtsForm(payload) {
   }
 
   let attachedCv = false;
-  if (payload && payload.cvPdfBase64) {
+  let attachedLetter = false;
+  if (payload && (payload.cvPdfBase64 || payload.letterPdfBase64)) {
     try {
-      attachedCv = attachPdfToFileInput(payload.cvPdfBase64, payload.cvFilename);
+      const pdfRes = attachPdfFiles(
+        payload.cvPdfBase64 || "",
+        payload.cvFilename || "",
+        payload.letterPdfBase64 || "",
+        payload.letterFilename || "",
+      );
+      attachedCv = pdfRes.attachedCv;
+      attachedLetter = pdfRes.attachedLetter;
     } catch {
       attachedCv = false;
+      attachedLetter = false;
     }
   }
 
@@ -632,6 +699,7 @@ function fillAtsForm(payload) {
     filledCount: filledFields.length,
     filledFields: Array.from(new Set(filledFields)),
     attachedCv,
+    attachedLetter,
   };
 }
 
@@ -652,3 +720,4 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   return false;
 });
+})();

@@ -19,6 +19,7 @@ export type OfferStatus =
   | "to_finish"
   | "replied"
   | "interview"
+  | "rejected"
   | "submission_unknown"
   | "submission_pending"
   | "ignored";
@@ -99,6 +100,7 @@ export interface OfferLetterResponse {
   offer_id: string;
   letter: string;
   updated_at: string | null;
+  is_customized?: boolean;
 }
 
 export interface KitSummary {

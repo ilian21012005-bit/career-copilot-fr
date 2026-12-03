@@ -370,7 +370,9 @@ class CareerApiContractTest(unittest.TestCase):
         pdf_res = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/letter.pdf")]("offer-101")
         self.assertEqual(pdf_res.media_type, "application/pdf")
         self.assertTrue(pdf_res.content.startswith(b"%PDF-1.4"))
-        self.assertIn('filename="lettre-offer-101.pdf"', pdf_res.headers["Content-Disposition"])
+        self.assertIn(
+            'filename="Lettre-Exemple-Infra-SAS.pdf"', pdf_res.headers["Content-Disposition"]
+        )
 
         with self.assertRaises(_StubHTTPException) as no_letter:
             self.stub.routes[("GET", "/api/v1/offers/{offer_id}/letter")]("offer-alt")

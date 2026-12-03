@@ -212,7 +212,9 @@ def build_followups(
             """
             SELECT a.offer_id, a.company, a.title, a.applied_at,
                    COALESCE(o.url, '') AS url,
-                   COALESCE(o.status, 'applied') AS offer_status
+                   COALESCE(o.status, 'applied') AS offer_status,
+                   (SELECT MAX(e.at) FROM events e
+                     WHERE e.offer_id = a.offer_id AND e.kind = 'followup_sent') AS last_followup_at
               FROM applications a
               LEFT JOIN offers o ON o.id = a.offer_id
              WHERE a.status != 'withdrawn'
@@ -223,9 +225,12 @@ def build_followups(
     candidates: list[FollowupCandidate] = []
     count_due = 0
     for row in rows:
-        if str(row["offer_status"]) in ("replied", "interview", "ignored"):
+        if str(row["offer_status"]) in ("replied", "interview", "rejected", "ignored"):
             continue
         applied_raw = str(row["applied_at"] or "")
+        last_fu = str(row["last_followup_at"] or "")
+        if last_fu and last_fu >= applied_raw:
+            continue
         applied_dt = _parse_iso(applied_raw)
         days_since = max(0, (today_date - applied_dt.date()).days) if applied_dt is not None else 0
         if days_since > max_age:

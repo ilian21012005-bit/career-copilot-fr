@@ -17,11 +17,11 @@ from career_copilot.ai.pseudonymize import (
 from career_copilot.cv_vault import CV_CATEGORY_LABELS, resolve_offer_cv_category
 
 _CHAT_PREAMBLE_RE = re.compile(
-    r"^(?:voici\s+(?:une\s+proposition\s+de\s+|votre\s+|la\s+)?(?:lettre(?:\s+de\s+motivation)?|réponse|version)[^:\n]*:\s*|bien\s+s[ûu]r[^:\n]*:\s*|certainement[^:\n]*:\s*)",
+    r"^(?:(?:#{1,4}\s*(?:proposition\s+de\s+)?lettre(?:\s+de\s+motivation)?[^\n]*\n+)|(?:voici\s+(?:une\s+(?:proposition\s+de\s+)?|votre\s+|la\s+)?(?:lettre(?:\s+de\s+motivation)?|réponse|version)[^\n]*(?::\s*|\n+)|bien\s+s[ûu]r[^\n]*(?::\s*|\n+)|certainement[^\n]*(?::\s*|\n+)))+",
     re.IGNORECASE,
 )
 _CHAT_OUTRO_RE = re.compile(
-    r"(?:\n{2,}(?:n['’]hésitez pas|souhaitez-vous|vous pouvez adapter|bonne chance)[\s\S]*)$",
+    r"(?:\n{2,}(?:n['’]hésitez pas à me (?:dire|demander|indiquer|préciser)|souhaitez-vous|voulez-vous que je|vous pouvez adapter|si vous souhaitez que je|bonne chance(?:\s+pour|\s+dans|\s*!))[\s\S]*)$",
     re.IGNORECASE,
 )
 _CODE_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*|\s*```$", re.MULTILINE)

@@ -19,6 +19,7 @@ from career_copilot.api.analytics_service import (
     read_last_run_state,
 )
 from career_copilot.api.applications_service import (
+    acknowledge_followup,
     create_application,
     declare_manual_application,
     list_applications,
@@ -49,6 +50,7 @@ from career_copilot.api.schemas import (
     ApplicationSummary,
     DailyRunTriggerRequest,
     DailyRunTriggerResponse,
+    FollowupAckResponse,
     FollowupListResponse,
     HealthCheckDetail,
     HealthMigrationsCheck,
@@ -374,6 +376,9 @@ class CareerApiService:
 
     def list_followups(self, *, due_only: bool = False) -> FollowupListResponse:
         return build_followups(self.handle, due_only=due_only)
+
+    def acknowledge_followup(self, offer_id: str, *, note: str = "") -> FollowupAckResponse:
+        return acknowledge_followup(self.handle, offer_id, note=note)
 
     def analytics(self) -> AnalyticsResponse:
         return build_analytics(self.handle, self.data_dir)

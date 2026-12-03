@@ -15,6 +15,7 @@ from career_copilot.api.schemas import (
     ApplicationSummary,
     DailyRunTriggerRequest,
     DailyRunTriggerResponse,
+    FollowupAckResponse,
     FollowupListResponse,
     InterviewPrepBrief,
     ManualApplicationRequest,
@@ -140,6 +141,23 @@ def _register_ops_and_run_routes(
     )
     def list_followups(due_only: bool = False) -> FollowupListResponse:
         return service.list_followups(due_only=due_only)
+
+    @app.post(
+        "/api/v1/followups/{offer_id}/ack",
+        response_model=FollowupAckResponse,
+        dependencies=auth_dep,
+        tags=["followups"],
+    )
+    def acknowledge_followup(offer_id: str) -> FollowupAckResponse:
+        try:
+            return service.acknowledge_followup(offer_id)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
 
     @app.get(
         "/api/v1/analytics",

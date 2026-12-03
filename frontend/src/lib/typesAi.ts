@@ -43,6 +43,20 @@ export interface AiEnhanceResponse {
   detail: string;
 }
 
+export interface AiBridgeApplyResponse {
+  offer_id: string;
+  subject: string;
+  letter: string;
+  warnings: string[];
+  pdf_ready: boolean;
+}
+
+export interface FollowupAckResponse {
+  ok: boolean;
+  offer_id: string;
+  acknowledged_at: string;
+}
+
 export interface OfferCopyPromptResponse {
   offer_id: string;
   prompt: string;

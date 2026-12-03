@@ -13,6 +13,7 @@ from career_copilot.api.schemas_ops import (
     AnalyticsStatusBucket,
     DailyRunTriggerRequest,
     DailyRunTriggerResponse,
+    FollowupAckResponse,
     FollowupCandidate,
     FollowupListResponse,
     QualityIssue,
@@ -156,6 +157,7 @@ class OfferLetterResponse(BaseModel):
     offer_id: str
     letter: str
     updated_at: str | None = None
+    is_customized: bool = False
 
 
 class OfferStatusUpdate(BaseModel):
@@ -169,6 +171,7 @@ class OfferStatusUpdate(BaseModel):
         "to_finish",
         "replied",
         "interview",
+        "rejected",
         "submission_unknown",
         "submission_pending",
         "ignored",
@@ -343,6 +346,7 @@ __all__ = [
     "ApplicationSummary",
     "DailyRunTriggerRequest",
     "DailyRunTriggerResponse",
+    "FollowupAckResponse",
     "FollowupCandidate",
     "FollowupListResponse",
     "HealthCheckDetail",

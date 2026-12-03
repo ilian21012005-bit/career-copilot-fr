@@ -1,4 +1,5 @@
 import type {
+  AiBridgeApplyResponse,
   AiEnhanceResponse,
   AiPresetListResponse,
   AiStatusResponse,
@@ -9,6 +10,7 @@ import type {
   CvVaultListResponse,
   CvVaultUploadResponse,
   DiscoveredAtsResponse,
+  FollowupAckResponse,
   FollowupListResponse,
   FranceTravailTestResponse,
   InterviewPrepBrief,
@@ -137,7 +139,18 @@ export async function openProtectedPdf(path: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
-export async function downloadProtectedPdf(path: string, filename: string): Promise<void> {
+function filenameFromDisposition(header: string | null, fallback: string): string {
+  if (header) {
+    const m = header.match(/filename\*?=(?:UTF-8''|"?)([^";\r\n]+)/i);
+    if (m && m[1]) {
+      const cleaned = decodeURIComponent(m[1]).replace(/[/\\"]/g, "").trim();
+      if (cleaned) return cleaned;
+    }
+  }
+  return fallback || "document.pdf";
+}
+
+export async function downloadProtectedPdf(path: string, fallbackFilename?: string): Promise<void> {
   const token = getStoredToken().trim();
   const res = await fetch(path, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -146,10 +159,12 @@ export async function downloadProtectedPdf(path: string, filename: string): Prom
     throw new ApiError(res.status, "Document PDF indisponible.", "pdf_unavailable");
   }
   const blob = await res.blob();
+  const resolvedName =
+    fallbackFilename || filenameFromDisposition(res.headers.get("Content-Disposition"), "document.pdf");
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = filename || "document.pdf";
+  link.download = resolvedName;
   document.body.appendChild(link);
   link.click();
   link.remove();
@@ -163,6 +178,10 @@ export const api = {
   getAnalytics: () => apiRequest<AnalyticsResponse>("/api/v1/analytics"),
   getFollowups: (dueOnly = false) =>
     apiRequest<FollowupListResponse>(`/api/v1/followups?due_only=${dueOnly}`),
+  acknowledgeFollowup: (offerId: string) =>
+    apiRequest<FollowupAckResponse>(`/api/v1/followups/${encodeURIComponent(offerId)}/ack`, {
+      method: "POST",
+    }),
   getRuns: () => apiRequest<{ runs: RunSummary[] }>("/api/v1/runs?limit=6"),
   getRun: (runId: number) => apiRequest<RunDetailResponse>(`/api/v1/runs/${runId}`),
   triggerDailyRun: () =>
@@ -310,6 +329,11 @@ export const api = {
   getAiStatus: () => apiRequest<AiStatusResponse>("/api/v1/ai/status"),
   getAiPresets: () => apiRequest<AiPresetListResponse>("/api/v1/ai/presets"),
   testAiConnection: () => apiRequest<AiTestResponse>("/api/v1/ai/test", { method: "POST" }),
+  applyBridgeLetter: (offerId: string, rawReply: string, compilePdf = false) =>
+    apiRequest<AiBridgeApplyResponse>(
+      `/api/v1/offers/${encodeURIComponent(offerId)}/ai/bridge-apply`,
+      { method: "POST", body: { raw_reply: rawReply, compile_pdf: compilePdf } },
+    ),
   enhanceOfferWithAi: (offerId: string) =>
     apiRequest<AiEnhanceResponse>(
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/enhance`,

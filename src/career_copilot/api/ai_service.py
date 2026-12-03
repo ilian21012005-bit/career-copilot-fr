@@ -113,7 +113,12 @@ def apply_offer_bridge_reply(
     compile_pdf: bool = True,
 ) -> AiBridgeApplyResponse:
     """Clean, rehydrate, verify, save, and optionally compile the cover-letter PDF."""
-    offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
+    row = offers_store.get(service.handle, offer_id)
+    if row is None:
+        raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
+    offer = _row_to_offer_obj(row)
+    kit = kits_store.kit_for(service.handle, offer_id) or {}
+    subject = str(kit.get("subject") or f"Candidature – {offer.title}")
     cfg = service._profile()
     cv_text = read_cv_text_for_offer(service.data_dir, offer)
     try:
@@ -121,14 +126,15 @@ def apply_offer_bridge_reply(
     except ValueError as exc:
         raise ApiServiceError(400, str(exc), code="invalid_bridge_reply") from exc
 
-    final_letter = str(parsed.get("letter") or "").strip() or current_letter
-    if parsed.get("letter"):
-        updated = update_offer_letter(
-            service,
-            offer_id,
-            OfferLetterUpdateRequest(subject=subject, letter=final_letter),
-        )
-        final_letter = updated.letter
+    final_letter = str(parsed.get("letter") or "").strip()
+    if not final_letter:
+        raise ApiServiceError(400, "Lettre vide après nettoyage.", code="invalid_bridge_reply")
+    updated = update_offer_letter(
+        service,
+        offer_id,
+        OfferLetterUpdateRequest(subject=subject, letter=final_letter),
+    )
+    final_letter = updated.letter
 
     pdf_ready = False
     if compile_pdf:

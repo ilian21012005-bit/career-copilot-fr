@@ -21,6 +21,7 @@ STATUSES: tuple[str, ...] = (
     "to_finish",
     "replied",
     "interview",
+    "rejected",
     "submission_unknown",
     "submission_pending",
     "ignored",

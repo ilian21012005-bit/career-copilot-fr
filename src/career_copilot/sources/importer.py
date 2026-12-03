@@ -17,6 +17,7 @@ from career_copilot.scoring.text import fold
 from career_copilot.sources.common import (
     UA,
     NormalizedOffer,
+    canonicalize_offer_url,
     extract_department,
     infer_fr_city,
     stable_id,
@@ -82,6 +83,45 @@ def _fetch_remote_offer_text(raw_url: str, raw_title: str) -> tuple[str, str]:
     return raw_title, ""
 
 
+def _resolve_existing_offer_match(
+    handle: DatabaseHandle,
+    *,
+    raw_url: str,
+    canon_url: str,
+    raw_title: str,
+    company: str,
+    raw_city: str,
+    raw_text: str,
+) -> tuple[str, str, str, str, str]:
+    existing = None
+    if raw_url:
+        existing = offers_store.by_url(handle, raw_url) or (
+            offers_store.by_url(handle, canon_url) if canon_url and canon_url != raw_url else None
+        )
+    if existing is None:
+        oid = stable_id("manual", canon_url or raw_url or f"{raw_title}|{company}|{raw_city}")
+        return (
+            oid,
+            (canon_url or raw_url or f"https://manual.local/offers/{oid}"),
+            company,
+            raw_text,
+            "manual",
+        )
+    eff_company = (
+        str(existing["company"] or company) if not company or company == "Entreprise" else company
+    )
+    existing_desc = str(existing["description"] or "")
+    eff_text = existing_desc if len(raw_text) < len(existing_desc) else raw_text
+    eff_mode = str(existing["apply_mode"] or "manual")
+    return (
+        str(existing["id"]),
+        str(existing["url"] or canon_url or raw_url),
+        eff_company,
+        eff_text,
+        eff_mode,
+    )
+
+
 def import_offer_from_url_or_text(
     payload: dict[str, Any],
     *,
@@ -130,10 +170,19 @@ def import_offer_from_url_or_text(
         raw_city = str(fallback_zones[0].get("name") or "")
 
     company = raw_company or "Entreprise"
-    oid = stable_id("manual", raw_url or f"{raw_title}|{company}|{raw_city}")
+    canon_url = canonicalize_offer_url(raw_url) if raw_url else ""
+    oid, effective_url, company, raw_text, apply_mode = _resolve_existing_offer_match(
+        handle,
+        raw_url=raw_url,
+        canon_url=canon_url,
+        raw_title=raw_title,
+        company=company,
+        raw_city=raw_city,
+        raw_text=raw_text,
+    )
     offer = NormalizedOffer(
         id=oid,
-        url=raw_url or f"https://manual.local/offers/{oid}",
+        url=effective_url,
         title=raw_title[:200],
         company=company[:140],
         city=raw_city[:120],
@@ -142,7 +191,7 @@ def import_offer_from_url_or_text(
         posted_at=datetime.now().astimezone().strftime("%Y-%m-%d"),
         description=raw_text[:8000] or raw_title,
         missions=raw_text[:4000],
-        apply_mode="manual",
+        apply_mode=apply_mode,
         source="manual",
     )
 

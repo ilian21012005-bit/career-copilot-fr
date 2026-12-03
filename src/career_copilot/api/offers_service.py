@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import unicodedata
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -183,6 +184,30 @@ def list_offers(
     return OfferListResponse(total=total, offset=bounded_offset, items=items)
 
 
+def _slug_filename_part(raw: str, *, limit: int = 36) -> str:
+    decomposed = unicodedata.normalize("NFKD", str(raw or "").strip())
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    parts = [p for p in re.split(r"[^A-Za-z0-9]+", ascii_only) if p]
+    return "-".join(parts)[:limit].strip("-")
+
+
+def _letter_download_filename(data_dir: Path, company: str, offer_id: str) -> str:
+    cand_slug = ""
+    prof_file = data_dir / "candidate-profile.json"
+    if prof_file.is_file() and not prof_file.is_symlink():
+        try:
+            raw_prof = json.loads(prof_file.read_text(encoding="utf-8"))
+            cand_name = str(((raw_prof or {}).get("candidate") or {}).get("name") or "").strip()
+            cand_slug = _slug_filename_part(cand_name, limit=28)
+        except (OSError, ValueError):
+            cand_slug = ""
+    comp_slug = _slug_filename_part(company, limit=32)
+    parts = ["Lettre", *(p for p in (cand_slug, comp_slug) if p)]
+    if len(parts) == 1:
+        parts.append(_slug_filename_part(offer_id, limit=24) or "Candidature")
+    return f"{'-'.join(parts)}.pdf"
+
+
 def _read_letter_from_json(json_path: Path, offer_id: str) -> OfferLetterResponse | None:
     try:
         data = json.loads(json_path.read_text(encoding="utf-8"))
@@ -192,10 +217,13 @@ def _read_letter_from_json(json_path: Path, offer_id: str) -> OfferLetterRespons
     if not letter_text:
         return None
     mtime = datetime.fromtimestamp(json_path.stat().st_mtime).astimezone()
+    info = str(data.get("info") or "").strip()
+    is_custom = info == "Édité manuellement" or bool(data.get("ai"))
     return OfferLetterResponse(
         offer_id=offer_id,
         letter=letter_text,
         updated_at=mtime.isoformat(timespec="seconds"),
+        is_customized=is_custom,
     )
 
 
@@ -251,8 +279,8 @@ def get_offer_letter_pdf(
     for candidate in candidates:
         safe = _safe_data_file(data_dir, candidate)
         if safe is not None and safe.suffix.lower() == ".pdf":
-            safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
-            return safe.read_bytes(), f"lettre-{safe_id}.pdf"
+            filename = _letter_download_filename(data_dir, str(row["company"] or ""), offer_id)
+            return safe.read_bytes(), filename
     raise ApiServiceError(404, "PDF de lettre introuvable", code="letter_pdf_not_found")
 
 
