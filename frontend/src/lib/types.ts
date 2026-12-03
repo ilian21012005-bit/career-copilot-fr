@@ -108,13 +108,6 @@ export interface KitSummary {
   is_current: boolean;
 }
 
-export interface CvTemplateSpec {
-  id: string;
-  label: string;
-  description: string;
-  default: boolean;
-}
-
 export interface InterviewQuestionItem {
   question?: string;
   title?: string;

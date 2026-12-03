@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import re
 
-from career_copilot.cv.sections import pretty_skill
 from career_copilot.letters.formatting import is_candidate_bac3_or_less
 from career_copilot.letters.text_utils import (
     FACT_STOPWORDS,
@@ -13,6 +12,7 @@ from career_copilot.letters.text_utils import (
     has_word,
     is_alternance_text,
     join_fr,
+    pretty_skill,
 )
 from career_copilot.profile import CandidateProfileConfig
 

@@ -7,7 +7,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from career_copilot.cv.routing import job_terrain_score
 from career_copilot.letters.extraction import (
     job_tasks,
     mission_sentence,
@@ -25,7 +24,7 @@ from career_copilot.letters.formatting import (
     letter_salutation_and_signoff,
     mobility_closing,
 )
-from career_copilot.letters.text_utils import fold, join_fr
+from career_copilot.letters.text_utils import fold, job_terrain_score, join_fr
 from career_copilot.profile import CandidateProfileConfig
 
 

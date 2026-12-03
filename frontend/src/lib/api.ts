@@ -8,12 +8,14 @@ import type {
   AnalyticsResponse,
   ApplicationListResponse,
   CitySuggestion,
-  CvTemplateSpec,
+  CvVaultListResponse,
+  CvVaultUploadResponse,
   DiscoveredAtsResponse,
   FollowupListResponse,
   FranceTravailTestResponse,
   InterviewPrepBrief,
   KitSummary,
+  OfferCopyPromptResponse,
   OfferDetail,
   OfferLetterResponse,
   OfferListResponse,
@@ -136,6 +138,25 @@ export async function openProtectedPdf(path: string): Promise<void> {
   window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
+export async function downloadProtectedPdf(path: string, filename: string): Promise<void> {
+  const token = getStoredToken().trim();
+  const res = await fetch(path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new ApiError(res.status, "Document PDF indisponible.", "pdf_unavailable");
+  }
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename || "document.pdf";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
 export async function downloadProtectedJson(path: string, filename: string): Promise<void> {
   const token = getStoredToken().trim();
   const res = await fetch(path, {
@@ -216,13 +237,25 @@ export const api = {
       method: "POST",
       body: payload,
     }),
-  getCvTemplates: () => apiRequest<{ items: CvTemplateSpec[] }>("/api/v1/cv/templates"),
-  generateKit: (id: string, template?: string, allowAi?: boolean) => {
+  listCvs: () => apiRequest<CvVaultListResponse>("/api/v1/cvs"),
+  uploadCv: (
+    category: "stage" | "alternance" | "job",
+    payload: { pdf_base64: string; filename: string; auto_fill_profile: boolean },
+  ) =>
+    apiRequest<CvVaultUploadResponse>(`/api/v1/cvs/${encodeURIComponent(category)}`, {
+      method: "PUT",
+      body: payload,
+    }),
+  deleteCv: (category: "stage" | "alternance" | "job") =>
+    apiRequest<{ ok: boolean; category: string; removed: boolean }>(
+      `/api/v1/cvs/${encodeURIComponent(category)}`,
+      { method: "DELETE" },
+    ),
+  getOfferCopyPrompt: (id: string) =>
+    apiRequest<OfferCopyPromptResponse>(`/api/v1/offers/${encodeURIComponent(id)}/copy-prompt`),
+  generateKit: (id: string, allowAi?: boolean) => {
     const base = `/api/v1/offers/${encodeURIComponent(id)}/kit`;
-    const sp = new URLSearchParams();
-    if (template) sp.set("template", template);
-    if (allowAi === false) sp.set("allow_ai", "false");
-    const qs = sp.toString() ? `?${sp.toString()}` : "";
+    const qs = allowAi === false ? "?allow_ai=false" : "";
     return apiRequest<KitSummary>(base + qs, {
       method: "POST",
     });
@@ -230,11 +263,11 @@ export const api = {
   getOfferPreview: (
     id: string,
     kind: "cv" | "letter",
-    template?: string,
+    category?: string,
     signal?: AbortSignal,
   ) => {
     const base = `/api/v1/offers/${encodeURIComponent(id)}/kit/preview/${kind}`;
-    const qs = template ? `?template=${encodeURIComponent(template)}` : "";
+    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
     return apiRequest<OfferPreviewResponse>(base + qs, { signal });
   },
   getOfferLetter: (id: string, signal?: AbortSignal) =>
@@ -314,10 +347,10 @@ export const api = {
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/bridge-apply`,
       { method: "POST", body: { raw_reply, template, compile_pdf: true } },
     ),
-  enhanceOfferWithAi: (offerId: string, template?: string) =>
+  enhanceOfferWithAi: (offerId: string) =>
     apiRequest<AiEnhanceResponse>(
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/enhance`,
-      { method: "POST", body: { template } },
+      { method: "POST", body: {} },
     ),
   getRuntimeSettings: () => apiRequest<RuntimeSettingsResponse>("/api/v1/settings"),
   updateRuntimeSettings: (payload: RuntimeSettingsUpdateRequest) =>

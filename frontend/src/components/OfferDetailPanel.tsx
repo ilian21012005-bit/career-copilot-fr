@@ -1,13 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, openProtectedPdf } from "../lib/api";
-import type {
-  CvTemplateSpec,
-  InterviewPrepBrief,
-  NotifyFn,
-  OfferDetail,
-  OfferStatus,
-} from "../lib/types";
-import { OfferAiAssistantModal } from "./OfferAiAssistantModal";
+import { api, downloadProtectedPdf, openProtectedPdf } from "../lib/api";
+import type { InterviewPrepBrief, NotifyFn, OfferDetail, OfferStatus } from "../lib/types";
 import { OfferDetailHeader } from "./OfferDetailHeader";
 import { OfferDetailsBody } from "./OfferDetailsBody";
 import { OfferInterviewTab } from "./OfferInterviewTab";
@@ -17,7 +10,6 @@ import { ErrorBanner, LoadingSkeleton } from "./UiPrimitives";
 
 export function OfferDetailPanel({
   offerId,
-  templates,
   onClose,
   onChanged,
   onQuickDismiss,
@@ -25,7 +17,6 @@ export function OfferDetailPanel({
   notify,
 }: {
   offerId: string | null;
-  templates: CvTemplateSpec[];
   onClose?: () => void;
   onChanged: () => void;
   onQuickDismiss?: (offer: OfferDetail) => void;
@@ -34,13 +25,11 @@ export function OfferDetailPanel({
 }) {
   const [offer, setOffer] = useState<OfferDetail | null>(null);
   const [letterText, setLetterText] = useState("");
-  const [aiModalOpen, setAiModalOpen] = useState(false);
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiEnhancing, setAiEnhancing] = useState(false);
   const [aiWarnings, setAiWarnings] = useState<string[]>([]);
   const [savedLetter, setSavedLetter] = useState("");
   const [interview, setInterview] = useState<InterviewPrepBrief | null>(null);
-  const [selectedTpl, setSelectedTpl] = useState("classique_fr");
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [panelTab, setPanelTab] = useState<"details" | "letter" | "interview">("details");
   const [loading, setLoading] = useState(false);
@@ -48,15 +37,6 @@ export function OfferDetailPanel({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    api
-      .getSetup()
-      .then((res) => {
-        const defTpl = res.document_prefs?.cv_template;
-        if (defTpl) setSelectedTpl(defTpl);
-      })
-      .catch(() => {
-        // default classique_fr
-      });
     api
       .getAiStatus()
       .then((st) => setAiEnabled(Boolean(st.enabled)))
@@ -132,17 +112,17 @@ export function OfferDetailPanel({
     }
   };
 
-  const handleGenerateKit = async () => {
+  const handleGenerateDraft = async () => {
     if (!offer) return;
     setBusyAction(true);
     try {
-      await api.generateKit(offer.id, selectedTpl, false);
+      await api.generateKit(offer.id, false);
       await loadData(offer.id);
       setPreviewRefreshKey((k) => k + 1);
-      notify("Dossier CV + Lettre Typst généré (1 page ATS).", "success");
+      notify("Brouillon de lettre et PDF générés.", "success");
       onChanged();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Erreur lors de la génération Typst.", "error");
+      notify(err instanceof Error ? err.message : "Erreur lors de la génération.", "error");
     } finally {
       setBusyAction(false);
     }
@@ -164,12 +144,35 @@ export function OfferDetailPanel({
     }
   };
 
-  const openPdf = async (kind: "cv" | "letter") => {
+  const openCvPdf = async (category?: string) => {
+    if (!offer) return;
+    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+    try {
+      await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/cv.pdf${qs}`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "CV PDF indisponible.", "error");
+    }
+  };
+
+  const downloadCvPdf = async (category?: string, filename?: string) => {
+    if (!offer) return;
+    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+    try {
+      await downloadProtectedPdf(
+        `/api/v1/offers/${encodeURIComponent(offer.id)}/cv.pdf${qs}`,
+        filename || "CV.pdf",
+      );
+    } catch (err) {
+      notify(err instanceof Error ? err.message : "Téléchargement CV impossible.", "error");
+    }
+  };
+
+  const openLetterPdf = async () => {
     if (!offer) return;
     try {
-      await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/${kind}.pdf`);
+      await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
     } catch (err) {
-      notify(err instanceof Error ? err.message : "PDF indisponible.", "error");
+      notify(err instanceof Error ? err.message : "PDF lettre indisponible.", "error");
     }
   };
 
@@ -210,9 +213,9 @@ export function OfferDetailPanel({
     setAiEnhancing(true);
     setAiWarnings([]);
     try {
-      const res = await api.enhanceOfferWithAi(offer.id, selectedTpl);
+      const res = await api.enhanceOfferWithAi(offer.id);
       if (!res.ok) {
-        notify(res.detail || "Adaptation IA impossible.", "error");
+        notify(res.detail || "Rédaction IA impossible.", "error");
         return;
       }
       setLetterText(res.letter);
@@ -221,12 +224,7 @@ export function OfferDetailPanel({
       await loadData(offer.id);
       setPreviewRefreshKey((k) => k + 1);
       onChanged();
-      notify(
-        res.cv_updated
-          ? `CV + lettre adaptés (${res.model_used || "IA"}) et PDF compilés.`
-          : `Lettre adaptée (${res.model_used || "IA"}) et PDF recompilé.`,
-        "success",
-      );
+      notify(`Lettre générée (${res.model_used || "IA"}) et PDF compilé.`, "success");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Erreur lors de l'appel IA.", "error");
     } finally {
@@ -240,7 +238,7 @@ export function OfferDetailPanel({
         <div className="max-w-sm space-y-1.5">
           <p className="font-editorial text-lg text-ink">Sélectionne une offre à gauche</p>
           <p className="text-sm text-ink-secondary">
-            Lis le détail, vérifie pourquoi elle correspond à ton profil, puis postule directement chez le recruteur.
+            Lis le détail, télécharge ton CV PDF ou copie l&apos;offre en 1 clic pour ton IA.
           </p>
         </div>
       </div>
@@ -250,7 +248,7 @@ export function OfferDetailPanel({
   const extUrl = offer ? externalOfferUrl(offer) : null;
   const panelTabs: { id: "details" | "letter" | "interview"; label: string }[] = [
     { id: "details", label: "Offre" },
-    { id: "letter", label: "CV & Lettre" },
+    { id: "letter", label: "Candidature" },
     ...(offer?.status === "interview"
       ? [{ id: "interview" as const, label: "Entretien" }]
       : []),
@@ -295,9 +293,6 @@ export function OfferDetailPanel({
         {offer && panelTab === "letter" ? (
           <OfferLetterTab
             offer={offer}
-            templates={templates}
-            selectedTpl={selectedTpl}
-            onSelectTpl={setSelectedTpl}
             previewRefreshKey={previewRefreshKey}
             letterText={letterText}
             onLetterChange={setLetterText}
@@ -305,39 +300,14 @@ export function OfferDetailPanel({
             aiEnabled={aiEnabled}
             aiEnhancing={aiEnhancing}
             aiWarnings={aiWarnings}
-            onGenerateKit={() => void handleGenerateKit()}
+            onGenerateDraft={() => void handleGenerateDraft()}
             onEnhanceDirect={() => void handleEnhanceDirect()}
-            onOpenAiAssistant={() => setAiModalOpen(true)}
             onSaveLetter={() => void handleSaveLetter()}
-            onOpenPdf={(kind) => void openPdf(kind)}
-            onDownloadDossier={() =>
-              void api.downloadOfferDossier(offer.id).catch((err) => {
-                notify(err instanceof Error ? err.message : "Export JSON impossible.", "error");
-              })
-            }
+            onOpenCvPdf={(cat) => void openCvPdf(cat)}
+            onDownloadCvPdf={(cat, fname) => void downloadCvPdf(cat, fname)}
+            onOpenLetterPdf={() => void openLetterPdf()}
             onCopyLetter={() => void handleCopyLetter()}
-          />
-        ) : null}
-        {offer && aiModalOpen ? (
-          <OfferAiAssistantModal
-            offerId={offer.id}
-            selectedTpl={selectedTpl}
-            onApplied={({ letter, message }) => {
-              setLetterText(letter);
-              setSavedLetter(letter);
-              void loadData(offer.id);
-              setPreviewRefreshKey((k) => k + 1);
-              onChanged();
-              notify(message, "success");
-            }}
-            onNotify={(msg) => notify(msg.text, msg.tone === "ok" ? "success" : "error")}
-            onClose={() => {
-              setAiModalOpen(false);
-              void api
-                .getAiStatus()
-                .then((st) => setAiEnabled(Boolean(st.enabled)))
-                .catch(() => {});
-            }}
+            onNotify={notify}
           />
         ) : null}
         {offer && panelTab === "interview" ? <OfferInterviewTab interview={interview} /> : null}

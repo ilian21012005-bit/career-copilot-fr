@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import base64
 import io
 import tempfile
 import unittest
 from pathlib import Path
 
 from fastapi.testclient import TestClient
-from pypdf import PdfReader
+from pypdf import PdfReader, PdfWriter
 
 from career_copilot.api.app import create_app
 from career_copilot.profile import build_example_profile_v2, save_profile_payload
@@ -78,13 +79,33 @@ class V41FeaturesTest(unittest.TestCase):
 
         kit = self.client.post(f"/api/v1/offers/{oid}/kit", headers=self.headers)
         self.assertEqual(kit.status_code, 201)
+        # Sans CV déposé dans le coffre, /cv.pdf retourne 404 cv_not_uploaded
+        missing_pdf = self.client.get(f"/api/v1/offers/{oid}/cv.pdf", headers=self.headers)
+        self.assertEqual(missing_pdf.status_code, 404)
+
+        # Dépôt d'un CV PDF dans le coffre stage puis récupération via l'offre
+        writer = PdfWriter()
+        writer.add_blank_page(width=595, height=842)
+        buf = io.BytesIO()
+        writer.write(buf)
+        raw_pdf = buf.getvalue()
+        up = self.client.put(
+            "/api/v1/cvs/stage",
+            json={
+                "filename": "CV-Alex-Stage.pdf",
+                "pdf_base64": base64.b64encode(raw_pdf).decode("ascii"),
+                "auto_fill_profile": False,
+            },
+            headers=self.headers,
+        )
+        self.assertEqual(up.status_code, 200, up.text)
+
         pdf_res = self.client.get(f"/api/v1/offers/{oid}/cv.pdf", headers=self.headers)
         self.assertEqual(pdf_res.status_code, 200)
-        extracted = "\n".join(
-            page.extract_text() or "" for page in PdfReader(io.BytesIO(pdf_res.content)).pages
-        )
-        self.assertIn("HeliosSec SAS", extracted)
-        self.assertIn("VaultAudit CLI", extracted)
+        self.assertEqual(len(PdfReader(io.BytesIO(pdf_res.content)).pages), 1)
+        letter_res = self.client.get(f"/api/v1/offers/{oid}/letter.pdf", headers=self.headers)
+        self.assertEqual(letter_res.status_code, 200)
+        self.assertEqual(len(PdfReader(io.BytesIO(letter_res.content)).pages), 1)
 
     def test_rgpd_export_and_purge_require_confirmation(self) -> None:
         self.client.post(

@@ -7,7 +7,6 @@ import os
 import socket
 import tempfile
 import unittest
-from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -17,14 +16,8 @@ from fastapi.testclient import TestClient
 from career_copilot.ai import client as ai_client
 from career_copilot.api.app import _resolve_bind_port, create_app
 from career_copilot.cli import main as cli_main
-from career_copilot.cv.ats_check import extract_pdf_text, verify_ats_pdf
-from career_copilot.cv.typst_engine import (
-    CV_TEMPLATES,
-    build_typst_cv_pdf,
-    compile_letter_pdf_typst,
-)
-from career_copilot.profile import build_example_profile_v2, load_profile, save_profile_payload
-from career_copilot.profile.presets_catalog import get_preset
+from career_copilot.letters.pdf_render import compile_letter_pdf_typst, extract_pdf_text
+from career_copilot.profile import build_example_profile_v2, save_profile_payload
 
 
 def _sample_offer(
@@ -44,130 +37,25 @@ def _sample_offer(
     )
 
 
-class TypstEngineAndAtsTest(unittest.TestCase):
-    def test_all_three_cv_templates_and_ats_check(self) -> None:
+class TypstLetterEngineTest(unittest.TestCase):
+    def test_letter_typst_injection_renders_literally_without_code_execution(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             tdir = Path(tmp)
-            pfile = tdir / "candidate-profile.json"
-            payload = build_example_profile_v2(preset_id="it_infra_cyber", cities=("lyon",))
-            save_profile_payload(payload, path=pfile)
-            cfg = load_profile(pfile)
-            offer = _sample_offer()
-
-            for tpl_id in CV_TEMPLATES:
-                dest_pdf = tdir / f"cv-{tpl_id}.pdf"
-                res = build_typst_cv_pdf(
-                    offer,
-                    dest_pdf,
-                    cfg=cfg,
-                    get_preset_fn=get_preset,
-                    default_start_date=date(2026, 4, 1),
-                    default_end_date=date(2026, 9, 1),
-                    default_weeks=20,
-                    template=tpl_id,
-                    trusted_root=tdir,
-                )
-                self.assertEqual(res["pages"], 1)
-                self.assertEqual(res["template"], tpl_id)
-                self.assertTrue(res["ats_check"]["ok"])
-                self.assertGreaterEqual(res["ats_check"]["char_count"], 120)
-                ats = verify_ats_pdf(
-                    dest_pdf,
-                    expected_name="Alex Martin",
-                    expected_keywords=("Python", "Linux"),
-                )
-                self.assertTrue(ats.ok)
-                self.assertTrue(ats.name_found)
-
-    def test_typst_injection_renders_literally_without_code_execution(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tdir = Path(tmp)
-            pfile = tdir / "candidate-profile.json"
-            payload = build_example_profile_v2(preset_id="it_infra_cyber", cities=("lyon",))
-            payload["candidate"]["name"] = 'Alex Martin #read("/etc/passwd") #[evil]'
-            save_profile_payload(payload, path=pfile)
-            cfg = load_profile(pfile)
-            offer = _sample_offer(title='Stage #import "@preview/hack:0.1.0" DevOps')
-
-            dest_pdf = tdir / "cv-injection.pdf"
-            res = build_typst_cv_pdf(
-                offer,
+            dest_pdf = tdir / "lettre-injection.pdf"
+            res = compile_letter_pdf_typst(
                 dest_pdf,
-                cfg=cfg,
-                get_preset_fn=get_preset,
-                default_start_date=date(2026, 4, 1),
-                default_end_date=date(2026, 9, 1),
-                default_weeks=20,
-                template="classique_fr",
+                candidate_name='Alex Martin #read("/etc/passwd") #[evil]',
+                header_lines=["Lyon (69)", "alex.martin@example.org"],
+                recipient='Helios #import "@preview/hack:0.1.0"',
+                dateline="Lyon, le 1er décembre 2026",
+                subject="Candidature stage DevSecOps",
+                letter_text="Madame, Monsieur,\n\nMotivé par votre équipe Linux.\n\nCordialement,",
                 trusted_root=tdir,
             )
             extracted = extract_pdf_text(dest_pdf)
             self.assertEqual(res["pages"], 1)
             self.assertIn('#read("/etc/passwd")', extracted)
             self.assertNotIn("root:x:0:0", extracted)
-
-    def test_overloaded_profile_triggers_compact_single_page(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            tdir = Path(tmp)
-            pfile = tdir / "candidate-profile.json"
-            payload = build_example_profile_v2(preset_id="it_infra_cyber", cities=("lyon",))
-            payload["experiences"] = [
-                {
-                    "company": f"Entreprise Synthétique {i}",
-                    "location": "Lyon",
-                    "dates": "2025 – 2026",
-                    "role": f"Ingénieur Infrastructure Linux & Sécurité {i}",
-                    "tags": ["sysadmin", "devops", "linux"],
-                    "bullets": [
-                        f"Automatisation Ansible et Terraform de serveurs Debian critiques multi-zones avec tests d'intégration continue, durcissement avancé et validation sécurité complète ({i}.1).",
-                        f"Déploiement Docker Compose et supervision Prometheus/Grafana détaillée avec tableau de bord haute disponibilité et alerting automatisé sur incidents d'infrastructure ({i}.2).",
-                        f"Durcissement SSH, pare-feu UFW, segmentation VLAN multi-environnements et gestion quotidienne des sauvegardes chiffrées multi-sites vérifiées automatiquement ({i}.3).",
-                        f"Rédaction complète de procédures d'exploitation documentées, rotation d'astreintes techniques hebdomadaires et accompagnement des utilisateurs finaux ({i}.4).",
-                    ],
-                }
-                for i in range(6)
-            ]
-            payload["projects"] = [
-                {
-                    "name": f"Projet Plateforme {i}",
-                    "summary": f"Architecture complète haute disponibilité Python, Docker, WireGuard et analyse de journaux automatisée multi-services avec validation continue ({i}).",
-                    "url": f"https://github.com/alex-martin-example/proj-{i}",
-                    "tags": ["devops", "soc"],
-                }
-                for i in range(5)
-            ]
-            payload["education"] = [
-                {
-                    "degree": "Master 1 Cybersécurité, Systèmes & Cloud",
-                    "school": "Université Exemple Lyon",
-                    "period": "2026 – 2027",
-                    "details": "Spécialité architecture réseau, automatisation DevSecOps et supervision avancée.",
-                },
-                {
-                    "degree": "BUT Informatique — Parcours Déploiement",
-                    "school": "IUT Exemple Lyon",
-                    "period": "2023 – 2026",
-                    "details": "Projets systèmes Linux, bases de données, virtualisation et développement Python.",
-                },
-            ]
-            save_profile_payload(payload, path=pfile)
-            cfg = load_profile(pfile)
-            offer = _sample_offer()
-
-            dest_pdf = tdir / "cv-overloaded.pdf"
-            res = build_typst_cv_pdf(
-                offer,
-                dest_pdf,
-                cfg=cfg,
-                get_preset_fn=get_preset,
-                default_start_date=date(2026, 4, 1),
-                default_end_date=date(2026, 9, 1),
-                default_weeks=20,
-                template="classique_fr",
-                trusted_root=tdir,
-            )
-            self.assertEqual(res["pages"], 1)
-            self.assertEqual(res["mode"], "compact")
 
     def test_letter_typst_compilation_produces_readable_pdf(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -190,7 +78,7 @@ class TypstEngineAndAtsTest(unittest.TestCase):
 
 
 class ApiTypstAndAiRoutesTest(unittest.TestCase):
-    def test_templates_kit_generation_and_ai_status_routes(self) -> None:
+    def test_kit_generation_and_ai_status_routes(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             data_dir = Path(tmp)
             profile_file = data_dir / "candidate-profile.json"
@@ -217,33 +105,15 @@ class ApiTypstAndAiRoutesTest(unittest.TestCase):
             self.assertEqual(imp_resp.status_code, 201)
             offer_id = imp_resp.json()["offer"]["id"]
 
-            tpl_resp = client.get("/api/v1/cv/templates", headers=headers)
-            self.assertEqual(tpl_resp.status_code, 200)
-            tpl_items = tpl_resp.json()["items"]
-            self.assertEqual(len(tpl_items), 4)
-            defaults = [t["id"] for t in tpl_items if t["default"]]
-            self.assertEqual(defaults, ["classique_fr"])
-
-            kit_resp = client.post(
-                f"/api/v1/offers/{offer_id}/kit?template=moderne_ats",
-                headers=headers,
-            )
+            kit_resp = client.post(f"/api/v1/offers/{offer_id}/kit", headers=headers)
             self.assertEqual(kit_resp.status_code, 201)
             kit_json = kit_resp.json()
-            self.assertTrue(kit_json["has_cv"])
             self.assertTrue(kit_json["has_letter"])
 
             dossiers = list((data_dir / "kits").rglob("dossier.json"))
             self.assertEqual(len(dossiers), 1)
             dossier_data = json.loads(dossiers[0].read_text(encoding="utf-8"))
-            self.assertEqual(dossier_data["template"], "moderne_ats")
-            self.assertTrue(dossier_data["ats_check"]["ok"])
-
-            bad_resp = client.post(
-                f"/api/v1/offers/{offer_id}/kit?template=inconnu",
-                headers=headers,
-            )
-            self.assertEqual(bad_resp.status_code, 400)
+            self.assertEqual(dossier_data["offer_id"], offer_id)
 
             with mock.patch.dict(
                 os.environ,
@@ -378,12 +248,10 @@ class DemoCliTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue((data_dir / "candidate-profile.json").is_file())
             self.assertTrue((data_dir / "career-copilot.db").is_file())
-            cvs = list((data_dir / "kits").rglob("CV-*.pdf"))
+            self.assertTrue((data_dir / "cvs" / "stage.pdf").is_file())
             letters = list((data_dir / "kits").rglob("Lettre-*.pdf"))
-            self.assertEqual(len(cvs), 2)
             self.assertEqual(len(letters), 2)
-            for cv in cvs:
-                self.assertTrue(verify_ats_pdf(cv, expected_name="Alex Martin").ok)
+            self.assertIn("Alex Martin", extract_pdf_text(data_dir / "cvs" / "stage.pdf"))
 
     def test_resolve_bind_port_handles_occupied_port(self) -> None:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:

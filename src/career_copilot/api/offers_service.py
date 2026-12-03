@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from career_copilot.api.kit_generator import _row_to_offer_obj
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import (
     KitListResponse,
@@ -18,6 +19,7 @@ from career_copilot.api.schemas import (
     OfferListResponse,
     OfferSummary,
 )
+from career_copilot.cv_vault import resolve_cv_for_offer
 from career_copilot.store import DatabaseHandle
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
@@ -254,17 +256,32 @@ def get_offer_letter_pdf(
     raise ApiServiceError(404, "PDF de lettre introuvable", code="letter_pdf_not_found")
 
 
-def get_offer_cv_pdf(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> tuple[bytes, str]:
+def get_offer_cv_pdf(
+    handle: DatabaseHandle,
+    data_dir: Path,
+    offer_id: str,
+    *,
+    category: str | None = None,
+) -> tuple[bytes, str]:
     row = offers_store.get(handle, offer_id)
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
-    kit = kits_store.kit_for(handle, offer_id)
-    if kit and kit.get("cv_path"):
-        safe = _safe_data_file(data_dir, Path(str(kit["cv_path"])))
-        if safe is not None and safe.suffix.lower() == ".pdf":
-            safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
-            return safe.read_bytes(), f"cv-{safe_id}.pdf"
-    raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
+    offer = _row_to_offer_obj(row)
+    try:
+        resolved = resolve_cv_for_offer(data_dir, offer, preferred_category=category)
+    except ValueError as exc:
+        raise ApiServiceError(400, str(exc), code="invalid_cv_category") from exc
+    if resolved is None:
+        raise ApiServiceError(
+            404,
+            "Aucun CV PDF déposé. Ajoute ton CV dans Profil → Mes CV PDF.",
+            code="cv_not_uploaded",
+        )
+    _cat, pdf_path, fname = resolved
+    safe = _safe_data_file(data_dir, pdf_path)
+    if safe is None or safe.suffix.lower() != ".pdf":
+        raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
+    return safe.read_bytes(), fname
 
 
 def get_offer_dossier_json(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> dict[str, Any]:

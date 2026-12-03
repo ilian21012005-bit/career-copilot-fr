@@ -50,7 +50,6 @@ class PackageStructureTest(unittest.TestCase):
         for pkg in (
             "ai",
             "api",
-            "cv",
             "db",
             "geo",
             "interview",
@@ -66,6 +65,14 @@ class PackageStructureTest(unittest.TestCase):
                 (pkg_dir / "__init__.py").is_file(),
                 f"Sous-paquet manquant : {pkg_dir.relative_to(JOB_ROOT)}",
             )
+        self.assertTrue(
+            (SRC_PKG / "cv_vault.py").is_file(),
+            "Module coffre CV manquant : src/career_copilot/cv_vault.py",
+        )
+        self.assertFalse(
+            (SRC_PKG / "cv").exists(),
+            "L'ancien générateur src/career_copilot/cv doit rester supprimé",
+        )
         bot_dir = JOB_ROOT / "bot"
         if bot_dir.exists():
             non_data = [p.name for p in bot_dir.iterdir() if p.name != "data"]

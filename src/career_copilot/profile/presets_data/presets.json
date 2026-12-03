@@ -889,19 +889,18 @@
         },
         "data_it": {
           "key": "data_it",
-          "label": "Bases de données / gouvernance IT",
-          "profile": "Profil informatique orienté <strong>bases de données SQL, données IT et gouvernance SI</strong> : structuration de données, requêtage SQL, sécurité des SI, reporting et documentation technique.",
-          "targets": "SQL · Données · Sécurité des SI · Documentation · Conformité",
+          "label": "Bases de données & données IT",
+          "profile": "Profil informatique orienté <strong>bases de données SQL et données IT</strong> : modélisation et structuration de données, requêtage SQL, intégrité, reporting et documentation technique.",
+          "targets": "SQL · Bases de données · Données · Reporting · Qualité",
           "keywords": [
             "base de donnees",
             "base de données",
+            "bdd",
             "sql",
             "dba",
-            "grc",
-            "ebios",
-            "conformite",
-            "conformité",
-            "gouvernance"
+            "postgresql",
+            "mysql",
+            "modelisation de donnees"
           ],
           "skill_order": [
             "sys",
@@ -913,9 +912,9 @@
         },
         "it_ops": {
           "key": "it_ops",
-          "label": "Informatique opérationnelle / services IT",
-          "profile": "Profil informatique orienté <strong>services IT, exploitation, infrastructure et fiabilité</strong> : diagnostic technique, documentation claire, suivi opérationnel et collaboration équipes métiers/IT.",
-          "targets": "Services IT · Exploitation · Systèmes · Documentation · Qualité",
+          "label": "Systèmes d'information & services IT",
+          "profile": "Profil informatique orienté <strong>systèmes d'information, services IT, gouvernance et fiabilité</strong> : diagnostic technique, structuration, documentation claire, suivi opérationnel et collaboration équipes métiers/IT.",
+          "targets": "Systèmes d'information · Services IT · Gouvernance · Documentation · Qualité",
           "keywords": [
             "itsm",
             "gestion des incidents",
@@ -926,6 +925,13 @@
             "analyste fonctionnel",
             "systeme d'information",
             "systemes d'information",
+            "gouvernance",
+            "conformite",
+            "conformité",
+            "grc",
+            "ebios",
+            "transformation numerique",
+            "architecture si",
             "hpc",
             "calcul haute performance",
             "informatique industrielle",

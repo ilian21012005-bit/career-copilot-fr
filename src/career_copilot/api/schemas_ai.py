@@ -76,6 +76,19 @@ class AiBridgeApplyResponse(BaseModel):
     pdf_ready: bool = False
 
 
+class OfferCopyPromptResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    offer_id: str
+    prompt: str
+    category: str
+    category_label: str
+    has_uploaded_cv: bool = False
+    resolved_cv_category: str = ""
+    resolved_cv_filename: str = ""
+    quick_links: list[AiQuickLink] = Field(default_factory=list)
+
+
 class AiEnhanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

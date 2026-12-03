@@ -25,6 +25,7 @@ from career_copilot.api.discovery_service import (
     update_offer_letter,
 )
 from career_copilot.api.radar import ContinuousRadar
+from career_copilot.api.routes_cvs import register_cv_vault_routes
 from career_copilot.api.routes_offers import raise_http_error
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import OfferLetterResponse
@@ -44,8 +45,6 @@ from career_copilot.api.schemas_discovery import (
     CopilotProfileResponse,
     CvImportRequest,
     CvImportResponse,
-    CvTemplateListResponse,
-    CvTemplateSpec,
     DiscoveredAtsResponse,
     FranceTravailTestResponse,
     OfferImportRequest,
@@ -74,7 +73,6 @@ from career_copilot.api.settings_service import (
     test_francetravail_connection,
     update_runtime_settings,
 )
-from career_copilot.cv.typst_engine import list_cv_templates
 
 
 def _register_import_and_spontaneous_routes(
@@ -172,17 +170,6 @@ def _register_meta_and_rgpd_routes(
         return list_sources(service)
 
     @app.get(
-        "/api/v1/cv/templates",
-        response_model=CvTemplateListResponse,
-        dependencies=auth_dep,
-        tags=["kits"],
-    )
-    def get_cv_templates() -> CvTemplateListResponse:
-        return CvTemplateListResponse(
-            items=[CvTemplateSpec(**item) for item in list_cv_templates()]
-        )
-
-    @app.get(
         "/api/v1/ai/status",
         response_model=AiStatusResponse,
         dependencies=auth_dep,
@@ -245,7 +232,6 @@ def _register_ai_routes(
                 service,
                 offer_id,
                 payload.raw_reply,
-                template=payload.template,
                 compile_pdf=payload.compile_pdf,
             )
         except ApiServiceError as exc:
@@ -259,9 +245,12 @@ def _register_ai_routes(
         dependencies=auth_dep,
         tags=["ai", "offers"],
     )
-    def post_offer_enhance(offer_id: str, payload: AiEnhanceRequest) -> AiEnhanceResponse:
+    def post_offer_enhance(
+        offer_id: str, payload: AiEnhanceRequest | None = None
+    ) -> AiEnhanceResponse:
+        _ = payload
         try:
-            return enhance_offer_with_ai_service(service, offer_id, template=payload.template)
+            return enhance_offer_with_ai_service(service, offer_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
@@ -395,8 +384,16 @@ def register_discovery_routes(
     auth_dep: list[Any],
     http_exception_cls: type[Exception],
     radar: ContinuousRadar | None = None,
+    response_cls: Any | None = None,
 ) -> None:
-    """Bind offer import, CV parsing, geo search, spontaneous search, runtime settings, and radar."""
+    """Bind offer import, CV vault, geo search, spontaneous search, runtime settings, and radar."""
+    register_cv_vault_routes(
+        app,
+        service,
+        auth_dep=auth_dep,
+        http_exception_cls=http_exception_cls,
+        response_cls=response_cls,
+    )
     _register_import_and_spontaneous_routes(
         app, service, auth_dep=auth_dep, http_exception_cls=http_exception_cls
     )

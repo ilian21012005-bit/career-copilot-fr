@@ -60,7 +60,7 @@ def _add_runtime_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
 
     demo_cmd = sub.add_parser(
         "demo",
-        help="Initialiser un espace de démonstration zero-PII (offres + CV PDF Typst) et lancer le serveur.",
+        help="Initialiser un espace de démonstration zero-PII (offres + CV démo + lettres PDF) et lancer le serveur.",
     )
     demo_cmd.add_argument(
         "--data-dir",

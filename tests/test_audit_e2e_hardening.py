@@ -161,10 +161,18 @@ class AuditE2EHardeningTest(unittest.TestCase):
             self.assertEqual(ai_calls, 0)
 
             r_with_ai = client.post(
-                "/api/v1/offers/demo-stage-devsecops-lyon/kit?template=classique_fr&allow_ai=true",
+                "/api/v1/offers/demo-stage-devsecops-lyon/kit?allow_ai=true",
                 headers=self.headers,
             )
             self.assertIn(r_with_ai.status_code, (200, 201))
+            # Manual letter is preserved without burning an unnecessary AI call
+            self.assertEqual(ai_calls, 0)
+
+            r_fresh_ai = client.post(
+                "/api/v1/offers/demo-stage-sysadmin-villeurbanne/kit?allow_ai=true",
+                headers=self.headers,
+            )
+            self.assertIn(r_fresh_ai.status_code, (200, 201))
             self.assertEqual(ai_calls, 1)
 
         letter_after = client.get(
@@ -368,6 +376,30 @@ class AuditE2EHardeningTest(unittest.TestCase):
                 self.assertIn("background.js", zf.namelist())
                 packed_manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
                 self.assertIn(expected_bg_key, packed_manifest["background"])
+
+    def test_smartrecruiters_oneclick_url_and_shadow_dom_extension_guards(self) -> None:
+        self.assertEqual(
+            extract_ats_from_url(
+                "https://jobs.smartrecruiters.com/oneclick-ui/company/ExampleCo1/publication/12345?dcr_ci=ExampleCo1"
+            ),
+            ("smartrecruiters", "ExampleCo1"),
+        )
+        self.assertEqual(
+            extract_ats_from_url(
+                "https://jobs.smartrecruiters.com/oneclick-ui/publication/12345?dcr_ci=FallbackCo"
+            ),
+            ("smartrecruiters", "FallbackCo"),
+        )
+        self.assertIsNone(extract_ats_from_url("https://jobs.smartrecruiters.com/oneclick-ui/"))
+
+        repo_root = Path(__file__).resolve().parents[1]
+        content_js = (repo_root / "extension" / "content.js").read_text(encoding="utf-8")
+        self.assertIn("node.shadowRoot", content_js)
+        self.assertIn("composed: true", content_js)
+        self.assertIn("focusout", content_js)
+        self.assertIn("assignedSlot", content_js)
+        self.assertIn("isImageOnlyFileInput", content_js)
+        self.assertNotIn(".submit()", content_js)
 
 
 if __name__ == "__main__":

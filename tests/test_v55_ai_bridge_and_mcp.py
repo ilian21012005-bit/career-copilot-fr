@@ -244,10 +244,10 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
                         {
                             "message": {
                                 "content": (
-                                    '{"cv_headline": "Trop court", '
-                                    '"letter": "Madame, Monsieur,\\n\\nC\'est avec un vif intérêt '
-                                    "que je propose ma candidature de [CANDIDAT_NOM] chez "
-                                    '[ENT_1].\\n\\nCordialement,\\n[CANDIDAT_NOM]"}'
+                                    "Madame, Monsieur,\n\n"
+                                    "C'est avec un vif intérêt que je propose ma candidature de "
+                                    "[CANDIDAT_NOM] chez [ENT_1] sur vos sujets Python et Linux.\n\n"
+                                    "Cordialement,\n[CANDIDAT_NOM]"
                                 )
                             }
                         }
@@ -270,9 +270,8 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertEqual(res["model_used"], "gemini-3.1-flash-lite")
         self.assertIn("Alex Martin", res["letter"])
-        self.assertEqual(res["cv_headline"], "")
+        self.assertIn("Entreprise Demo SARL", res["letter"])
         self.assertTrue(any("formule(s) générique(s)" in w.lower() for w in res["warnings"]))
-        self.assertTrue(any("Accroche CV ignorée" in w for w in res["warnings"]))
 
         with (
             patch.dict(os.environ, {"DISABLE_AI": "0", "STANDALONE_CAREER_MODE": "1"}),

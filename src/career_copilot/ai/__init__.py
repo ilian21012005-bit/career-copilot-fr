@@ -10,6 +10,7 @@ from career_copilot.ai.client import (
 )
 from career_copilot.ai.composer import (
     build_bridge_prompt,
+    build_offer_copy_prompt,
     clean_and_verify_bridge_reply,
     compose_offer_with_ai,
     parse_and_verify_bridge_reply,
@@ -22,6 +23,7 @@ __all__ = [
     "AiCallResult",
     "ai_status",
     "build_bridge_prompt",
+    "build_offer_copy_prompt",
     "build_pseudonym_map",
     "clean_and_verify_bridge_reply",
     "compose_offer_with_ai",

@@ -1,16 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
-import type { CvTemplateSpec, NotifyFn } from "../lib/types";
+import type { NotifyFn } from "../lib/types";
 import { OfferDetailPanel } from "./OfferDetailPanel";
 
 export function OfferDrawer({
   offerId,
-  templates,
   onClose,
   onChanged,
   notify,
 }: {
   offerId: string | null;
-  templates: CvTemplateSpec[];
   onClose: () => void;
   onChanged: () => void;
   notify: NotifyFn;
@@ -50,7 +48,6 @@ export function OfferDrawer({
       <div className="h-full w-full max-w-2xl border-l border-hairline bg-surface shadow-xl overflow-hidden">
         <OfferDetailPanel
           offerId={offerId}
-          templates={templates}
           onClose={safeClose}
           onChanged={onChanged}
           onDirtyChange={setDirtyLetter}

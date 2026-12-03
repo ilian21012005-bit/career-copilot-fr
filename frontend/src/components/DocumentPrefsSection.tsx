@@ -140,68 +140,6 @@ export function DocumentPrefsSection({
   return (
     <div className="space-y-6">
       <section className="rounded-md border border-hairline bg-surface p-5 space-y-4">
-        <h2 className="font-editorial text-xl font-medium text-ink">Personnalisation du CV (1 page)</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label htmlFor="doc-cv-tpl" className="block text-xs font-medium text-ink-secondary">
-              Modèle CV par défaut
-            </label>
-            <select
-              id="doc-cv-tpl"
-              value={docPrefs.cv_template}
-              onChange={(e) => onChangeDocPrefs({ ...docPrefs, cv_template: e.target.value })}
-              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-            >
-              <option value="classique_fr">Éditorial 1 colonne FR (Recommandé ATS)</option>
-              <option value="bicolonne_fr">Moderne 2 colonnes clair FR (PME / envoi direct)</option>
-              <option value="moderne_ats">Moderne 1 colonne sans-serif (ATS)</option>
-              <option value="academique_stage">Académique &amp; Ingénieur (Monochrome ATS)</option>
-            </select>
-          </div>
-          <div className="flex flex-col justify-end gap-2 text-xs text-ink-secondary">
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={docPrefs.cv_show_keywords}
-                onChange={(e) => onChangeDocPrefs({ ...docPrefs, cv_show_keywords: e.target.checked })}
-              />
-              Afficher les mots-clés maîtrisés de l&apos;offre
-            </label>
-            <label className="inline-flex items-center gap-2 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={docPrefs.cv_show_qualities}
-                onChange={(e) => onChangeDocPrefs({ ...docPrefs, cv_show_qualities: e.target.checked })}
-              />
-              Afficher la ligne « Qualités / Savoir-être »
-            </label>
-          </div>
-        </div>
-        <div>
-          <label htmlFor="doc-cv-headline" className="block text-xs font-medium text-ink-secondary">
-            Accroche personnalisée sous « Profil » (optionnelle — vide = résumé automatique du preset)
-          </label>
-          <textarea
-            id="doc-cv-headline"
-            rows={2}
-            value={docPrefs.cv_headline}
-            onChange={(e) => onChangeDocPrefs({ ...docPrefs, cv_headline: e.target.value })}
-            placeholder="Ex : Étudiant(e) en Master Marketing / BUT Informatique, à la recherche d'un contrat adapté à mon parcours."
-            className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-          />
-        </div>
-        {docPrefs.cv_show_qualities ? (
-          <SimpleTagEditor
-            id="doc-cv-qualities"
-            label="Qualités affichées sur le CV (vide = 5 qualités sobres par défaut)"
-            tags={docPrefs.cv_qualities}
-            placeholder="Ajouter une qualité (Entrée ou virgule) : ponctuel, autonome, travail en équipe…"
-            onChange={(next) => onChangeDocPrefs({ ...docPrefs, cv_qualities: next })}
-          />
-        ) : null}
-      </section>
-
-      <section className="rounded-md border border-hairline bg-surface p-5 space-y-4">
         <h2 className="font-editorial text-xl font-medium text-ink">Style des Lettres de motivation</h2>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

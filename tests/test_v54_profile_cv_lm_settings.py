@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import tempfile
 import unittest
@@ -14,21 +13,16 @@ from fastapi.testclient import TestClient
 
 from career_copilot.api.app import create_app
 from career_copilot.api.service import CareerApiService
-from career_copilot.cv.ats_check import extract_pdf_text, verify_ats_pdf
-from career_copilot.cv.payload import build_cv_payload
 from career_copilot.demo import seed_demo_workspace
 from career_copilot.letters.bodies import job_body, stage_body
+from career_copilot.letters.pdf_render import extract_pdf_text
 from career_copilot.letters.storage import profile_digest
 from career_copilot.profile import (
-    DEFAULT_END_DATE,
-    DEFAULT_START_DATE,
-    DEFAULT_WEEKS,
     format_job_availability_cv,
     format_job_availability_letter,
     load_profile,
 )
 from career_copilot.profile.availability import VALID_AVAILABILITY_SLOTS, compress_slots_fr
-from career_copilot.profile.presets_catalog import get_preset
 from career_copilot.scoring.student_job import evaluate_student_job_contract
 from career_copilot.scoring.text import fold
 
@@ -144,22 +138,6 @@ class ProfileCvLmSettingsTest(unittest.TestCase):
                 self.assertIn(snippet.lower(), cv_avail.lower())
                 self.assertIn(snippet.lower(), lm_avail.lower())
 
-            payload, track_key = build_cv_payload(
-                sunday_offer,
-                cfg,
-                get_preset,
-                DEFAULT_START_DATE,
-                DEFAULT_END_DATE,
-                DEFAULT_WEEKS,
-            )
-            self.assertIn(
-                track_key,
-                ("restauration", "commerce_rayon", "accueil_admin", "logistique_prep"),
-            )
-            avail_items = {it["label"]: it["value"] for it in payload["availability"]["items"]}
-            self.assertIn("week-ends", avail_items["Disponibilité"].lower())
-            self.assertIn("mardi et jeudi après-midi", avail_items["Disponibilité"].lower())
-
             letter_text = job_body(
                 cfg,
                 "Alex Martin",
@@ -178,20 +156,20 @@ class ProfileCvLmSettingsTest(unittest.TestCase):
                 self.assertIn(snippet.lower(), letter_text.lower())
 
             svc = CareerApiService(data_dir=data_dir)
-            svc.generate_offer_kit("demo-job-mediatheque-lyon", template="classique_fr")
-            pdf_bytes, _pdf_name = svc.get_offer_cv_pdf("demo-job-mediatheque-lyon")
-            cv_pdf_path = data_dir / "v54-avail-cv.pdf"
-            cv_pdf_path.write_bytes(pdf_bytes)
-            pdf_text = " ".join(extract_pdf_text(cv_pdf_path).split())
+            svc.generate_offer_kit("demo-job-mediatheque-lyon")
+            pdf_bytes, _pdf_name = svc.get_offer_letter_pdf("demo-job-mediatheque-lyon")
+            letter_pdf_path = data_dir / "v54-avail-letter.pdf"
+            letter_pdf_path.write_bytes(pdf_bytes)
+            pdf_text = " ".join(extract_pdf_text(letter_pdf_path).split())
             for snippet in (
                 "24 h",
                 "mardi et jeudi après-midi",
                 "week-ends",
                 "soirs en semaine",
             ):
-                self.assertIn(snippet.lower(), pdf_text.lower(), f"Absent du PDF CV:\n{pdf_text}")
-            self.assertNotIn("mots-clés offre maîtrisés", pdf_text.lower())
-            self.assertNotIn("offre :", pdf_text.lower())
+                self.assertIn(
+                    snippet.lower(), pdf_text.lower(), f"Absent du PDF lettre:\n{pdf_text}"
+                )
 
     def test_exclude_sunday_true_strips_dimanche_slot_and_rejects_sunday_offer(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -358,59 +336,15 @@ class ProfileCvLmSettingsTest(unittest.TestCase):
             self.assertIn("ravie", job_letter.lower())
             self.assertIn("en librairie et médiathèque", job_letter.lower())
 
-            cv_payload, _track = build_cv_payload(
-                alt_offer,
-                cfg_after,
-                get_preset,
-                DEFAULT_START_DATE,
-                DEFAULT_END_DATE,
-                DEFAULT_WEEKS,
-            )
-            self.assertEqual(
-                cv_payload["profile"]["summary"],
-                "Étudiante cybersécurité & DevSecOps orientée automatisation",
-            )
-            self.assertEqual(cv_payload["profile"]["owned_keywords"], [])
-            skills_by_cat = {row["category"]: row["items"] for row in cv_payload["skills"]}
-            self.assertEqual(
-                skills_by_cat["Qualités"],
-                ["Rigueur", "Autonomie", "Esprit d'équipe"],
-            )
-            self.assertIn("Anglais C1", " ".join(skills_by_cat["Langues"]))
-            self.assertEqual(len(cv_payload["education"]), 2)
-            alt_avail = {it["label"]: it["value"] for it in cv_payload["availability"]["items"]}
-            self.assertIn("Permis B · véhiculée", alt_avail["Mobilité"])
-
             svc = CareerApiService(data_dir=data_dir)
             _created, summary = svc.generate_offer_kit("demo-alt-devops-lyon")
             self.assertTrue(summary.has_cv)
-            dossier = json.loads(
-                (data_dir / "kits" / "demo-alt-devops-lyon" / "dossier.json").read_text(
-                    encoding="utf-8"
-                )
-            )
-            self.assertEqual(dossier["template"], "moderne_ats")
-            pdf_bytes, _fname = svc.get_offer_cv_pdf("demo-alt-devops-lyon")
-            alt_pdf_path = data_dir / "v54-alt-cv.pdf"
+            self.assertTrue(summary.has_letter)
+            pdf_bytes, _fname = svc.get_offer_letter_pdf("demo-alt-devops-lyon")
+            alt_pdf_path = data_dir / "v54-alt-letter.pdf"
             alt_pdf_path.write_bytes(pdf_bytes)
             alt_pdf_text = extract_pdf_text(alt_pdf_path)
-            self.assertIn("Cybersécurité & Cloud".lower(), alt_pdf_text.lower())
-            self.assertIn("Licence Informatique".lower(), alt_pdf_text.lower())
-            self.assertIn("mention bien", alt_pdf_text.lower())
-            self.assertIn("Rigueur".lower(), alt_pdf_text.lower())
-            self.assertNotIn("offre :", alt_pdf_text.lower())
-
-            for tpl_id in ("classique_fr", "moderne_ats", "academique_stage"):
-                svc.generate_offer_kit("demo-alt-devops-lyon", template=tpl_id)
-                tpl_bytes, _name = svc.get_offer_cv_pdf("demo-alt-devops-lyon")
-                tpl_pdf = data_dir / f"v54-{tpl_id}.pdf"
-                tpl_pdf.write_bytes(tpl_bytes)
-                ats = verify_ats_pdf(tpl_pdf, expected_name="Alex Martin")
-                self.assertTrue(ats.ok, f"{tpl_id}: {ats.warnings}")
-                self.assertEqual(ats.pages, 1)
-                self.assertTrue(ats.has_contact)
-                self.assertGreaterEqual(ats.ats_score, 90, f"{tpl_id}: {ats}")
-                self.assertGreaterEqual(len(ats.sections_found), 3, f"{tpl_id}: {ats}")
+            self.assertIn("alex martin", alt_pdf_text.lower())
 
     def test_availability_compression_all_universal_cases(self) -> None:
         all_text_cv, has_ft = compress_slots_fr(VALID_AVAILABILITY_SLOTS, compact_cv=True)

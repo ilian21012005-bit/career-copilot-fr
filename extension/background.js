@@ -101,17 +101,32 @@ async function handleMessage(msg) {
       version: status.version || "5.4.0",
       workspace: status.workspace_label || "local",
       candidate: status.candidate_name || "",
+      profileConfigured: Boolean(status.profile_configured),
     };
   }
 
   if (msg.type === "COPILOT_PROFILE_ONLY") {
     const profile = await apiJson("/api/v1/copilot/profile");
+    if (!profile || !profile.configured) {
+      return {
+        ok: false,
+        error:
+          "Profil non configuré sur ce serveur local. Vérifie l'URL locale (ex: http://127.0.0.1:8765) ou enregistre ton profil.",
+      };
+    }
     return { ok: true, profile };
   }
 
   if (msg.type === "COPILOT_PREPARE_AND_FETCH") {
     const offer = msg.offer || {};
     const profile = await apiJson("/api/v1/copilot/profile");
+    if (!profile || !profile.configured) {
+      return {
+        ok: false,
+        error:
+          "Profil non configuré sur ce serveur local. Vérifie l'URL locale (ex: http://127.0.0.1:8765) ou enregistre ton profil.",
+      };
+    }
     const imported = await apiJson("/api/v1/offers/import", {
       method: "POST",
       body: {
@@ -157,9 +172,9 @@ async function handleMessage(msg) {
         type: "FILL_FORM",
         payload,
       });
-      return { ok: true, offerId, fillRes };
+      return { ok: true, offerId, cvReady: Boolean(cvPdfBase64), fillRes };
     }
-    return { ok: true, offerId, ...payload };
+    return { ok: true, offerId, cvReady: Boolean(cvPdfBase64), ...payload };
   }
 
   if (msg.type === "COPILOT_DECLARE_APPLIED") {

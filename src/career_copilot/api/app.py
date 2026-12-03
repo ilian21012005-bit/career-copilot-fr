@@ -75,7 +75,7 @@ _MAX_BODY_CV_IMPORT = 8 * 1024 * 1024
 def _body_limit_for_path(path: str) -> int:
     if path == "/api/v1/auth/exchange":
         return _MAX_BODY_EXCHANGE
-    if path == "/api/v1/profile/import-cv":
+    if path == "/api/v1/profile/import-cv" or path.startswith("/api/v1/cvs/"):
         return _MAX_BODY_CV_IMPORT
     return _MAX_BODY_DEFAULT
 
@@ -172,6 +172,7 @@ def register_routes(
         auth_dep=auth_dep,
         http_exception_cls=http_exception_cls,
         radar=radar,
+        response_cls=response_cls,
     )
     if bootstrap_codes is not None:
 

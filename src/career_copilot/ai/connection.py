@@ -51,6 +51,14 @@ def test_ai_connection(data_dir: Path | None = None) -> dict[str, Any]:
     )
     if res.ok:
         chosen = res.model_used or primary
+        if cfg.get("disable_ai"):
+            return _ping_reply(
+                True,
+                cfg,
+                chosen,
+                models[:25],
+                f"Clé valide ({chosen}), mais DISABLE_AI=1 dans l'environnement bloque l'activation IA.",
+            )
         return _ping_reply(
             True, cfg, chosen, models[:25], f"Connexion IA opérationnelle ({chosen})."
         )

@@ -303,11 +303,11 @@ class CareerApiService:
     def get_offer_letter_pdf(self, offer_id: str) -> tuple[bytes, str]:
         return get_offer_letter_pdf(self.handle, self.data_dir, offer_id)
 
-    def get_offer_cv_pdf(self, offer_id: str) -> tuple[bytes, str]:
-        return get_offer_cv_pdf(self.handle, self.data_dir, offer_id)
+    def get_offer_cv_pdf(self, offer_id: str, *, category: str | None = None) -> tuple[bytes, str]:
+        return get_offer_cv_pdf(self.handle, self.data_dir, offer_id, category=category)
 
     def get_offer_preview_png(
-        self, offer_id: str, kind: str, *, template: str | None = None
+        self, offer_id: str, kind: str, *, category: str | None = None
     ) -> dict[str, Any]:
         return get_offer_document_preview(
             self.handle,
@@ -315,7 +315,7 @@ class CareerApiService:
             self.profile_file,
             offer_id,
             kind,
-            template=template,
+            category=category,
         )
 
     def generate_offer_kit(
@@ -324,8 +324,6 @@ class CareerApiService:
         *,
         template: str | None = None,
         allow_ai: bool = True,
-        cv_headline_override: str | None = None,
-        cv_overrides: dict[str, Any] | None = None,
     ) -> tuple[bool, KitSummary]:
         return generate_offer_kit(
             self.handle,
@@ -334,8 +332,6 @@ class CareerApiService:
             offer_id,
             template=template,
             allow_ai=allow_ai,
-            cv_headline_override=cv_headline_override,
-            cv_overrides=cv_overrides,
         )
 
     def list_kits(self, *, ready_only: bool = False, limit: int = 100) -> KitListResponse:

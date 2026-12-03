@@ -14,9 +14,8 @@ from fastapi.testclient import TestClient
 from career_copilot.api.app import create_app
 from career_copilot.api.service import CareerApiService
 from career_copilot.cli import main as cli_main
-from career_copilot.cv.ats_check import extract_pdf_text
-from career_copilot.cv.typst_engine import _split_letter_paragraphs
 from career_copilot.demo import seed_demo_workspace
+from career_copilot.letters.pdf_render import _split_letter_paragraphs, extract_pdf_text
 from career_copilot.profile import build_example_profile_v2, load_profile, save_profile_payload
 from career_copilot.scoring.engine import evaluate
 from career_copilot.sources.importer import import_offer_from_url_or_text
@@ -388,7 +387,7 @@ class AuditFixesTest(unittest.TestCase):
             # Verify CLI `rescore` exits 0 cleanly.
             self.assertEqual(cli_main(["--data-dir", str(data_dir), "rescore", "--json"]), 0)
 
-            # Editing letter must preserve `template` and `ats_check` in dossier.json and 0600 mode.
+            # Editing letter must preserve dossier metadata (`offer_id`, `cv_category`) and 0600 mode.
             put_letter = client.put(
                 "/api/v1/offers/demo-stage-devsecops-lyon/letter",
                 json={
@@ -404,8 +403,8 @@ class AuditFixesTest(unittest.TestCase):
             self.assertEqual(put_letter.status_code, 200)
             dossier_path = data_dir / "kits" / "demo-stage-devsecops-lyon" / "dossier.json"
             dossier = json.loads(dossier_path.read_text(encoding="utf-8"))
-            self.assertEqual(dossier.get("template"), "classique_fr")
-            self.assertIsNotNone(dossier.get("ats_check"))
+            self.assertEqual(dossier.get("offer_id"), "demo-stage-devsecops-lyon")
+            self.assertEqual(dossier.get("cv_category"), "stage")
             letter_pdf = Path(dossier["files"]["letter"])
             self.assertTrue(letter_pdf.is_file())
             if os.name != "nt":

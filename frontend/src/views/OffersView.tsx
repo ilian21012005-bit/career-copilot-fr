@@ -13,7 +13,6 @@ import { Button, EmptyState, ErrorBanner, LoadingSkeleton } from "../components/
 import { api } from "../lib/api";
 import type {
   BookmarkletDraft,
-  CvTemplateSpec,
   NavTab,
   NotifyFn,
   OfferDetail,
@@ -33,7 +32,6 @@ const SCOPE_STATUS: Record<OfferScopeKey, string | undefined> = {
 
 export function OffersView({
   status,
-  templates,
   trackFilter,
   onTrackFilterChange,
   pendingImportDraft,
@@ -45,7 +43,6 @@ export function OffersView({
   notify,
 }: {
   status: StatusResponse | null;
-  templates: CvTemplateSpec[];
   trackFilter: string;
   onTrackFilterChange: (track: string) => void;
   pendingImportDraft?: BookmarkletDraft | null;
@@ -411,7 +408,6 @@ export function OffersView({
           <div className="hidden lg:block lg:overflow-hidden">
             <OfferDetailPanel
               offerId={selectedId}
-              templates={templates}
               onChanged={onRefreshAll}
               onQuickDismiss={(cur: OfferDetail) => void handleDismissWithUndo(cur, true)}
               onDirtyChange={setDirtyLetter}

@@ -397,25 +397,27 @@ class CareerApiContractTest(unittest.TestCase):
         self.assertEqual(ready_kits.total, 1)
         self.assertEqual(ready_kits.items[0].company, "Exemple Infra SAS")
 
-        # cv.pdf download + traversal/symlink refusal
-        cv_res = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
-        self.assertEqual(cv_res.media_type, "application/pdf")
-        self.assertTrue(cv_res.content.startswith(b"%PDF-1.4"))
-        self.assertIn('filename="cv-offer-101.pdf"', cv_res.headers["Content-Disposition"])
-
+        # cv.pdf vault download + missing + symlink refusal
         with self.assertRaises(_StubHTTPException) as missing_cv:
             self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-alt")
         self.assertEqual(missing_cv.exception.status_code, 404)
-        self.assertEqual(getattr(missing_cv.exception, "code", ""), "cv_pdf_not_found")
+        self.assertEqual(getattr(missing_cv.exception, "code", ""), "cv_not_uploaded")
 
-        # Traversal in stored cv_path must be blocked
+        cvs_dir = self.data_dir / "cvs"
+        cvs_dir.mkdir(parents=True, exist_ok=True)
+        vault_stage = cvs_dir / "stage.pdf"
+        vault_stage.write_bytes(b"%PDF-1.4\n%vault-stage\n")
+
+        cv_res = self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
+        self.assertEqual(cv_res.media_type, "application/pdf")
+        self.assertTrue(cv_res.content.startswith(b"%PDF-1.4"))
+        self.assertIn('filename="CV-stage.pdf"', cv_res.headers["Content-Disposition"])
+
+        # Symlink inside cvs/ pointing outside data_dir must be refused
         outside = Path(self.tmp.name) / "outside.pdf"
         outside.write_bytes(b"%PDF-1.4\nsecret")
-        with self.service.handle.db() as conn:
-            conn.execute(
-                "UPDATE kits SET cv_path = ? WHERE offer_id = 'offer-101'",
-                (str(outside),),
-            )
+        vault_stage.unlink()
+        vault_stage.symlink_to(outside)
         with self.assertRaises(_StubHTTPException) as traversal_cv:
             self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
         self.assertEqual(traversal_cv.exception.status_code, 404)

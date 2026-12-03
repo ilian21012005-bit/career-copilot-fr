@@ -31,7 +31,7 @@ KIT_OFFER_FIELDS: tuple[str, ...] = (
     "apply_mode",
 )
 
-KIT_SCHEMA_VERSION = 1
+KIT_SCHEMA_VERSION = 2
 
 
 def offer_fingerprint(row: Any) -> str:

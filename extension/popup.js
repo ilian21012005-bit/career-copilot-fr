@@ -90,8 +90,15 @@ saveBtn.addEventListener("click", async () => {
     setStatus("Test de connexion…");
     const res = await ext.runtime.sendMessage({ type: "TEST_CONNECTION" });
     if (res && res.ok) {
-      setStatus(`Connecté (${res.workspace} · v${res.version})`, "ok");
-      configBox.open = false;
+      if (res.profileConfigured === false) {
+        setStatus(
+          `Connecté (${res.workspace} · v${res.version}) mais profil non configuré sur ce port.`,
+          "err",
+        );
+      } else {
+        setStatus(`Connecté (${res.workspace} · v${res.version})`, "ok");
+        configBox.open = false;
+      }
     } else {
       setStatus((res && res.error) || "Échec de connexion.", "err");
     }
@@ -103,7 +110,7 @@ saveBtn.addEventListener("click", async () => {
 prepareFillBtn.addEventListener("click", async () => {
   if (!currentTabId || !currentOffer) return;
   prepareFillBtn.disabled = true;
-  setStatus("Import de l'offre + génération CV Typst 1 page…");
+  setStatus("Import de l'offre + récupération de ton CV PDF…");
   try {
     const prep = await ext.runtime.sendMessage({
       type: "COPILOT_PREPARE_AND_FETCH",
@@ -118,12 +125,33 @@ prepareFillBtn.addEventListener("click", async () => {
       type: "FILL_FORM",
       payload: prep,
     });
-    const fieldsCount = (fillRes && fillRes.filledFields && fillRes.filledFields.length) || 0;
-    const cvMsg = fillRes && fillRes.attachedCv ? " + CV PDF joint" : "";
-    setStatus(
-      `${fieldsCount} champ(s) pré-rempli(s)${cvMsg}. Relis et clique Envoyer.`,
-      "ok",
-    );
+    const fieldsCount =
+      (fillRes && typeof fillRes.filledCount === "number"
+        ? fillRes.filledCount
+        : fillRes && fillRes.filledFields && fillRes.filledFields.length) || 0;
+    const attachedCv = Boolean(fillRes && fillRes.attachedCv);
+    const scanned = (fillRes && fillRes.scannedInputs) || 0;
+    if (fillRes && fillRes.profileConfigured === false) {
+      setStatus(
+        "Profil non configuré sur ce serveur. Vérifie l'URL locale (8765) ou enregistre ton profil.",
+        "err",
+      );
+    } else if (fieldsCount === 0 && !attachedCv) {
+      setStatus(
+        `0 champ pré-rempli (${scanned} détecté(s)). Recharge l'onglet après mise à jour de l'extension.`,
+        "err",
+      );
+    } else {
+      const cvMsg = attachedCv
+        ? " + ton CV PDF joint"
+        : prep.cvReady === false
+          ? " (ajoute ton CV PDF dans Profil → Mes CV)"
+          : "";
+      setStatus(
+        `${fieldsCount} champ(s) pré-rempli(s)${cvMsg}. Relis et clique Envoyer.`,
+        "ok",
+      );
+    }
   } catch (err) {
     setStatus(err instanceof Error ? err.message : "Erreur Co-pilot.", "err");
   } finally {
@@ -144,8 +172,24 @@ profileFillBtn.addEventListener("click", async () => {
       type: "FILL_FORM",
       payload: { profile: res.profile },
     });
-    const fieldsCount = (fillRes && fillRes.filledFields && fillRes.filledFields.length) || 0;
-    setStatus(`${fieldsCount} champ(s) pré-rempli(s). Vérifie avant envoi.`, "ok");
+    const fieldsCount =
+      (fillRes && typeof fillRes.filledCount === "number"
+        ? fillRes.filledCount
+        : fillRes && fillRes.filledFields && fillRes.filledFields.length) || 0;
+    const scanned = (fillRes && fillRes.scannedInputs) || 0;
+    if (fillRes && fillRes.profileConfigured === false) {
+      setStatus(
+        "Profil non configuré sur ce serveur. Vérifie l'URL locale (8765) ou enregistre ton profil.",
+        "err",
+      );
+    } else if (fieldsCount === 0) {
+      setStatus(
+        `0 champ pré-rempli (${scanned} détecté(s)). Recharge l'onglet après mise à jour de l'extension.`,
+        "err",
+      );
+    } else {
+      setStatus(`${fieldsCount} champ(s) pré-rempli(s). Vérifie avant envoi.`, "ok");
+    }
   } catch (err) {
     setStatus(err instanceof Error ? err.message : "Erreur de pré-remplissage.", "err");
   } finally {

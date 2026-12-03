@@ -1,9 +1,10 @@
-"""API orchestration for AI presets, live test, zero-PII Prompt Bridge, and combined offer compose."""
+"""API orchestration for AI presets, live test, 1-click offer copy prompt, and letter-only AI."""
 
 from __future__ import annotations
 
 from career_copilot.ai.composer import (
     build_bridge_prompt,
+    build_offer_copy_prompt,
     compose_offer_with_ai,
     parse_and_verify_bridge_reply,
     test_ai_connection,
@@ -20,9 +21,11 @@ from career_copilot.api.schemas_ai import (
     AiPresetSpec,
     AiQuickLink,
     AiTestResponse,
+    OfferCopyPromptResponse,
 )
 from career_copilot.api.schemas_discovery import OfferLetterUpdateRequest
 from career_copilot.api.service import CareerApiService
+from career_copilot.cv_vault import read_cv_text_for_offer, resolve_cv_for_offer
 from career_copilot.runtime_settings import load_runtime_settings, save_runtime_settings
 from career_copilot.sources.catalog import is_commercial_edition
 from career_copilot.store import kits as kits_store
@@ -68,11 +71,32 @@ def run_ai_connection_test(service: CareerApiService) -> AiTestResponse:
     return AiTestResponse(**res)
 
 
+def get_offer_copy_prompt(service: CareerApiService, offer_id: str) -> OfferCopyPromptResponse:
+    """Build a clean, zero-PII 1-click prompt with the offer text for ChatGPT/Claude/Gemini."""
+    row = offers_store.get(service.handle, offer_id)
+    if row is None:
+        raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
+    offer = _row_to_offer_obj(row)
+    resolved_cv = resolve_cv_for_offer(service.data_dir, offer)
+    data = build_offer_copy_prompt(offer, has_uploaded_cv=resolved_cv is not None)
+    return OfferCopyPromptResponse(
+        offer_id=offer_id,
+        prompt=str(data["prompt"]),
+        category=str(data["category"]),
+        category_label=str(data["category_label"]),
+        has_uploaded_cv=bool(data["has_uploaded_cv"]),
+        resolved_cv_category=resolved_cv[0] if resolved_cv else "",
+        resolved_cv_filename=resolved_cv[2] if resolved_cv else "",
+        quick_links=[AiQuickLink(**link) for link in data["quick_links"]],
+    )
+
+
 def build_offer_bridge_prompt(service: CareerApiService, offer_id: str) -> AiBridgePromptResponse:
-    """Build a zero-PII prompt ready to paste into ChatGPT, Le Chat, Gemini, or Claude."""
+    """Build a zero-PII cover-letter prompt ready to paste into ChatGPT, Le Chat, Gemini, or Claude."""
     offer, _subject, current_letter = _require_offer_and_draft(service, offer_id)
     cfg = service._profile()
-    data = build_bridge_prompt(offer, cfg, current_letter)
+    cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    data = build_bridge_prompt(offer, cfg, current_letter, cv_text=cv_text)
     return AiBridgePromptResponse(
         offer_id=offer_id,
         prompt=str(data["prompt"]),
@@ -86,14 +110,14 @@ def apply_offer_bridge_reply(
     offer_id: str,
     raw_reply: str,
     *,
-    template: str | None = None,
     compile_pdf: bool = True,
 ) -> AiBridgeApplyResponse:
-    """Clean, rehydrate, verify, save, and optionally compile CV + letter PDFs from a web AI reply."""
+    """Clean, rehydrate, verify, save, and optionally compile the cover-letter PDF."""
     offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
     cfg = service._profile()
+    cv_text = read_cv_text_for_offer(service.data_dir, offer)
     try:
-        parsed = parse_and_verify_bridge_reply(raw_reply, offer, cfg)
+        parsed = parse_and_verify_bridge_reply(raw_reply, offer, cfg, cv_text=cv_text)
     except ValueError as exc:
         raise ApiServiceError(400, str(exc), code="invalid_bridge_reply") from exc
 
@@ -106,25 +130,14 @@ def apply_offer_bridge_reply(
         )
         final_letter = updated.letter
 
-    cv_overrides = parsed.get("cv_overrides") or {}
-    cv_headline = str(parsed.get("cv_headline") or "").strip()
-    cv_updated = bool(parsed.get("cv_updated"))
     pdf_ready = False
     if compile_pdf:
-        service.generate_offer_kit(
-            offer_id,
-            template=template,
-            allow_ai=False,
-            cv_headline_override=cv_headline or None,
-            cv_overrides=cv_overrides or None,
-        )
+        service.generate_offer_kit(offer_id, allow_ai=False)
         pdf_ready = True
     return AiBridgeApplyResponse(
         offer_id=offer_id,
         subject=subject,
         letter=final_letter,
-        cv_headline=cv_headline,
-        cv_updated=cv_updated,
         warnings=[str(w) for w in (parsed.get("warnings") or [])],
         pdf_ready=pdf_ready,
     )
@@ -133,20 +146,20 @@ def apply_offer_bridge_reply(
 def enhance_offer_with_ai_service(
     service: CareerApiService,
     offer_id: str,
-    *,
-    template: str | None = None,
 ) -> AiEnhanceResponse:
-    """Compose offer-specific CV headline & cover letter via active AI provider, then build PDFs."""
+    """Compose a cover letter via the active AI provider (grounded in uploaded CV text) & compile PDF."""
     offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
     cfg = service._profile()
-    composed = compose_offer_with_ai(offer, cfg, current_letter, data_dir=service.data_dir)
+    cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    composed = compose_offer_with_ai(
+        offer, cfg, current_letter, data_dir=service.data_dir, cv_text=cv_text
+    )
     if not composed["ok"]:
         return AiEnhanceResponse(
             ok=False,
             offer_id=offer_id,
             subject=subject,
             letter=current_letter,
-            cv_headline="",
             model_used=str(composed.get("model_used") or ""),
             warnings=[str(w) for w in (composed.get("warnings") or [])],
             error_code=str(composed.get("error_code") or "ai_failed"),
@@ -154,30 +167,20 @@ def enhance_offer_with_ai_service(
         )
 
     final_letter = str(composed["letter"] or current_letter)
-    headline = str(composed.get("cv_headline") or "").strip()
-    cv_overrides = composed.get("cv_overrides") or {}
     if final_letter != current_letter:
         update_offer_letter(
             service,
             offer_id,
             OfferLetterUpdateRequest(subject=subject, letter=final_letter),
         )
-    service.generate_offer_kit(
-        offer_id,
-        template=template,
-        allow_ai=False,
-        cv_headline_override=headline or None,
-        cv_overrides=cv_overrides or None,
-    )
+    service.generate_offer_kit(offer_id, allow_ai=False)
     return AiEnhanceResponse(
         ok=True,
         offer_id=offer_id,
         subject=subject,
         letter=final_letter,
-        cv_headline=headline,
-        cv_updated=bool(composed.get("cv_updated")),
         model_used=str(composed.get("model_used") or ""),
         warnings=[str(w) for w in (composed.get("warnings") or [])],
         error_code="",
-        detail=str(composed.get("detail") or "CV et lettre améliorés et compilés en PDF."),
+        detail=str(composed.get("detail") or "Lettre améliorée et compilée en PDF."),
     )

@@ -23,6 +23,7 @@ EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
         "1-Job-etudiant",
         "2-Stage-SOC",
         "3-Archives",
+        "cvs",
         "data",
         ".cursor",
         ".git",

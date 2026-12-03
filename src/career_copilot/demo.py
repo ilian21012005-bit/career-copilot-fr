@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Any
 
 from career_copilot.api.kit_generator import generate_offer_kit
+from career_copilot.cv_vault import save_uploaded_cv
 from career_copilot.fs_privacy import ensure_private_directory, write_private_text
 from career_copilot.interview.storage import generate_deterministic_prep, save_prep
+from career_copilot.letters.pdf_render import compile_letter_pdf_typst
 from career_copilot.paths import PROFILE_FILENAME, resolve_db_path
 from career_copilot.profile import build_example_profile_v2, load_profile, save_profile_payload
 from career_copilot.sources.common import ingest_offers
@@ -252,13 +254,43 @@ def seed_demo_workspace(data_dir: Path) -> dict[str, Any]:
     for item in offers_list:
         ingest_offers(handle, cfg, [item], campaign=str(item["campaign"]))
 
+    # Seed a fictional zero-PII PDF CV in the vault so demo showcases instant CV download/preview
+    demo_cv_tmp = data_dir / "_demo_cv_seed.pdf"
+    compile_letter_pdf_typst(
+        demo_cv_tmp,
+        candidate_name="Alex Martin",
+        header_lines=[
+            "Master 1 Cybersécurité, Systèmes & Cloud | Université Exemple Lyon",
+            "Lyon (69) | 06 12 34 56 78 | alex.martin@example.org",
+        ],
+        recipient="CV Démo (Stage)",
+        dateline="Lyon",
+        subject="CV Stage — Systèmes Linux, Cloud & Sécurité",
+        letter_text=(
+            "Stagiaire Administrateur Systèmes & Réseaux — Rhône Cloud Services (Mai – Août 2026) : "
+            "automatisation de 12 VM Debian via Ansible et Terraform, supervision Prometheus/Grafana.\n\n"
+            "Projets : Lab SecOps Docker/WireGuard/Wazuh, scripts Python d'audit TLS et DNS.\n\n"
+            "Compétences : Linux, Docker, Ansible, Terraform, Python, Git, CI/CD, Réseau, Sécurité."
+        ),
+        signature="Alex Martin",
+        trusted_root=data_dir,
+    )
+    save_uploaded_cv(
+        data_dir,
+        "stage",
+        pdf_bytes=demo_cv_tmp.read_bytes(),
+        filename="CV-Alex-Martin-Stage.pdf",
+        auto_fill_profile=False,
+    )
+    demo_cv_tmp.unlink(missing_ok=True)
+
     kit_targets = [
-        ("demo-stage-devsecops-lyon", "classique_fr"),
-        ("demo-stage-sysadmin-villeurbanne", "academique_stage"),
+        "demo-stage-devsecops-lyon",
+        "demo-stage-sysadmin-villeurbanne",
     ]
     kits_generated = 0
-    for oid, tpl in kit_targets:
-        _, summary = generate_offer_kit(handle, data_dir, profile_path, oid, template=tpl)
+    for oid in kit_targets:
+        _, summary = generate_offer_kit(handle, data_dir, profile_path, oid)
         if summary.has_cv and summary.has_letter:
             kits_generated += 1
 

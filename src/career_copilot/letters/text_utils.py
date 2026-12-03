@@ -192,6 +192,98 @@ def is_stage(target: dict[str, Any], title: str) -> bool:
     return "stage" in title.lower() or is_alternance_text(title)
 
 
+_PRETTY_SKILL_MAP: dict[str, str] = {
+    "sql": "SQL",
+    "postgresql": "PostgreSQL",
+    "mysql": "MySQL",
+    "aws": "AWS",
+    "azure": "Azure",
+    "gcp": "GCP",
+    "ci/cd": "CI/CD",
+    "api": "API",
+    "api rest": "API REST",
+    "linux": "Linux",
+    "docker": "Docker",
+    "kubernetes": "Kubernetes",
+    "python": "Python",
+    "javascript": "JavaScript",
+    "typescript": "TypeScript",
+    "node.js": "Node.js",
+    "next.js": "Next.js",
+    "php": "PHP",
+    "c#": "C#",
+    "c++": "C++",
+    "git": "Git",
+    "ssh": "SSH",
+    "vpn": "VPN",
+    "soc": "SOC",
+    "siem": "SIEM",
+    "grc": "GRC",
+    "rgpd": "RGPD",
+    "anssi": "ANSSI",
+    "glpi": "GLPI",
+    "itil": "ITIL",
+    "devops": "DevOps",
+    "devsecops": "DevSecOps",
+    "powershell": "PowerShell",
+    "active directory": "Active Directory",
+    "windows server": "Windows Server",
+    "reseau": "Réseau",
+    "reseaux": "Réseaux",
+    "cybersecurite": "Cybersécurité",
+    "securite": "Sécurité",
+}
+
+_TERRAIN_TOKENS: tuple[str, ...] = (
+    "accueil",
+    "commerce",
+    "vente",
+    "caisse",
+    "client",
+    "logistique",
+    "rayon",
+    "magasin",
+    "service",
+    "animation",
+    "restauration",
+    "tuteur",
+    "assistance",
+    "job",
+    "temps partiel",
+)
+
+
+def pretty_skill(skill: str) -> str:
+    """Format a normalized skill slug cleanly while preserving standard acronyms."""
+    clean = str(skill or "").strip()
+    if not clean:
+        return ""
+    low = clean.lower()
+    folded = fold(clean)
+    if low in _PRETTY_SKILL_MAP:
+        return _PRETTY_SKILL_MAP[low]
+    if folded in _PRETTY_SKILL_MAP:
+        return _PRETTY_SKILL_MAP[folded]
+    if any(ch.isupper() for ch in clean[1:]) or "." in clean or "/" in clean:
+        return clean[0].upper() + clean[1:]
+    return clean[0].upper() + clean[1:].lower()
+
+
+def job_terrain_score(exp: dict[str, Any]) -> int:
+    """Score an experience entry for non-IT student job transferability."""
+    blob = fold(
+        " ".join(
+            [
+                str(exp.get("role") or ""),
+                str(exp.get("company") or ""),
+                " ".join(str(t) for t in (exp.get("tags") or ())),
+                " ".join(str(b) for b in (exp.get("bullets") or ())),
+            ]
+        )
+    )
+    return sum(2 for tok in _TERRAIN_TOKENS if has_word(blob, tok))
+
+
 def html_document(letter: str) -> str:
     safe = html.escape(letter)
     return f"""<!DOCTYPE html>

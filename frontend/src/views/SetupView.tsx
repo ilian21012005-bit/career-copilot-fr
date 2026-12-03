@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshCw, Save } from "lucide-react";
 import { AtsBoardsCard } from "../components/AtsBoardsCard";
 import { CandidateIdentityFields } from "../components/CandidateIdentityFields";
-import { CvImportCard } from "../components/CvImportCard";
+import { CvVaultCard } from "../components/CvVaultCard";
 import { DocumentPrefsSection } from "../components/DocumentPrefsSection";
-import { ExperienceProjectsEditor } from "../components/ExperienceProjectsEditor";
 import { RgpdCard } from "../components/RgpdCard";
 import { RuntimeSettingsCard } from "../components/RuntimeSettingsCard";
 import { SearchCriteriaSection } from "../components/SearchCriteriaSection";
@@ -219,41 +218,36 @@ export function SetupView({
       {error ? <ErrorBanner message={error} onRetry={() => void loadSetup()} /> : null}
 
       {setupTab === "profile" ? (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="space-y-6 lg:col-span-2">
-            <section className="rounded-md border border-hairline bg-surface p-5 space-y-5">
-              <div className="flex items-center justify-between border-b border-hairline pb-3">
-                <h2 className="font-editorial text-xl font-medium text-ink">Identité</h2>
-                <span className="font-mono text-xs text-ink-muted tabular-nums">
-                  {draft.facts.length} faits · {draft.ownedSkills.length} compétences
-                </span>
-              </div>
-              <CandidateIdentityFields
-                draft={draft.cand}
-                showAcademicSchedule={wantsAcademic}
-                showAlternanceRhythm={draft.contracts.includes("alternance")}
-                onChange={(patch) =>
-                  setDraft((prev) => ({ ...prev, cand: { ...prev.cand, ...patch } }))
-                }
+        <div className="space-y-6">
+          <CvVaultCard onChanged={forceReloadAll} notify={notify} />
+          <div className="grid gap-6 lg:grid-cols-3">
+            <div className="space-y-6 lg:col-span-2">
+              <section className="rounded-md border border-hairline bg-surface p-5 space-y-5">
+                <div className="flex items-center justify-between border-b border-hairline pb-3">
+                  <h2 className="font-editorial text-xl font-medium text-ink">Identité</h2>
+                  <span className="font-mono text-xs text-ink-muted tabular-nums">
+                    {draft.facts.length} faits · {draft.ownedSkills.length} compétences
+                  </span>
+                </div>
+                <CandidateIdentityFields
+                  draft={draft.cand}
+                  showAcademicSchedule={wantsAcademic}
+                  showAlternanceRhythm={draft.contracts.includes("alternance")}
+                  onChange={(patch) =>
+                    setDraft((prev) => ({ ...prev, cand: { ...prev.cand, ...patch } }))
+                  }
+                />
+              </section>
+            </div>
+
+            <div className="space-y-5">
+              <SkillsFactsCard
+                skills={draft.ownedSkills}
+                facts={draft.facts}
+                onChangeSkills={(v) => setField("ownedSkills", v)}
+                onChangeFacts={(v) => setField("facts", v)}
               />
-            </section>
-
-            <ExperienceProjectsEditor
-              experiences={draft.experiences}
-              projects={draft.projects}
-              onChangeExperiences={(v) => setField("experiences", v)}
-              onChangeProjects={(v) => setField("projects", v)}
-            />
-          </div>
-
-          <div className="space-y-5">
-            <CvImportCard onImported={forceReloadAll} notify={notify} />
-            <SkillsFactsCard
-              skills={draft.ownedSkills}
-              facts={draft.facts}
-              onChangeSkills={(v) => setField("ownedSkills", v)}
-              onChangeFacts={(v) => setField("facts", v)}
-            />
+            </div>
           </div>
         </div>
       ) : null}

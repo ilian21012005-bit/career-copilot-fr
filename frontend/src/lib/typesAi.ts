@@ -62,6 +62,39 @@ export interface AiEnhanceResponse {
   detail: string;
 }
 
+export interface OfferCopyPromptResponse {
+  offer_id: string;
+  prompt: string;
+  category: string;
+  category_label: string;
+  has_uploaded_cv: boolean;
+  resolved_cv_category: string;
+  resolved_cv_filename: string;
+  quick_links: AiQuickLink[];
+}
+
+export interface CvVaultSlot {
+  category: "stage" | "alternance" | "job";
+  label: string;
+  uploaded: boolean;
+  filename: string;
+  size_bytes: number;
+  pages: number;
+  text_chars: number;
+  text_readable: boolean;
+  uploaded_at: string;
+}
+
+export interface CvVaultListResponse {
+  items: CvVaultSlot[];
+  any_uploaded: boolean;
+}
+
+export interface CvVaultUploadResponse extends CvVaultSlot {
+  ok: boolean;
+  profile_updated: boolean;
+}
+
 export interface OfferPreviewResponse {
   ok: boolean;
   offer_id: string;

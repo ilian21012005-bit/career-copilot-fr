@@ -11,13 +11,7 @@ import {
   getStoredToken,
   setStoredToken,
 } from "./lib/api";
-import type {
-  BookmarkletDraft,
-  CvTemplateSpec,
-  NavTab,
-  StatusResponse,
-  ToastMessage,
-} from "./lib/types";
+import type { BookmarkletDraft, NavTab, StatusResponse, ToastMessage } from "./lib/types";
 import { HomeView } from "./views/HomeView";
 import { OffersView } from "./views/OffersView";
 
@@ -79,7 +73,6 @@ export function App() {
   const [authError, setAuthError] = useState<string>("");
 
   const [status, setStatus] = useState<StatusResponse | null>(null);
-  const [templates, setTemplates] = useState<CvTemplateSpec[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [offersTrack, setOffersTrack] = useState<string>("");
   const [pendingImportDraft, setPendingImportDraft] = useState<BookmarkletDraft | null>(null);
@@ -139,12 +132,6 @@ export function App() {
         setStoredToken(tokenCandidate);
       }
       setStatus(st);
-      try {
-        const tplRes = await api.getCvTemplates();
-        setTemplates(tplRes.items);
-      } catch {
-        setTemplates([]);
-      }
       setAuthenticated(true);
     },
     [],
@@ -262,7 +249,6 @@ export function App() {
         {tab === "offers" ? (
           <OffersView
             status={status}
-            templates={templates}
             trackFilter={offersTrack}
             onTrackFilterChange={setOffersTrack}
             pendingImportDraft={pendingImportDraft}
@@ -305,7 +291,6 @@ export function App() {
 
       <OfferDrawer
         offerId={drawerOfferId}
-        templates={templates}
         onClose={() => setDrawerOfferId(null)}
         onChanged={handleRefreshAll}
         notify={notify}

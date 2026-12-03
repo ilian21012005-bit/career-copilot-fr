@@ -32,7 +32,7 @@ _PURGE_FILES: tuple[str, ...] = (
     "runtime-settings.json",
     ".env",
 )
-_PURGE_DIRS: tuple[str, ...] = ("kits", "lettres", "interviews", "hellowork/kits", "letters")
+_PURGE_DIRS: tuple[str, ...] = ("cvs", "kits", "lettres", "interviews", "hellowork/kits", "letters")
 
 
 def export_rgpd_archive(

@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from career_copilot.store.connection import DatabaseHandle
 
@@ -26,6 +26,8 @@ _GENERIC_PATH_TOKENS: frozenset[str] = frozenset(
         "offers",
         "en",
         "fr",
+        "oneclick-ui",
+        "company",
     }
 )
 _GENERIC_SUBDOMAINS: frozenset[str] = frozenset({"www", "app", "careers", "jobs", "api"})
@@ -42,6 +44,20 @@ _AGGREGATOR_HOSTS: tuple[str, ...] = (
 )
 
 
+def _extract_smartrecruiters_slug(parts: list[str], query: str) -> str:
+    if not parts:
+        return ""
+    if parts[0].lower() != "oneclick-ui":
+        return parts[0]
+    lowered = [p.lower() for p in parts]
+    if "company" in lowered:
+        idx = lowered.index("company")
+        if idx + 1 < len(parts):
+            return parts[idx + 1]
+    qs = parse_qs(query)
+    return (qs.get("dcr_ci") or qs.get("company") or [""])[0]
+
+
 def extract_ats_from_url(url: str) -> tuple[str, str] | None:
     """Extract ``(provider, slug)`` from a supported public ATS URL, or ``None``."""
     raw = str(url or "").strip()
@@ -56,7 +72,7 @@ def extract_ats_from_url(url: str) -> tuple[str, str] | None:
     provider = ""
 
     if host in {"jobs.smartrecruiters.com", "careers.smartrecruiters.com"} and parts:
-        provider, slug = "smartrecruiters", parts[0]
+        provider, slug = "smartrecruiters", _extract_smartrecruiters_slug(parts, parsed.query)
     elif (
         host
         in {

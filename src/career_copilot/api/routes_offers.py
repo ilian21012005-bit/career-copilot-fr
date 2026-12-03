@@ -216,9 +216,9 @@ def _register_kit_and_document_routes(
         dependencies=auth_dep,
         tags=["offers"],
     )
-    def get_offer_cv_pdf(offer_id: str) -> Any:
+    def get_offer_cv_pdf(offer_id: str, category: str | None = None) -> Any:
         try:
-            pdf_bytes, filename = service.get_offer_cv_pdf(offer_id)
+            pdf_bytes, filename = service.get_offer_cv_pdf(offer_id, category=category)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,
@@ -297,9 +297,15 @@ def _register_preview_routes(
         dependencies=auth_dep,
         tags=["offers", "kits"],
     )
-    def get_offer_kit_preview(offer_id: str, kind: str, template: str | None = None) -> Any:
+    def get_offer_kit_preview(
+        offer_id: str,
+        kind: str,
+        category: str | None = None,
+        template: str | None = None,
+    ) -> Any:
+        _ = template
         try:
-            payload = service.get_offer_preview_png(offer_id, kind, template=template)
+            payload = service.get_offer_preview_png(offer_id, kind, category=category)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,

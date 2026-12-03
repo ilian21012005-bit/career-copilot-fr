@@ -1,32 +1,20 @@
-"""Read-only API service building CSP-safe base64 PNG previews for offer CVs and letters."""
+"""Read-only API service building CSP-safe PNG previews for uploaded CVs and Typst cover letters."""
 
 from __future__ import annotations
 
 import base64
-from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from career_copilot.api.kit_generator import (
-    _SAFE_ID_RE,
-    _load_existing_overrides,
-    _row_to_offer_obj,
-)
+from career_copilot.api.kit_generator import _row_to_offer_obj
 from career_copilot.api.offers_service import get_offer_letter
 from career_copilot.api.runs_service import ApiServiceError
-from career_copilot.cv.preview import render_cv_preview_png, render_letter_preview_png
-from career_copilot.cv.typst_engine import DEFAULT_CV_TEMPLATE, resolve_cv_template
+from career_copilot.cv_vault import render_uploaded_cv_preview_png, resolve_cv_for_offer
 from career_copilot.letters.formatting import candidate_name, dateline, header_line
+from career_copilot.letters.pdf_render import render_letter_preview_png
 from career_copilot.letters.storage import LetterDeps, compose
 from career_copilot.letters.text_utils import is_alternance_text
-from career_copilot.paths import kits_root_dir
-from career_copilot.profile import (
-    DEFAULT_END_DATE,
-    DEFAULT_START_DATE,
-    DEFAULT_WEEKS,
-    load_profile,
-)
-from career_copilot.profile.presets_catalog import get_preset
+from career_copilot.profile import load_profile
 from career_copilot.store import DatabaseHandle
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
@@ -89,39 +77,13 @@ def _clean_letter_header(cfg: Any, cand: str) -> list[str]:
     return out
 
 
-def _render_cv_preview(
-    cfg: Any,
-    offer: Any,
-    tpl_id: str,
-    overrides: dict[str, Any] | None,
-) -> tuple[bytes, int, str]:
-    cv_cfg = cfg
-    headline = str((overrides or {}).get("cv_summary") or "").strip()
-    if headline:
-        cv_cfg = replace(
-            cfg,
-            document_prefs={**(cfg.document_prefs or {}), "cv_headline": headline},
-        )
-    return render_cv_preview_png(
-        offer,
-        cfg=cv_cfg,
-        get_preset_fn=get_preset,
-        default_start_date=DEFAULT_START_DATE,
-        default_end_date=DEFAULT_END_DATE,
-        default_weeks=DEFAULT_WEEKS,
-        template=tpl_id,
-        cv_overrides=overrides,
-    )
-
-
 def _render_letter_preview(
     handle: DatabaseHandle,
     data_dir: Path,
     cfg: Any,
     offer: Any,
     offer_id: str,
-    tpl_id: str,
-) -> tuple[bytes, int, str]:
+) -> tuple[bytes, int]:
     kit = kits_store.kit_for(handle, offer_id) or {}
     subject = str(kit.get("subject") or "")
     try:
@@ -140,7 +102,6 @@ def _render_letter_preview(
         dateline=dateline(cfg),
         subject=subject,
         letter_text=letter_text,
-        template=tpl_id,
     )
 
 
@@ -151,7 +112,7 @@ def get_offer_document_preview(
     offer_id: str,
     kind: str,
     *,
-    template: str | None = None,
+    category: str | None = None,
 ) -> dict[str, Any]:
     """Render an in-memory PNG preview (``data:image/png;base64,...``) for ``kind`` in ``{cv,letter}``."""
     clean_kind = str(kind or "").strip().lower()
@@ -162,34 +123,39 @@ def get_offer_document_preview(
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
 
-    cfg = load_profile(profile_file)
-    default_tpl = str((cfg.document_prefs or {}).get("cv_template") or DEFAULT_CV_TEMPLATE)
-    try:
-        tpl_id = resolve_cv_template(template or default_tpl)
-    except ValueError as exc:
-        raise ApiServiceError(400, str(exc), code="invalid_cv_template") from exc
-
-    kits_root = kits_root_dir(data_dir).resolve()
-    safe_id = _SAFE_ID_RE.sub("_", offer_id).strip("._") or "offre"
-    kit_dir = (kits_root / safe_id).resolve()
-    if not kit_dir.is_relative_to(kits_root):
-        raise ApiServiceError(400, "Identifiant d'offre invalide", code="invalid_offer_id")
-
     offer = _row_to_offer_obj(row)
     if clean_kind == "cv":
-        overrides = _load_existing_overrides(kit_dir / "dossier.json")
-        png_bytes, pages, used_tpl = _render_cv_preview(cfg, offer, tpl_id, overrides)
+        try:
+            resolved = resolve_cv_for_offer(data_dir, offer, preferred_category=category)
+        except ValueError as exc:
+            raise ApiServiceError(400, str(exc), code="invalid_cv_category") from exc
+        if resolved is None:
+            raise ApiServiceError(
+                404,
+                "Aucun CV PDF déposé. Ajoute ton CV dans Profil → Mes CV PDF.",
+                code="cv_not_uploaded",
+            )
+        cat, _path, _fname = resolved
+        rendered = render_uploaded_cv_preview_png(data_dir, cat)
+        if rendered is None:
+            raise ApiServiceError(
+                404,
+                "Aperçu PNG indisponible localement (utilise le bouton Ouvrir / Télécharger CV PDF).",
+                code="cv_preview_unavailable",
+            )
+        png_bytes, pages = rendered
+        label = cat
     else:
-        png_bytes, pages, used_tpl = _render_letter_preview(
-            handle, data_dir, cfg, offer, offer_id, tpl_id
-        )
+        cfg = load_profile(profile_file)
+        png_bytes, pages = _render_letter_preview(handle, data_dir, cfg, offer, offer_id)
+        label = "letter_fr"
 
     b64 = base64.b64encode(png_bytes).decode("ascii")
     return {
         "ok": True,
         "offer_id": offer_id,
         "kind": clean_kind,
-        "template": used_tpl,
+        "template": label,
         "pages": pages,
         "data_url": f"data:image/png;base64,{b64}",
     }
