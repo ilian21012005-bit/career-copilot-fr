@@ -130,10 +130,24 @@ function extractSmartRecruitersCompany(parts) {
   return "";
 }
 
+function isVisibleNode(el) {
+  if (!el || el.hidden || el.getAttribute("aria-hidden") === "true") return false;
+  const style = window.getComputedStyle(el);
+  if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+    return false;
+  }
+  const rect = el.getBoundingClientRect();
+  return rect.width > 0 || rect.height > 0 || el.offsetParent !== null;
+}
+
 function extractOfferFromDom() {
   const platform = detectPlatform();
   const headings = queryAllDeep(document, "h1, [data-test='job-title'], .job-title");
-  const firstHeading = headings.find((h) => cleanText(readElementTextDeep(h), 190).length >= 3);
+  const firstHeading = headings.find((h) => {
+    if (!isVisibleNode(h)) return false;
+    const txt = cleanText(readElementTextDeep(h), 190);
+    return txt.length >= 3 && !/(internet explorer|browser.*no longer supported|navigateur.*obsol)/i.test(txt);
+  });
   const titleFromDoc = document.title.split(/\s[-|·]\s/)[0] || document.title;
   const title = cleanText(
     (firstHeading && readElementTextDeep(firstHeading)) || titleFromDoc,
@@ -176,10 +190,25 @@ function isEditableInput(el) {
   if (tag === "input") {
     const type = String(el.type || "text").toLowerCase();
     if (
-      ["hidden", "password", "submit", "button", "reset", "checkbox", "radio", "file", "image"].includes(
-        type,
-      )
+      [
+        "hidden",
+        "password",
+        "submit",
+        "button",
+        "reset",
+        "checkbox",
+        "radio",
+        "file",
+        "image",
+        "search",
+      ].includes(type)
     ) {
+      return false;
+    }
+    const role = String(el.getAttribute("role") || "").toLowerCase();
+    const hasPopup = String(el.getAttribute("aria-haspopup") || "").toLowerCase();
+    const autoComp = String(el.getAttribute("aria-autocomplete") || "").toLowerCase();
+    if (role === "combobox" || hasPopup === "listbox" || autoComp === "list") {
       return false;
     }
   }
@@ -260,6 +289,10 @@ function countControlsDeep(container) {
 function readPrevLabelText(node) {
   const prev = node && node.previousElementSibling;
   if (!prev) return "";
+  // Never steal a label from a previous sibling that wraps another form control
+  if (prev.querySelector && prev.querySelector("input, textarea, select")) {
+    return "";
+  }
   const tag = prev.tagName.toLowerCase();
   const isLabelLike =
     tag === "label" ||
@@ -450,7 +483,8 @@ function matchByHintText(el, hint, allHints, profile, letter) {
   if (tag === "textarea") {
     if (
       letter &&
-      /(cover|letter|lettre|motivation|message|why|pourquoi|presentation|pr[eé]sentation|note|hiring|recrut)/.test(
+      !hint.includes("?") &&
+      /(cover[-_ ]?letter|lettre\s+de\s+motivation|motivation\s+letter|\blettre\b|message\s+au\s+recruteur|message\s+de\s+motivation|hiring\s+manager|note\s+to\s+recruiter)/.test(
         hint,
       )
     ) {
@@ -517,6 +551,8 @@ function matchByHintText(el, hint, allHints, profile, letter) {
 function matchProfileField(el, tiers, profile, letter) {
   const ownTier = tiers[0] || "";
   if (isDialCodeInput(el, ownTier)) return null;
+  // Never guess answers to recruiter screening questions (e.g. "Does your school provide...?")
+  if (ownTier.includes("?")) return null;
   const allHints = tiers.join(" ");
   for (const tier of tiers) {
     const hit = matchByHintText(el, tier, allHints, profile, letter);
