@@ -140,6 +140,22 @@ async function handleMessage(msg) {
     return { ok: true, items: uploaded };
   }
 
+  if (msg.type === "COPILOT_QUICK_COPY_DATA") {
+    const profile = await apiJson("/api/v1/copilot/profile");
+    if (!profile || !profile.configured) {
+      return { ok: false, configured: false };
+    }
+    let letter = "";
+    const oid = String(msg.offerId || "").trim();
+    if (oid) {
+      const lRes = await apiJson(`/api/v1/offers/${encodeURIComponent(oid)}/letter`).catch(
+        () => null,
+      );
+      if (lRes && lRes.letter) letter = String(lRes.letter);
+    }
+    return { ok: true, configured: true, profile, letter };
+  }
+
   if (msg.type === "COPILOT_PROFILE_ONLY") {
     const profile = await apiJson("/api/v1/copilot/profile");
     if (!profile || !profile.configured) {

@@ -140,9 +140,38 @@ function isVisibleNode(el) {
   return rect.width > 0 || rect.height > 0 || el.offsetParent !== null;
 }
 
+const IFRAME_IGNORE_RE =
+  /(recaptcha|hcaptcha|turnstile|google\.com|googletagmanager|doubleclick|youtube|vimeo|facebook|twitter|intercom|crisp|zendesk|onetrust|cookie|consent|didomi|axeptio|stripe|datadog)/i;
+const IFRAME_CAREER_RE =
+  /(greenhouse|lever\.co|ashbyhq|smartrecruiters|teamtailor|recruitee|taleez|flatchr|talent-?soft|myworkday|bamboohr|workable|breezy|jobvite|icims|apply|career|jobs|recruit|candidat)/i;
+
+function detectExternalFormIframe() {
+  const frames = queryAllDeep(document, "iframe[src]");
+  for (const frame of frames) {
+    const rawSrc = String(frame.getAttribute("src") || "").trim();
+    if (!rawSrc.startsWith("https://")) continue;
+    if (IFRAME_IGNORE_RE.test(rawSrc)) continue;
+    try {
+      const parsed = new URL(rawSrc);
+      if (parsed.origin === window.location.origin) continue;
+      const rect = frame.getBoundingClientRect();
+      if (rect.width < 120 || rect.height < 120) continue;
+      if (IFRAME_CAREER_RE.test(rawSrc)) {
+        return rawSrc;
+      }
+    } catch {
+      // ignore invalid iframe URL
+    }
+  }
+  return "";
+}
+
 function extractOfferFromDom() {
   const platform = detectPlatform();
-  const headings = queryAllDeep(document, "h1, [data-test='job-title'], .job-title");
+  const headings = queryAllDeep(
+    document,
+    ".posting-headline h2, h1, [data-test='job-title'], .job-title",
+  );
   const firstHeading = headings.find((h) => {
     if (!isVisibleNode(h)) return false;
     const txt = cleanText(readElementTextDeep(h), 190);
@@ -179,6 +208,7 @@ function extractOfferFromDom() {
     title,
     company,
     text,
+    externalFormUrl: detectExternalFormIframe(),
   };
 }
 
@@ -689,6 +719,95 @@ function attachPdfFiles(cvPdfBase64, cvFilename, letterPdfBase64, letterFilename
   return { attachedCv, attachedLetter };
 }
 
+function applyFieldHighlight(el, kind) {
+  if (!el || !el.style) return;
+  if (kind === "filled") {
+    el.setAttribute("data-cc-state", "filled");
+    el.removeAttribute("data-cc-missing");
+    el.style.outline = "2px solid #15623d";
+    el.style.outlineOffset = "1px";
+  } else if (kind === "missing") {
+    el.setAttribute("data-cc-state", "missing");
+    el.setAttribute("data-cc-missing", "1");
+    el.style.outline = "2px solid #c26a19";
+    el.style.outlineOffset = "1px";
+  }
+}
+
+function isControlRequired(el, tiers) {
+  if (!el) return false;
+  if (el.required || el.getAttribute("aria-required") === "true") return true;
+  const near = tiers.slice(0, 2).join(" ");
+  return /\*|\bobligatoire\b|\brequired\b/.test(near);
+}
+
+function isControlEmpty(el) {
+  const tag = (el.tagName || "").toLowerCase();
+  if (tag === "select") {
+    return !String(el.value || "").trim();
+  }
+  const type = String(el.type || "text").toLowerCase();
+  if (type === "checkbox" || type === "radio") return !el.checked;
+  if (type === "file") return !(el.files && el.files.length > 0);
+  return !String(el.value || "").trim();
+}
+
+function auditMissingRequiredFields() {
+  const missingLabels = [];
+  const controls = queryAllDeep(document, "input, textarea, select");
+  for (const el of controls) {
+    if (!el || el.disabled || el.readOnly || !isVisibleNode(el)) continue;
+    const tag = el.tagName.toLowerCase();
+    const type = String(el.type || "text").toLowerCase();
+    if (
+      tag === "input" &&
+      ["hidden", "password", "submit", "button", "reset", "radio", "file", "image", "search"].includes(
+        type,
+      )
+    ) {
+      continue;
+    }
+    const tiers = collectHintTiers(el);
+    if (!isControlRequired(el, tiers)) continue;
+    if (!isControlEmpty(el)) {
+      el.removeAttribute("data-cc-missing");
+      continue;
+    }
+    applyFieldHighlight(el, "missing");
+    const rawLabel = (
+      (el.id &&
+        el.getRootNode &&
+        el.getRootNode().querySelector &&
+        readElementTextDeep(el.getRootNode().querySelector(`label[for="${CSS.escape(el.id)}"]`))) ||
+      el.getAttribute("aria-label") ||
+      el.getAttribute("placeholder") ||
+      tiers[0] ||
+      "Champ obligatoire"
+    )
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 48);
+    if (rawLabel && !missingLabels.includes(rawLabel)) {
+      missingLabels.push(rawLabel);
+    }
+  }
+  return { count: missingLabels.length, labels: missingLabels.slice(0, 6) };
+}
+
+function focusNextMissingField() {
+  const missing = queryAllDeep(document, '[data-cc-missing="1"]').find(
+    (el) => isVisibleNode(el) && isControlEmpty(el),
+  );
+  if (!missing) return { ok: false, found: false };
+  try {
+    missing.scrollIntoView({ behavior: "smooth", block: "center" });
+    missing.focus();
+  } catch {
+    // ignore focus errors on custom widgets
+  }
+  return { ok: true, found: true };
+}
+
 function fillAtsForm(payload) {
   const profile = (payload && payload.profile) || {};
   const letter = String((payload && payload.letter) || "");
@@ -705,6 +824,7 @@ function fillAtsForm(payload) {
     if (!match || !match.value) continue;
     if (!String(el.value || "").trim()) {
       setNativeValue(el, String(match.value));
+      applyFieldHighlight(el, "filled");
       filledFields.push(match.key);
     }
   }
@@ -727,6 +847,8 @@ function fillAtsForm(payload) {
     }
   }
 
+  const missingRequired = auditMissingRequiredFields();
+
   return {
     ok: true,
     platform: detectPlatform(),
@@ -736,6 +858,9 @@ function fillAtsForm(payload) {
     filledFields: Array.from(new Set(filledFields)),
     attachedCv,
     attachedLetter,
+    missingRequiredCount: missingRequired.count,
+    missingRequiredLabels: missingRequired.labels,
+    externalFormUrl: editableCount === 0 ? detectExternalFormIframe() : "",
   };
 }
 
@@ -752,6 +877,10 @@ ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   if (msg.type === "FILL_FORM") {
     sendResponse(fillAtsForm(msg.payload));
+    return false;
+  }
+  if (msg.type === "FOCUS_NEXT_MISSING") {
+    sendResponse(focusNextMissingField());
     return false;
   }
   return false;

@@ -15,6 +15,11 @@ const attachLetterChk = document.getElementById("attach-letter-chk");
 const prepareFillBtn = document.getElementById("prepare-fill-btn");
 const profileFillBtn = document.getElementById("profile-fill-btn");
 const declareBtn = document.getElementById("declare-btn");
+const iframeBox = document.getElementById("iframe-box");
+const openIframeBtn = document.getElementById("open-iframe-btn");
+const missingBtn = document.getElementById("missing-btn");
+const quickCopyBox = document.getElementById("quick-copy-box");
+const quickCopyGrid = document.getElementById("quick-copy-grid");
 const statusEl = document.getElementById("status-msg");
 
 let currentTabId = null;
@@ -22,10 +27,34 @@ let currentTabUrl = "";
 let currentOffer = null;
 let lastOfferId = "";
 let isGenericPage = false;
+let detectedIframeUrl = "";
 
 function setStatus(text, tone = "") {
   statusEl.textContent = text;
   statusEl.className = tone ? `status ${tone}` : "status";
+}
+
+function showIframeBanner(url) {
+  const clean = String(url || "").trim();
+  if (clean.startsWith("https://")) {
+    detectedIframeUrl = clean;
+    iframeBox.hidden = false;
+  } else {
+    detectedIframeUrl = "";
+    iframeBox.hidden = true;
+  }
+}
+
+function showMissingRequired(count, labels) {
+  const n = Number(count) || 0;
+  if (n <= 0) {
+    missingBtn.hidden = true;
+    missingBtn.textContent = "";
+    return;
+  }
+  const preview = Array.isArray(labels) && labels.length > 0 ? ` (${labels.slice(0, 2).join(", ")})` : "";
+  missingBtn.textContent = `${n} obligatoire${n > 1 ? "s" : ""} à compléter${preview} → Aller au 1er`;
+  missingBtn.hidden = false;
 }
 
 async function getActiveTab() {
@@ -39,6 +68,67 @@ function isHttpWebUrl(rawUrl) {
     return parsed.protocol === "http:" || parsed.protocol === "https:";
   } catch {
     return false;
+  }
+}
+
+function renderQuickCopyChips(profile, letter) {
+  if (!profile || !profile.configured) {
+    quickCopyBox.hidden = true;
+    return;
+  }
+  const period =
+    profile.start && profile.end
+      ? `${profile.start} → ${profile.end}${profile.weeks ? ` (${profile.weeks} sem.)` : ""}`
+      : profile.start || "";
+  const entries = [
+    ["Nom", profile.full_name],
+    ["Email", profile.email],
+    ["Tél", profile.phone],
+    ["Ville", profile.city],
+    ["LinkedIn", profile.linkedin_url],
+    ["GitHub", profile.github_url],
+    ["Portfolio", profile.portfolio_url],
+    ["École", profile.school],
+    ["Dates", period],
+    ["Lettre", letter],
+  ].filter(([, val]) => String(val || "").trim().length > 0);
+
+  quickCopyGrid.textContent = "";
+  for (const [label, value] of entries) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "chip";
+    btn.textContent = label;
+    btn.title = `Copier ${label}`;
+    btn.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(String(value));
+        btn.classList.add("copied");
+        btn.textContent = `✓ ${label}`;
+        window.setTimeout(() => {
+          btn.classList.remove("copied");
+          btn.textContent = label;
+        }, 1500);
+      } catch {
+        setStatus("Copie bloquée par le navigateur.", "err");
+      }
+    });
+    quickCopyGrid.appendChild(btn);
+  }
+  quickCopyBox.hidden = entries.length === 0;
+}
+
+async function loadQuickCopy(offerId) {
+  try {
+    const res = await ext.runtime.sendMessage({
+      type: "COPILOT_QUICK_COPY_DATA",
+      offerId: offerId || "",
+    });
+    if (res && res.ok) {
+      renderQuickCopyChips(res.profile, res.letter || "");
+    }
+  } catch {
+    // non-fatal
   }
 }
 
@@ -110,6 +200,8 @@ async function initPopup() {
       currentOffer = info;
       isGenericPage = false;
       lastOfferId = (stored.lastOfferByUrl && info.url && stored.lastOfferByUrl[info.url]) || "";
+      if (stored.apiToken) void loadQuickCopy(lastOfferId);
+      if (info.externalFormUrl) showIframeBanner(info.externalFormUrl);
       badgeEl.textContent = `${info.platform} détecté`;
       badgeEl.classList.add("active");
       letterOptWrap.hidden = false;
@@ -126,6 +218,8 @@ async function initPopup() {
     // Non-ATS page or content script not yet injected
   }
 
+  if (stored.apiToken) void loadQuickCopy("");
+
   if (isHttpWebUrl(currentTabUrl)) {
     isGenericPage = true;
     badgeEl.textContent = "À la demande";
@@ -136,7 +230,7 @@ async function initPopup() {
     profileFillBtn.textContent = "Pré-remplir cette page (Profil + CV)";
     profileFillBtn.disabled = false;
     declareBtn.hidden = true;
-    setStatus("Prêt : clique pour pré-remplir ce formulaire carrière (Taleez, Flatchr, WTTJ, PME…).");
+    setStatus("Clique pour pré-remplir ce formulaire carrière, ou utilise Copie express ci-dessous.");
     return;
   }
 
@@ -150,6 +244,26 @@ cvSlotSelect.addEventListener("change", () => {
 
 attachLetterChk.addEventListener("change", () => {
   void ext.storage.local.set({ attachValidatedLetter: attachLetterChk.checked });
+});
+
+openIframeBtn.addEventListener("click", () => {
+  if (!detectedIframeUrl) return;
+  void ext.tabs.create({ url: detectedIframeUrl });
+});
+
+missingBtn.addEventListener("click", async () => {
+  if (!currentTabId) return;
+  try {
+    const res = isGenericPage
+      ? await ext.tabs.sendMessage(currentTabId, { type: "FOCUS_NEXT_MISSING" }, { frameId: 0 })
+      : await ext.tabs.sendMessage(currentTabId, { type: "FOCUS_NEXT_MISSING" });
+    if (res && !res.found) {
+      missingBtn.hidden = true;
+      setStatus("Tous les champs obligatoires visibles sont complétés.", "ok");
+    }
+  } catch {
+    // ignore
+  }
 });
 
 function isLoopbackOrigin(rawUrl) {
@@ -191,6 +305,7 @@ saveBtn.addEventListener("click", async () => {
         setStatus(`Connecté (${res.workspace} · v${res.version})`, "ok");
         configBox.open = false;
         void loadCvSlotSelector(cvSlotSelect.value || "auto");
+        void loadQuickCopy(lastOfferId);
       }
     } else {
       setStatus((res && res.error) || "Échec de connexion.", "err");
@@ -217,12 +332,18 @@ prepareFillBtn.addEventListener("click", async () => {
       throw new Error((prep && prep.error) || "Échec côté Career Copilot.");
     }
     lastOfferId = prep.offerId || "";
+    void loadQuickCopy(lastOfferId);
     const fillRes =
       prep.fillRes ||
       (await ext.tabs.sendMessage(currentTabId, {
         type: "FILL_FORM",
         payload: prep,
       }));
+    if (fillRes && fillRes.externalFormUrl) showIframeBanner(fillRes.externalFormUrl);
+    showMissingRequired(
+      fillRes && fillRes.missingRequiredCount,
+      fillRes && fillRes.missingRequiredLabels,
+    );
     const fieldsCount =
       (fillRes && typeof fillRes.filledCount === "number"
         ? fillRes.filledCount
@@ -236,8 +357,9 @@ prepareFillBtn.addEventListener("click", async () => {
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv && !attachedLetter) {
+      quickCopyBox.open = true;
       setStatus(
-        `0 champ pré-rempli (${scanned} détecté(s)). Recharge l'onglet après mise à jour de l'extension.`,
+        `0 champ pré-rempli (${scanned} détecté(s)). Utilise Copie express ci-dessous.`,
         "err",
       );
     } else {
@@ -275,6 +397,7 @@ profileFillBtn.addEventListener("click", async () => {
     if (!res || !res.ok) {
       throw new Error((res && res.error) || "Impossible de lire le profil.");
     }
+    renderQuickCopyChips(res.profile, "");
     const fillPayload = {
       profile: res.profile,
       cvPdfBase64: res.cvPdfBase64 || "",
@@ -283,6 +406,11 @@ profileFillBtn.addEventListener("click", async () => {
     const fillRes = isGenericPage
       ? await ext.tabs.sendMessage(currentTabId, { type: "FILL_FORM", payload: fillPayload }, { frameId: 0 })
       : await ext.tabs.sendMessage(currentTabId, { type: "FILL_FORM", payload: fillPayload });
+    if (fillRes && fillRes.externalFormUrl) showIframeBanner(fillRes.externalFormUrl);
+    showMissingRequired(
+      fillRes && fillRes.missingRequiredCount,
+      fillRes && fillRes.missingRequiredLabels,
+    );
     const fieldsCount =
       (fillRes && typeof fillRes.filledCount === "number"
         ? fillRes.filledCount
@@ -295,8 +423,11 @@ profileFillBtn.addEventListener("click", async () => {
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv) {
+      quickCopyBox.open = true;
       setStatus(
-        `0 champ pré-rempli (${scanned} détecté(s)) sur cette page. Ouvre d'abord le formulaire.`,
+        detectedIframeUrl
+          ? "Formulaire détecté dans une fenêtre externe : ouvre-le en plein écran ci-dessus."
+          : `0 champ détecté (${scanned}). Ouvre le formulaire ou utilise Copie express ci-dessous.`,
         "err",
       );
     } else {

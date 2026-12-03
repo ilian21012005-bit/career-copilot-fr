@@ -55,10 +55,26 @@
         </button>
       </section>
 
+      <div id="iframe-box" class="callout" hidden>
+        <p class="callout-text">Formulaire intégré dans une fenêtre externe.</p>
+        <button id="open-iframe-btn" type="button" class="btn btn-secondary">
+          Ouvrir le formulaire en plein écran ↗
+        </button>
+      </div>
+
+      <button id="missing-btn" type="button" class="btn btn-warn" hidden></button>
+
       <p id="status-msg" class="status"></p>
+
+      <details id="quick-copy-box" class="card" hidden>
+        <summary class="card-summary">Copie express (1 clic — tous sites)</summary>
+        <p class="quick-hint">Utile sur Workday, TalentSoft ou un champ non détecté.</p>
+        <div id="quick-copy-grid" class="chip-grid"></div>
+      </details>
+
       <p class="notice">
-        Mode Co-pilot : vérifie toujours les questions du recruteur puis clique toi-même sur
-        <strong>Envoyer</strong>.
+        Mode Co-pilot : vérifie les champs surlignés en vert, complète les champs obligatoires en
+        orange, puis clique toi-même sur <strong>Envoyer</strong>.
       </p>
     </main>
     <script src="popup.js"></script>

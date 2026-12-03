@@ -109,7 +109,7 @@ export function AtsBoardsCard({
     try {
       await navigator.clipboard.writeText(val);
       notify(
-        kind === "url" ? "URL locale copiée pour l'extension." : "Jeton local copié pour l'extension.",
+        kind === "url" ? "URL locale copiée pour l'extension." : "Clé locale copiée pour l'extension.",
         "success",
       );
     } catch {
@@ -225,17 +225,24 @@ export function AtsBoardsCard({
             </Button>
             <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyForExt("token")}>
               <Copy className="h-3 w-3" />
-              Copier jeton
+              Copier la clé
             </Button>
           </div>
         </div>
         <p className="text-ink-secondary leading-relaxed">
-          Charge le dossier <code className="font-mono">extension/</code> dans{" "}
-          <code className="font-mono">chrome://extensions</code> (Mode développeur → Charger non
-          empaquetée) ou <code className="font-mono">about:debugging</code> (Firefox) : sur chaque
-          page SmartRecruiters, Greenhouse, Lever, Ashby, Teamtailor ou Recruitee, elle importe
-          l&apos;offre, associe ton CV PDF + lettre et pré-remplit le formulaire en s&apos;arrêtant
-          avant Envoyer.
+          Télécharge l&apos;archive Chrome/Firefox depuis les{" "}
+          <a
+            href="https://github.com/ilian21012005-bit/career-copilot-fr/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-editorial underline"
+          >
+            GitHub Releases ↗
+          </a>{" "}
+          (ou charge le dossier <code className="font-mono">extension/</code> en mode développeur
+          dans <code className="font-mono">chrome://extensions</code> /{" "}
+          <code className="font-mono">about:debugging</code>) : pré-remplissage + CV PDF sur les
+          ATS supportés et à la demande sur tous les sites carrières, avec Copie express 1 clic.
         </p>
       </div>
     </section>
