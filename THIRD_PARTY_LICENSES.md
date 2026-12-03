@@ -6,8 +6,8 @@ Ce document recense les ressources embarquées et principales bibliothèques ope
 
 | Police | Emplacement | Auteur / Origine | Licence |
 |---|---|---|---|
-| **Source Sans 3 Variable** (`SourceSans3-VF.ttf`, `SourceSans3-Italic-VF.ttf`) | `src/career_copilot/cv/fonts/` | Paul D. Hunt / Adobe | SIL Open Font License 1.1 (`OFL-1.1`) |
-| **Source Serif 4 Variable** (`SourceSerif4-VF.ttf`, `SourceSerif4-Italic-VF.ttf`) | `src/career_copilot/cv/fonts/` | Frank Grießhammer / Adobe | SIL Open Font License 1.1 (`OFL-1.1`) |
+| **Source Sans 3 Variable** (`SourceSans3-VF.ttf`, `SourceSans3-Italic-VF.ttf`) | `src/career_copilot/letters/fonts/` | Paul D. Hunt / Adobe | SIL Open Font License 1.1 (`OFL-1.1`) |
+| **Source Serif 4 Variable** (`SourceSerif4-VF.ttf`, `SourceSerif4-Italic-VF.ttf`) | `src/career_copilot/letters/fonts/` | Frank Grießhammer / Adobe | SIL Open Font License 1.1 (`OFL-1.1`) |
 | **Newsreader Variable** (`@fontsource-variable/newsreader`) | `src/career_copilot/web/static/assets/` | Production Type / Fontsource | SIL Open Font License 1.1 (`OFL-1.1`) |
 | **IBM Plex Sans** (`@fontsource/ibm-plex-sans`) | `src/career_copilot/web/static/assets/` | IBM / Fontsource | SIL Open Font License 1.1 (`OFL-1.1`) |
 | **IBM Plex Mono** (`@fontsource/ibm-plex-mono`) | `src/career_copilot/web/static/assets/` | IBM / Fontsource | SIL Open Font License 1.1 (`OFL-1.1`) |

@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -90,7 +91,13 @@ def is_commercial_edition(env: dict[str, str] | None = None) -> bool:
     return comm in {"1", "true", "yes", "on", "oui"} or edition == "commercial"
 
 
-def build_builtin_plugins(cfg: CandidateProfileConfig) -> tuple[SourcePlugin, ...]:
+def build_builtin_plugins(
+    cfg: CandidateProfileConfig,
+    *,
+    ats_cache: dict[tuple[str, str], tuple[int, bytes]] | None = None,
+    csp_cache: dict[str, tuple[int, bytes]] | None = None,
+    cache_lock: threading.Lock | None = None,
+) -> tuple[SourcePlugin, ...]:
     """Build built-in clean source plugins (strictly excluding Workday CXS and scraping)."""
     return (
         SourcePlugin(
@@ -124,7 +131,9 @@ def build_builtin_plugins(cfg: CandidateProfileConfig) -> tuple[SourcePlugin, ..
             requires_credentials=False,
             legal_notice="Licence Ouverte Etalab 2.0 (lov2) — flux RSS officiels lecture seule.",
             is_enabled=csp.enabled,
-            fetch_offers=lambda env, camp: csp.search(env, camp, cfg),
+            fetch_offers=lambda env, camp: csp.search(
+                env, camp, cfg, cache=csp_cache, cache_lock=cache_lock
+            ),
         ),
         SourcePlugin(
             id="ats_public",
@@ -134,7 +143,9 @@ def build_builtin_plugins(cfg: CandidateProfileConfig) -> tuple[SourcePlugin, ..
             requires_credentials=False,
             legal_notice="Endpoints JSON/RSS carrières officiellement documentés, lecture seule.",
             is_enabled=ats_public.enabled,
-            fetch_offers=lambda env, camp: ats_public.search(env, camp, cfg),
+            fetch_offers=lambda env, camp: ats_public.search(
+                env, camp, cfg, cache=ats_cache, cache_lock=cache_lock
+            ),
         ),
         SourcePlugin(
             id="francetravail",
@@ -168,9 +179,14 @@ def get_registered_plugins(
     cfg: CandidateProfileConfig,
     *,
     include_external: bool = True,
+    ats_cache: dict[tuple[str, str], tuple[int, bytes]] | None = None,
+    csp_cache: dict[str, tuple[int, bytes]] | None = None,
+    cache_lock: threading.Lock | None = None,
 ) -> tuple[SourcePlugin, ...]:
     """Return built-in plugins plus any valid external `entry_points` plugins."""
-    builtins = build_builtin_plugins(cfg)
+    builtins = build_builtin_plugins(
+        cfg, ats_cache=ats_cache, csp_cache=csp_cache, cache_lock=cache_lock
+    )
     if not include_external:
         return builtins
     known = {p.id for p in builtins}
@@ -232,8 +248,17 @@ def run_discovery_scan(
     skipped_commercial: list[str] = []
     errors: list[str] = []
     total_ingested = 0
+    ats_cache: dict[tuple[str, str], tuple[int, bytes]] = {}
+    csp_cache: dict[str, tuple[int, bytes]] = {}
+    cache_lock = threading.Lock()
 
-    for plugin in get_registered_plugins(cfg, include_external=include_external):
+    for plugin in get_registered_plugins(
+        cfg,
+        include_external=include_external,
+        ats_cache=ats_cache,
+        csp_cache=csp_cache,
+        cache_lock=cache_lock,
+    ):
         if comm_mode and not plugin.commercial_safe:
             skipped_commercial.append(plugin.id)
             continue
@@ -246,7 +271,9 @@ def run_discovery_scan(
             try:
                 raw_offers = plugin.fetch_offers(active_env, camp)
                 if raw_offers:
-                    total_ingested += ingest_offers(handle, cfg, raw_offers, campaign=camp)
+                    total_ingested += ingest_offers(
+                        handle, cfg, raw_offers, campaign=camp, skip_out_of_zone=True
+                    )
             except _DISCOVERY_ERRORS as exc:
                 errors.append(f"{plugin.id} ({camp}): {type(exc).__name__}")
 

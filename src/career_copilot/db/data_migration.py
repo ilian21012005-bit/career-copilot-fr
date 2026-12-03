@@ -75,7 +75,13 @@ def migrate_data_directory(from_dir: Path | str, to_dir: Path | str) -> dict[str
         _copy_private_file(src_db, dst_db, trusted_root=dst_root)
         copied_files.append(PRIMARY_DB_NAME)
 
-    for fname in (PROFILE_FILENAME, TOKEN_FILENAME, ".env", "daemon-state.json"):
+    for fname in (
+        PROFILE_FILENAME,
+        TOKEN_FILENAME,
+        ".env",
+        "daemon-state.json",
+        "runtime-settings.json",
+    ):
         if _copy_private_file(src_root / fname, dst_root / fname, trusted_root=dst_root):
             copied_files.append(fname)
 
@@ -85,6 +91,10 @@ def migrate_data_directory(from_dir: Path | str, to_dir: Path | str) -> dict[str
     kits_count = _copy_private_tree(kits_src, dst_root / "kits", trusted_root=dst_root)
     letters_count = _copy_private_tree(
         src_root / "lettres", dst_root / "lettres", trusted_root=dst_root
+    )
+    cvs_count = _copy_private_tree(src_root / "cvs", dst_root / "cvs", trusted_root=dst_root)
+    interviews_count = _copy_private_tree(
+        src_root / "interviews", dst_root / "interviews", trusted_root=dst_root
     )
     last_run_src = src_root / "last-run.json"
     if not last_run_src.is_file():
@@ -99,4 +109,6 @@ def migrate_data_directory(from_dir: Path | str, to_dir: Path | str) -> dict[str
         "copied_files": copied_files,
         "kits_files": kits_count,
         "letters_files": letters_count,
+        "cvs_files": cvs_count,
+        "interviews_files": interviews_count,
     }

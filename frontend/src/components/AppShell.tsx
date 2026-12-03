@@ -20,7 +20,7 @@ const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; Icon: typeof L
   { id: "offers", label: "Offres", shortLabel: "Offres", Icon: Briefcase },
   { id: "prospecting", label: "Prospection PME", shortLabel: "PME", Icon: Building2 },
   { id: "board", label: "Suivi & Relances", shortLabel: "Suivi", Icon: CheckSquare },
-  { id: "setup", label: "Profil & Sources", shortLabel: "Réglages", Icon: SlidersHorizontal },
+  { id: "setup", label: "Mon profil", shortLabel: "Profil", Icon: SlidersHorizontal },
 ];
 
 export function AppShell({
@@ -63,15 +63,15 @@ export function AppShell({
       <div>
         <div className="border-b border-hairline pb-4">
           <p className="font-mono text-[11px] uppercase tracking-wider text-ink-muted">
-            Local-first · Zero-PII
+            Privé · 100 % local
           </p>
           <p className="mt-1 font-editorial text-2xl font-medium tracking-tight text-ink">
             Career Copilot
           </p>
           <div className="mt-2.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs">
             <p className="truncate font-medium text-ink">{profileDisplay}</p>
-            <p className="truncate font-mono text-[11px] text-ink-muted">
-              Espace : {spaceDisplay}
+            <p className="truncate text-[11px] text-ink-muted">
+              {spaceDisplay === "local" ? "Espace personnel" : spaceDisplay}
             </p>
           </div>
         </div>
@@ -103,7 +103,7 @@ export function AppShell({
         <div className="flex items-center justify-between text-xs text-ink-muted">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-full bg-ok" aria-hidden="true" />
-            API locale active
+            Mode local actif
           </span>
           <span className="font-mono">v{version || "5.4.0"}</span>
         </div>

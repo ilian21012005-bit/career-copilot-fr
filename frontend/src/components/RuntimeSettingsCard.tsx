@@ -35,7 +35,7 @@ export function RuntimeSettingsCard({
 
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [radarInterval, setRadarInterval] = useState(30);
-  const [radarPrepareKits, setRadarPrepareKits] = useState(true);
+  const [radarPrepareKits, setRadarPrepareKits] = useState(false);
   const [commercialSafe, setCommercialSafe] = useState(false);
 
   const [ftClientId, setFtClientId] = useState("");
@@ -118,7 +118,7 @@ export function RuntimeSettingsCard({
       ]);
       setRadarStatus(rStat);
       if (presetRes) setPresets(presetRes.presets);
-      notify("Réglages web & clés enregistrés localement (0600).", "success");
+      notify("Réglages & clés enregistrés sur ton ordinateur.", "success");
       onSaved();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec de sauvegarde des réglages.", "error");
@@ -228,10 +228,10 @@ export function RuntimeSettingsCard({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
         <div>
           <h2 className="font-editorial text-xl font-medium text-ink">
-            Réglages en ligne (Zéro-CLI)
+            Veille automatique, France Travail &amp; IA
           </h2>
           <p className="text-xs text-ink-secondary">
-            Stockés en mode 0600 localement — aucune ligne de commande requise.
+            Tout reste stocké en privé sur ton ordinateur.
           </p>
         </div>
         <Badge tone={radarEnabled ? "ok" : "neutral"}>
@@ -282,12 +282,17 @@ export function RuntimeSettingsCard({
               checked={radarPrepareKits}
               onChange={(e) => setRadarPrepareKits(e.target.checked)}
             />
-            Pré-générer les dossiers Typst éligibles
+            Pré-générer les lettres PDF à l&apos;avance (optionnel)
           </label>
         </div>
         {radarStatus ? (
-          <p className="font-mono text-[11px] text-ink-muted">
-            État : {radarStatus.last_status}
+          <p className="text-[11px] text-ink-muted">
+            Statut :{" "}
+            {radarStatus.last_status === "idle"
+              ? "En attente"
+              : radarStatus.last_status === "running"
+                ? "Scan en cours"
+                : radarStatus.last_status}
             {radarStatus.last_tick_at ? ` · Dernier scan ${radarStatus.last_tick_at}` : ""}
           </p>
         ) : null}

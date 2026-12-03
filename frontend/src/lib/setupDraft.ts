@@ -12,11 +12,6 @@ export {
 } from "./availabilityPreview";
 
 export interface DocumentPrefsDraft {
-  cv_template: string;
-  cv_headline: string;
-  cv_qualities: string[];
-  cv_show_keywords: boolean;
-  cv_show_qualities: boolean;
   letter_tone: string;
   letter_start_mode: string;
   letter_closing_note: string;
@@ -111,11 +106,6 @@ export function buildCandidatePatch(cand: CandidateFormDraft): Record<string, un
 }
 
 export const DEFAULT_DOC_PREFS: DocumentPrefsDraft = {
-  cv_template: "classique_fr",
-  cv_headline: "",
-  cv_qualities: [],
-  cv_show_keywords: true,
-  cv_show_qualities: true,
   letter_tone: "formel",
   letter_start_mode: "dates",
   letter_closing_note: "",
@@ -142,11 +132,6 @@ export const DEFAULT_JOB_AVAILABILITY: JobAvailabilityDraft = {
 export function hydrateDocumentPrefs(sRes: SetupStatusResponse): DocumentPrefsDraft {
   const dp = sRes.document_prefs || {};
   return {
-    cv_template: dp.cv_template || "classique_fr",
-    cv_headline: dp.cv_headline || "",
-    cv_qualities: Array.isArray(dp.cv_qualities) ? dp.cv_qualities : [],
-    cv_show_keywords: dp.cv_show_keywords !== false,
-    cv_show_qualities: dp.cv_show_qualities !== false,
     letter_tone: dp.letter_tone || "formel",
     letter_start_mode: dp.letter_start_mode || "dates",
     letter_closing_note: dp.letter_closing_note || "",
@@ -179,11 +164,9 @@ export function hydrateJobAvailability(sRes: SetupStatusResponse): JobAvailabili
   };
 }
 
-export const SETUP_TABS: { id: "profile" | "docs" | "search" | "sources"; label: string }[] = [
-  { id: "profile", label: "Mon profil" },
-  { id: "docs", label: "CV & Lettre" },
-  { id: "search", label: "Ma recherche" },
-  { id: "sources", label: "Sources & Radar" },
+export const SETUP_TABS: { id: "profile" | "advanced"; label: string }[] = [
+  { id: "profile", label: "Profil & Recherche" },
+  { id: "advanced", label: "Réglages avancés" },
 ];
 
 export interface SetupFormDraft {

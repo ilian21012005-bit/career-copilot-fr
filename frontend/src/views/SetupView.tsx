@@ -25,7 +25,7 @@ import type {
   SourcePluginStatus,
 } from "../lib/types";
 
-type SetupTabKey = "profile" | "docs" | "search" | "sources";
+type SetupTabKey = "profile" | "advanced";
 
 export function SetupView({
   refreshKey,
@@ -110,31 +110,25 @@ export function SetupView({
   }, [loadSetup, refreshKey]);
 
   const toggleContract = (c: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      contracts: prev.contracts.includes(c)
+    setDraft((prev) => {
+      const nextContracts = prev.contracts.includes(c)
         ? prev.contracts.length > 1
           ? prev.contracts.filter((x) => x !== c)
           : prev.contracts
-        : [...prev.contracts, c],
-    }));
-  };
-
-  const applyQuickMode = (nextContracts: string[], forcePreset?: string) => {
-    setDraft((prev) => ({
-      ...prev,
-      contracts: nextContracts,
-      preset: forcePreset
-        ? forcePreset
+        : [...prev.contracts, c];
+      const onlyJob = nextContracts.length === 1 && nextContracts[0] === "job";
+      const nextPreset = onlyJob
+        ? "student_job_only"
         : prev.preset === "student_job_only"
           ? "it_infra_cyber"
-          : prev.preset,
-    }));
+          : prev.preset;
+      return { ...prev, contracts: nextContracts, preset: nextPreset };
+    });
   };
 
   const handleSaveSetup = async () => {
     if (draft.zones.length === 0) {
-      notify("Ajoute au moins une zone géographique principale avant d'enregistrer.", "error");
+      notify("Ajoute au moins une ville cible avant d'enregistrer.", "error");
       return;
     }
     setSaving(true);
@@ -142,7 +136,7 @@ export function SetupView({
       const safeDailyMax = Math.max(setup?.daily_max ?? 20, draft.dailyTarget);
       await api.updateSetup(buildSetupUpdatePayload(draft, safeDailyMax));
       setSavedSnapshot(currentSnapshot);
-      notify("Profil, réglages CV/Lettre & critères enregistrés localement.", "success");
+      notify("Profil et critères enregistrés.", "success");
       onRefreshAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec de sauvegarde.", "error");
@@ -169,19 +163,17 @@ export function SetupView({
 
   if (loading && !setup) return <LoadingSkeleton rows={5} />;
 
-  const wantsAcademic =
-    draft.contracts.includes("stage") || draft.contracts.includes("alternance");
+  const wantsStage = draft.contracts.includes("stage");
+  const wantsAlternance = draft.contracts.includes("alternance");
+  const wantsJob = draft.contracts.includes("job");
 
   return (
     <div className="space-y-6 pb-14">
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-hairline pb-5">
         <div>
-          <p className="font-mono text-xs uppercase text-ink-muted">
-            Espace actif : {setup?.workspace_label || "local"}
-          </p>
-          <h1 className="mt-1 font-editorial text-3xl font-medium text-ink">Profil & Sources</h1>
+          <h1 className="font-editorial text-3xl font-medium text-ink">Mon profil</h1>
           <p className="mt-1 text-sm text-ink-secondary">
-            Personnalise ton profil, tes disponibilités, tes réglages CV/Lettre et tes sources locales.
+            Tes CV PDF, tes critères de recherche et tes coordonnées privées.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -201,16 +193,27 @@ export function SetupView({
               </button>
             ))}
           </div>
-          {setupTab !== "sources" ? (
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={saving || rescoring}
-              onClick={() => void handleSaveSetup()}
-            >
-              <Save className="h-4 w-4" />
-              {saving ? "Enregistrement…" : "Enregistrer"}
-            </Button>
+          {setupTab === "profile" ? (
+            <>
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={saving || rescoring}
+                onClick={() => void handleRescore()}
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                {rescoring ? "Recalcul…" : "Recalculer"}
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={saving || rescoring}
+                onClick={() => void handleSaveSetup()}
+              >
+                <Save className="h-4 w-4" />
+                {saving ? "Enregistrement…" : "Enregistrer"}
+              </Button>
+            </>
           ) : null}
         </div>
       </div>
@@ -220,19 +223,41 @@ export function SetupView({
       {setupTab === "profile" ? (
         <div className="space-y-6">
           <CvVaultCard onChanged={forceReloadAll} notify={notify} />
+
+          <SearchCriteriaSection
+            preset={draft.preset}
+            onPresetChange={(v) => setField("preset", v)}
+            contracts={draft.contracts}
+            onToggleContract={toggleContract}
+            minScore={draft.minScore}
+            onMinScoreChange={(v) => setField("minScore", v)}
+            dailyTarget={draft.dailyTarget}
+            onDailyTargetChange={(v) => setField("dailyTarget", v)}
+            zones={draft.zones}
+            onChangeZones={(v) => setField("zones", v)}
+            jobZones={draft.jobZones}
+            onChangeJobZones={(v) => setField("jobZones", v)}
+            jobRadiusKm={draft.jobRadiusKm}
+            onChangeJobRadiusKm={(v) => setField("jobRadiusKm", v)}
+            jobAvail={draft.jobAvail}
+            onChangeJobAvail={(v) => setField("jobAvail", v)}
+            customExcludes={draft.customExcludes}
+            onChangeCustomExcludes={(v) => setField("customExcludes", v)}
+          />
+
           <div className="grid gap-6 lg:grid-cols-3">
             <div className="space-y-6 lg:col-span-2">
               <section className="rounded-md border border-hairline bg-surface p-5 space-y-5">
                 <div className="flex items-center justify-between border-b border-hairline pb-3">
-                  <h2 className="font-editorial text-xl font-medium text-ink">Identité</h2>
+                  <h2 className="font-editorial text-xl font-medium text-ink">Coordonnées &amp; Formation</h2>
                   <span className="font-mono text-xs text-ink-muted tabular-nums">
-                    {draft.facts.length} faits · {draft.ownedSkills.length} compétences
+                    {draft.ownedSkills.length} compétences
                   </span>
                 </div>
                 <CandidateIdentityFields
                   draft={draft.cand}
-                  showAcademicSchedule={wantsAcademic}
-                  showAlternanceRhythm={draft.contracts.includes("alternance")}
+                  showStageDates={wantsStage}
+                  showAlternanceRhythm={wantsAlternance}
                   onChange={(patch) =>
                     setDraft((prev) => ({ ...prev, cand: { ...prev.cand, ...patch } }))
                   }
@@ -249,67 +274,18 @@ export function SetupView({
               />
             </div>
           </div>
-        </div>
-      ) : null}
 
-      {setupTab === "docs" ? (
-        <DocumentPrefsSection
-          docPrefs={draft.docPrefs}
-          onChangeDocPrefs={(v) => setField("docPrefs", v)}
-          jobProfile={draft.jobProfile}
-          onChangeJobProfile={(v) => setField("jobProfile", v)}
-          educations={draft.educations}
-          onChangeEducations={(v) => setField("educations", v)}
-        />
-      ) : null}
-
-      {setupTab === "search" ? (
-        <div className="space-y-5">
-          <SearchCriteriaSection
-            preset={draft.preset}
-            onPresetChange={(v) => setField("preset", v)}
-            contracts={draft.contracts}
-            onToggleContract={toggleContract}
-            onApplyQuickMode={applyQuickMode}
-            minScore={draft.minScore}
-            onMinScoreChange={(v) => setField("minScore", v)}
-            dailyTarget={draft.dailyTarget}
-            onDailyTargetChange={(v) => setField("dailyTarget", v)}
-            zones={draft.zones}
-            onChangeZones={(v) => setField("zones", v)}
-            jobZones={draft.jobZones}
-            onChangeJobZones={(v) => setField("jobZones", v)}
-            jobRadiusKm={draft.jobRadiusKm}
-            onChangeJobRadiusKm={(v) => setField("jobRadiusKm", v)}
-            jobAvail={draft.jobAvail}
-            onChangeJobAvail={(v) => setField("jobAvail", v)}
-            customExcludes={draft.customExcludes}
-            onChangeCustomExcludes={(v) => setField("customExcludes", v)}
+          <DocumentPrefsSection
+            docPrefs={draft.docPrefs}
+            onChangeDocPrefs={(v) => setField("docPrefs", v)}
+            jobProfile={draft.jobProfile}
+            onChangeJobProfile={(v) => setField("jobProfile", v)}
+            showJobProfile={wantsJob}
           />
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={saving || rescoring}
-              onClick={() => void handleRescore()}
-            >
-              <RefreshCw className="h-4 w-4" />
-              {rescoring ? "Recalcul…" : "Recalculer les scores"}
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              disabled={saving || rescoring}
-              onClick={() => void handleSaveSetup()}
-            >
-              <Save className="h-4 w-4" />
-              {saving ? "Enregistrement…" : "Enregistrer mes critères"}
-            </Button>
-          </div>
         </div>
       ) : null}
 
-      {setupTab === "sources" ? (
+      {setupTab === "advanced" ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
             <RuntimeSettingsCard onSaved={onRefreshAll} notify={notify} />
@@ -322,10 +298,10 @@ export function SetupView({
         </div>
       ) : null}
 
-      {profileDirty && setupTab !== "sources" ? (
+      {profileDirty && setupTab === "profile" ? (
         <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-editorial/40 bg-surface px-4 py-3 shadow-md lg:bottom-4">
           <p className="text-xs font-medium text-ink">
-            Tu as des modifications non enregistrées dans ton profil.
+            Tu as des modifications non enregistrées.
           </p>
           <Button
             type="button"
@@ -335,7 +311,7 @@ export function SetupView({
             onClick={() => void handleSaveSetup()}
           >
             <Save className="h-3.5 w-3.5" />
-            {saving ? "Enregistrement…" : "Enregistrer le profil"}
+            {saving ? "Enregistrement…" : "Enregistrer"}
           </Button>
         </div>
       ) : null}

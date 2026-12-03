@@ -112,6 +112,7 @@ export function App() {
 
   useEffect(() => {
     const syncHash = () => {
+      setDrawerOfferId(null);
       const imp = consumeImportDraftFromLocation();
       if (imp) {
         setPendingImportDraft(imp);
@@ -196,6 +197,7 @@ export function App() {
   }, [verifyAndLoadShell]);
 
   const navigateTab = (next: NavTab, trackFilter?: string) => {
+    setDrawerOfferId(null);
     if (trackFilter !== undefined) {
       setOffersTrack(trackFilter);
     }

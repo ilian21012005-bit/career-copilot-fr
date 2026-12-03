@@ -24,7 +24,7 @@ flowchart LR
 - **Package autonome `src/career_copilot`** : CLI (`career-copilot`), API FastAPI (`career-copilot-api`), SQLite WAL + FTS5, et moteur de scoring déterministe.
 - **Double périmètre géographique & disponibilités job étudiant** : séparation stricte entre `zones` (Stage / Alternance) et `job_zones` (Job étudiant, avec repli sur `zones` si absent), plus filtrage `job_availability` (`exclude_sunday`, `part_time_only`, `max_weekly_hours`, `exclude_long_weekday_shifts`).
 - **Base SQLite WAL + FTS5 versionnée** : connexion privée `0600`/`0700`, refus des liens symboliques, migrations idempotentes pilotées par `PRAGMA user_version` et recherche plein texte FTS5.
-- **API HTTP FastAPI + Moteur PDF Typst natif** : factory `create_app()`, authentification locale par code `#code` / Bearer, 4 modèles CV ATS français (`classique_fr`, `bicolonne_fr`, `moderne_ats`, `academique_stage`) avec aperçu A4 PNG en direct, compilés sans Pango/GTK via `typst` et vérifiés par `pypdf`, plus Pont IA zero-PII & BYOK/Ollama optionnel (`DISABLE_AI=1` par défaut).
+- **API HTTP FastAPI, Coffre CV PDF & Lettres Typst** : factory `create_app()`, authentification locale par code `#code` / clé locale, coffre de CV PDF locaux (`Stage`, `Alternance`, `Job étudiant`) avec extraction automatique, copie 1-clic de l'offre + prompt vers ton IA habituelle, et lettres de motivation PDF 1 page compilées via `typst` et vérifiées par `pypdf` (`DISABLE_AI=1` par défaut).
 - **Serveur MCP local & Extension ATS Co-pilot** : serveur stdio `career-copilot-mcp` (lecture/préparation locale sans exposition réseau) et extension navigateur MV3 (`extension/`) de pré-remplissage HITL sans envoi automatique.
 - **Profil candidat v2 zero-PII & Mode démo instantané** : validation stricte, rétrocompatibilité v1, écriture atomique `0600`, aucun fait inventé, et bac à sable fictif prêt en 1 commande (`career-copilot demo`).
 - **Interface Éditoriale React 19 + Tailwind v4 CSP stricte** : design « Instrument Éditorial Français » (polices auto-hébergées `Newsreader` & `IBM Plex`, mode clair papier + thème sombre encre, 0 CDN, 0 style inline) servi directement depuis `/static/assets/`.
@@ -50,7 +50,7 @@ uv run career-copilot --data-dir ./tmp-data health
 ### 2. Mode démo instantané ou serveur API FastAPI
 
 ```bash
-# Essayer immédiatement avec 8 offres fictives et 2 kits CV/Lettre Typst pré-générés
+# Essayer immédiatement avec 8 offres fictives, un CV démo et 2 lettres PDF pré-générées
 uv run career-copilot demo
 
 # Ou lancer votre espace réel en 1 clic (radar continu + bascule auto de port + navigateur)
@@ -102,7 +102,7 @@ python3 scripts/verify_oss_export.py --source .
 
 1. **Collecte automatique ou manuelle** : cliquez sur *Lancer une découverte* (ou planifiez `career-copilot daemon`), collez une annonce trouvée ailleurs via *Importer une offre*, ou prospectez des entreprises actives via *Prospection SIRENE*.
 2. **Tri par filière** : filtrez par `Stage`, `Alternance` ou `Job étudiant` et ouvrez les offres au meilleur score dans le tiroir latéral.
-3. **Génération du dossier ATS 1 page** : choisissez un modèle CV Typst (`classique_fr`, `bicolonne_fr`, `moderne_ats`, `academique_stage`), contrôlez l'aperçu A4, ajustez la lettre si besoin puis téléchargez `CV PDF` + `Lettre PDF`.
+3. **Préparation du dossier** : ton CV PDF est associé automatiquement selon la filière ; tu peux copier l'offre + prompt en 1 clic vers ton IA habituelle ou générer/éditer une lettre PDF 1 page locale puis télécharger `CV PDF` + `Lettre PDF`.
 4. **Envoi & suivi J+7** : postulez sur le portail recruteur, cliquez sur *Déclarer envoyée (Suivi J+7)* dans le tiroir, puis suivez vos réponses, entretiens (avec brief dédié) et relances dans **Suivi & Relances**.
 
 ## Documentation

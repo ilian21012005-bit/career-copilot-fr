@@ -45,15 +45,11 @@ TOOLS_SPEC: list[dict[str, Any]] = [
     },
     {
         "name": "prepare_offer_kit",
-        "description": "Préparer localement le CV PDF 1 page et le brouillon de lettre déterministe.",
+        "description": "Préparer localement la lettre de motivation PDF 1 page et associer le CV PDF du coffre.",
         "inputSchema": {
             "type": "object",
             "properties": {
                 "offer_id": {"type": "string"},
-                "template": {
-                    "type": "string",
-                    "enum": ["bicolonne_fr", "classique_fr", "moderne_ats", "academique_stage"],
-                },
             },
             "required": ["offer_id"],
         },

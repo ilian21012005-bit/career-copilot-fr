@@ -166,7 +166,7 @@ export function RuntimeAiSettingsSection({
             value={aiApiKey}
             onChange={(e) => onChangePresetState({ aiApiKey: e.target.value })}
             placeholder={
-              hasAiApiKey ? "Clé IA enregistrée (vide = inchangée)" : "Clé API IA (stockée en 0600)"
+              hasAiApiKey ? "Clé IA enregistrée (vide = inchangée)" : "Clé API IA (stockée en local)"
             }
             className="rounded border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
           />
@@ -265,9 +265,9 @@ export function RuntimeAiSettingsSection({
             onChange={(e) => onChangePresetState({ aiProvider: e.target.value as AiProvider })}
             className="rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink"
           >
-            <option value="none">Désactivé (none)</option>
-            <option value="ollama">Ollama local (loopback)</option>
-            <option value="openai_compat">OpenAI-compatible (HTTPS)</option>
+            <option value="none">Désactivée</option>
+            <option value="ollama">Ollama (local)</option>
+            <option value="openai_compat">API compatible OpenAI (HTTPS)</option>
             <option value="anthropic">Anthropic</option>
           </select>
           <input

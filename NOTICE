@@ -27,9 +27,9 @@ Open Data & Bundled Asset Attributions
    - License: Licence Ouverte / Open Licence Etalab 2.0
      https://www.etalab.gouv.fr/licence-ouverte-open-licence/
 
-2. Bundled PDF Typography (`src/career_copilot/cv/fonts/`)
+2. Bundled PDF Typography (`src/career_copilot/letters/fonts/`)
    - Source Sans 3 Variable & Source Serif 4 Variable (Adobe)
-   - License: SIL Open Font License 1.1 (see `src/career_copilot/cv/fonts/LICENSES.txt`)
+   - License: SIL Open Font License 1.1 (see `src/career_copilot/letters/fonts/LICENSES.txt`)
 
 3. Self-Hosted Web UI Typography (`src/career_copilot/web/static/assets/`)
    - Newsreader, IBM Plex Sans, IBM Plex Mono (via `@fontsource/*`)

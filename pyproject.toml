@@ -40,9 +40,6 @@ dependencies = [
     "uvicorn[standard]>=0.32.0",
 ]
 
-[project.optional-dependencies]
-legacy-pdf = ["weasyprint>=62.0"]
-
 [dependency-groups]
 dev = [
     "httpx>=0.27.0",
@@ -70,10 +67,9 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 career_copilot = [
-    "cv/fonts/*.ttf",
-    "cv/fonts/LICENSES.txt",
-    "cv/templates/*.typ",
     "geo/data/*.json.gz",
+    "letters/fonts/*.ttf",
+    "letters/fonts/LICENSES.txt",
     "letters/templates/*.typ",
     "profile/presets_data/*.json",
     "web/templates/*.html",

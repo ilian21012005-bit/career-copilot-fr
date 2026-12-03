@@ -238,6 +238,17 @@ def apply_fit_caps(
     if not any(has(focus_text, keyword) for keyword in preset.target_keywords):
         total = min(total, 55)
         reasons.append(f"poste hors périmètre reconnu ({preset.label})")
+    else:
+        title_str = str(offer.title or "")
+        title_in_scope = (
+            any(has(title_str, kw) for kw in preset.target_keywords)
+            or any(has(title_str, kw) for kw in preset.stage_must)
+            or any(has(title_str, sk) for sk in profile.skills_weights)
+            or any(has(title_str, generic) for generic in ("informatique", "tech", "it", "si"))
+        )
+        if not title_in_scope:
+            total = min(total, 62)
+            reasons.append("intitulé éloigné du domaine visé (vérification recommandée)")
 
     keep_markers = (
         IT_SOFT_KEEP_MARKERS

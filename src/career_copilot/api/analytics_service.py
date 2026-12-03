@@ -301,7 +301,9 @@ def build_analytics(handle: DatabaseHandle, data_dir: Path) -> AnalyticsResponse
             applications_total=apps_total,
             reply_total=reply_total,
         ),
-        freshness=[AnalyticsFreshnessItem(label="HelloWork", status=fresh_status, age_hours=age)],
+        freshness=[
+            AnalyticsFreshnessItem(label="Collecte auto", status=fresh_status, age_hours=age)
+        ],
         application_statuses=buckets,
     )
 

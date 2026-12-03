@@ -89,8 +89,9 @@ export function CvVaultCard({
         <div>
           <h2 className="font-editorial text-xl font-medium text-ink">Mes CV PDF</h2>
           <p className="mt-0.5 text-xs text-ink-secondary">
-            Dépose tes propres CV PDF (Stage, Alternance, Job étudiant). Ils restent en local (0600)
-            et sont automatiquement sélectionnés sur chaque offre et dans l&apos;extension Chrome.
+            Dépose tes CV PDF (Stage, Alternance, Job étudiant). Ils restent privés sur ton
+            ordinateur et sont associés automatiquement à chaque offre et à l&apos;extension
+            navigateur.
           </p>
         </div>
         <FileText className="h-5 w-5 text-editorial shrink-0" />
@@ -119,7 +120,7 @@ export function CvVaultCard({
                   <span className="text-sm font-semibold text-ink">{slot.label}</span>
                   {slot.uploaded ? (
                     <Badge tone={slot.text_readable ? "ok" : "warn"}>
-                      {slot.text_readable ? `${slot.pages} p.` : "Peu de texte"}
+                      {slot.text_readable ? `${slot.pages} p. · Lisible` : "Peu de texte"}
                     </Badge>
                   ) : (
                     <Badge tone="neutral">Vide</Badge>

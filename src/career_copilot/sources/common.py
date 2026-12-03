@@ -299,13 +299,15 @@ def ingest_offers(
     raw_offers: list[dict[str, Any]],
     *,
     campaign: str = "stage",
+    skip_out_of_zone: bool = False,
 ) -> int:
     """Normalize, resolve offline geo, score, and persist a batch of discovered offers."""
     handle.init()
-    added = 0
     zones = cfg.effective_job_zones if campaign == "job" else cfg.zones
     default_km = float(cfg.job_radius_km) if campaign == "job" else 30.0
     use_zone_radii = bool(cfg.job_zones) if campaign == "job" else True
+    with handle.db() as conn:
+        before_total = int(conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0])
 
     for item in raw_offers:
         title = str(item.get("title") or "").strip()
@@ -360,6 +362,9 @@ def ingest_offers(
             use_zone_radii=use_zone_radii,
         )
         score_res = evaluate(offer, cfg=cfg)
-        if offers_store.save_offer(handle, offer, score_res):
-            added += 1
-    return added
+        if skip_out_of_zone and score_res.rejected and score_res.location_status == "out_zone":
+            continue
+        offers_store.save_offer(handle, offer, score_res)
+    with handle.db() as conn:
+        after_total = int(conn.execute("SELECT COUNT(*) FROM offers").fetchone()[0])
+    return max(0, after_total - before_total)

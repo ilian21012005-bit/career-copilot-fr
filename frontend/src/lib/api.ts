@@ -1,6 +1,4 @@
 import type {
-  AiBridgeApplyResponse,
-  AiBridgePromptResponse,
   AiEnhanceResponse,
   AiPresetListResponse,
   AiStatusResponse,
@@ -24,6 +22,7 @@ import type {
   QualitySummaryResponse,
   RadarStatusResponse,
   RadarTickResponse,
+  RunDetailResponse,
   RunSummary,
   RuntimeSettingsResponse,
   RuntimeSettingsUpdateRequest,
@@ -157,25 +156,6 @@ export async function downloadProtectedPdf(path: string, filename: string): Prom
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export async function downloadProtectedJson(path: string, filename: string): Promise<void> {
-  const token = getStoredToken().trim();
-  const res = await fetch(path, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, "Dossier JSON indisponible.", "dossier_unavailable");
-  }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
-
 export const api = {
   getStatus: (tokenOverride?: string) =>
     apiRequest<StatusResponse>("/api/v1/status", { tokenOverride }),
@@ -184,9 +164,7 @@ export const api = {
   getFollowups: (dueOnly = false) =>
     apiRequest<FollowupListResponse>(`/api/v1/followups?due_only=${dueOnly}`),
   getRuns: () => apiRequest<{ runs: RunSummary[] }>("/api/v1/runs?limit=6"),
-  getRun: (runId: number) => apiRequest<RunSummary>(`/api/v1/runs/${runId}`),
-  downloadOfferDossier: (id: string) =>
-    downloadProtectedJson(`/api/v1/offers/${encodeURIComponent(id)}/dossier`, `dossier-${id}.json`),
+  getRun: (runId: number) => apiRequest<RunDetailResponse>(`/api/v1/runs/${runId}`),
   triggerDailyRun: () =>
     apiRequest<{ run_id: number; status: string }>("/api/v1/runs/daily", {
       method: "POST",
@@ -310,11 +288,6 @@ export const api = {
       method: "PUT",
       body: payload,
     }),
-  importCv: (payload: { raw_text?: string; pdf_base64?: string; apply: boolean }) =>
-    apiRequest<{ ok: boolean; applied: boolean; draft: Record<string, unknown> }>(
-      "/api/v1/profile/import-cv",
-      { method: "POST", body: payload },
-    ),
   searchCities: (q: string) =>
     apiRequest<{ query: string; items: CitySuggestion[] }>(
       `/api/v1/geo/cities?q=${encodeURIComponent(q)}&limit=8`,
@@ -337,16 +310,6 @@ export const api = {
   getAiStatus: () => apiRequest<AiStatusResponse>("/api/v1/ai/status"),
   getAiPresets: () => apiRequest<AiPresetListResponse>("/api/v1/ai/presets"),
   testAiConnection: () => apiRequest<AiTestResponse>("/api/v1/ai/test", { method: "POST" }),
-  getAiBridgePrompt: (offerId: string) =>
-    apiRequest<AiBridgePromptResponse>(
-      `/api/v1/offers/${encodeURIComponent(offerId)}/ai/bridge-prompt`,
-      { method: "POST" },
-    ),
-  applyAiBridgeReply: (offerId: string, raw_reply: string, template?: string) =>
-    apiRequest<AiBridgeApplyResponse>(
-      `/api/v1/offers/${encodeURIComponent(offerId)}/ai/bridge-apply`,
-      { method: "POST", body: { raw_reply, template, compile_pdf: true } },
-    ),
   enhanceOfferWithAi: (offerId: string) =>
     apiRequest<AiEnhanceResponse>(
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/enhance`,

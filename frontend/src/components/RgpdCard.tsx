@@ -26,7 +26,7 @@ export function RgpdCard({
       a.download = `career-copilot-export-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      notify("Export RGPD (Art. 20) téléchargé.", "success");
+      notify("Export de tes données téléchargé (JSON).", "success");
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec de l'export RGPD.", "error");
     } finally {
@@ -53,11 +53,11 @@ export function RgpdCard({
   return (
     <section className="rounded-md border border-hairline bg-surface p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="font-editorial text-lg font-medium text-ink">Mes données (RGPD)</h2>
+        <h2 className="font-editorial text-lg font-medium text-ink">Mes données personnelles</h2>
         <ShieldAlert className="h-4 w-4 text-ink-muted" />
       </div>
       <p className="text-xs text-ink-secondary">
-        Portabilité complète JSON (Art. 20) ou suppression locale immédiate (Art. 17).
+        Télécharge une sauvegarde complète ou efface tout cet espace local.
       </p>
       <div className="space-y-2">
         <Button
@@ -68,7 +68,7 @@ export function RgpdCard({
           onClick={() => void handleExport()}
         >
           <Download className="h-3.5 w-3.5" />
-          {exporting ? "Préparation…" : "Exporter mes données (JSON — Art. 20)"}
+          {exporting ? "Préparation…" : "Exporter mes données (JSON)"}
         </Button>
         <Button
           variant="danger"
@@ -80,7 +80,7 @@ export function RgpdCard({
           }}
         >
           <Trash2 className="h-3.5 w-3.5" />
-          Effacer toutes les données locales (Art. 17)
+          Effacer toutes les données locales
         </Button>
       </div>
 

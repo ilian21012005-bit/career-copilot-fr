@@ -241,7 +241,7 @@ export function SirenePanel({
               onChange={(e) => setPmeOnly(e.target.checked)}
             />
             <span>
-              <strong>PME &lt; 250 salariés uniquement</strong> (aides Décret 2026-168 maintenues)
+              <strong>PME &lt; 250 salariés uniquement</strong> (éligibles aides alternance)
             </span>
           </label>
           <div className="flex items-center gap-2">

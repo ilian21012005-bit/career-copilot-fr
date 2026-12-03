@@ -2,7 +2,21 @@
 
 from __future__ import annotations
 
+import importlib
 from typing import Any
+from urllib.parse import urlparse
+
+from career_copilot.scoring.text import fold
+from career_copilot.sources.common import strip_html
+
+etree: Any = importlib.import_module("lxml.etree")
+
+_SAFE_XML_PARSER = etree.XMLParser(
+    resolve_entities=False,
+    no_network=True,
+    load_dtd=False,
+    huge_tree=False,
+)
 
 GREENHOUSE_DEFAULTS: tuple[tuple[str, str], ...] = (
     ("datadog", "Datadog"),
@@ -120,6 +134,145 @@ def parse_smartrecruiters(slug: str, payload: Any) -> list[dict[str, Any]]:
                 "description": _smartrecruiters_desc(item, loc, title),
                 "latitude": loc.get("latitude"),
                 "longitude": loc.get("longitude"),
+            }
+        )
+    return out
+
+
+def parse_greenhouse(_slug: str, payload: Any) -> list[dict[str, Any]]:
+    """Parse Greenhouse board JSON payload."""
+    if not isinstance(payload, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in payload.get("jobs") or []:
+        if not isinstance(item, dict):
+            continue
+        loc = item.get("location")
+        city = str(loc.get("name") or "") if isinstance(loc, dict) else str(loc or "")
+        out.append(
+            {
+                "raw_id": str(item.get("id") or ""),
+                "title": str(item.get("title") or "").strip(),
+                "city": city.strip(),
+                "url": str(item.get("absolute_url") or "").strip(),
+                "posted_at": str(item.get("updated_at") or "").strip(),
+                "description": strip_html(str(item.get("content") or "")),
+            }
+        )
+    return out
+
+
+def parse_lever(_slug: str, payload: Any) -> list[dict[str, Any]]:
+    """Parse Lever postings JSON payload."""
+    if not isinstance(payload, list):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in payload:
+        if not isinstance(item, dict):
+            continue
+        cats = item.get("categories")
+        city = str(cats.get("location") or "") if isinstance(cats, dict) else ""
+        desc = str(item.get("descriptionPlain") or "") or strip_html(
+            str(item.get("description") or "")
+        )
+        out.append(
+            {
+                "raw_id": str(item.get("id") or ""),
+                "title": str(item.get("text") or "").strip(),
+                "city": city.strip(),
+                "url": str(item.get("hostedUrl") or "").strip(),
+                "posted_at": str(item.get("createdAt") or "").strip(),
+                "description": desc,
+            }
+        )
+    return out
+
+
+def parse_ashby(_slug: str, payload: Any) -> list[dict[str, Any]]:
+    """Parse Ashby posting API JSON payload."""
+    if not isinstance(payload, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for item in payload.get("jobs") or []:
+        if not isinstance(item, dict):
+            continue
+        desc = str(item.get("descriptionPlain") or "") or strip_html(
+            str(item.get("descriptionHtml") or "")
+        )
+        city = str(item.get("location") or "").strip()
+        addr_raw = item.get("address")
+        addr: dict[str, Any] = addr_raw if isinstance(addr_raw, dict) else {}
+        postal_raw = addr.get("postalAddress")
+        postal: dict[str, Any] = postal_raw if isinstance(postal_raw, dict) else {}
+        country = str(postal.get("addressCountry") or "").strip()
+        if country and country.upper() not in {"FR", "FRANCE"} and "france" not in fold(city):
+            city = f"{city}, {country}" if city else country
+        out.append(
+            {
+                "raw_id": str(item.get("id") or ""),
+                "title": str(item.get("title") or "").strip(),
+                "city": city,
+                "url": str(item.get("jobUrl") or "").strip(),
+                "posted_at": str(item.get("publishedAt") or "").strip(),
+                "description": desc,
+            }
+        )
+    return out
+
+
+def parse_recruitee(_slug: str, payload: Any) -> list[dict[str, Any]]:
+    """Parse Recruitee public offers JSON payload for France-located roles."""
+    if not isinstance(payload, dict):
+        return []
+    out: list[dict[str, Any]] = []
+    for row in payload.get("offers") or []:
+        if not isinstance(row, dict):
+            continue
+        code = str(row.get("country_code") or "").strip().upper()
+        if code and code != "FR":
+            continue
+        url = str(row.get("careers_url") or row.get("url") or "").strip()
+        if urlparse(url).scheme != "https":
+            continue
+        out.append(
+            {
+                "raw_id": str(row.get("id") or row.get("slug") or url),
+                "title": str(row.get("title") or "").strip(),
+                "city": str(row.get("city") or row.get("location") or "").strip(),
+                "url": url,
+                "posted_at": str(row.get("published_at") or row.get("created_at") or "").strip(),
+                "description": strip_html(
+                    f"{row.get('description') or ''}\n{row.get('requirements') or ''}", limit=5000
+                ),
+            }
+        )
+    return out
+
+
+def parse_teamtailor_rss(raw_xml: bytes) -> list[dict[str, Any]]:
+    """Parse Teamtailor RSS feed safely with XXE/DOCTYPE disabled."""
+    if not raw_xml:
+        return []
+    head = raw_xml[:4096].upper()
+    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
+        return []
+    root = etree.fromstring(raw_xml, parser=_SAFE_XML_PARSER)
+    out: list[dict[str, Any]] = []
+    for item in root.findall(".//item"):
+        title = (item.findtext("title") or "").strip()
+        link = (item.findtext("link") or "").strip()
+        if not title or urlparse(link).scheme != "https":
+            continue
+        desc = strip_html(item.findtext("description") or "", limit=5000)
+        city = (item.findtext("location") or "").strip()
+        out.append(
+            {
+                "raw_id": (item.findtext("guid") or link).strip(),
+                "title": title,
+                "city": city,
+                "url": link,
+                "posted_at": (item.findtext("pubDate") or "").strip(),
+                "description": desc,
             }
         )
     return out

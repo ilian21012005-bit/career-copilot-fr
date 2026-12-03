@@ -36,6 +36,8 @@ export interface StatusResponse {
   offers_active: number;
   applications_total: number;
   last_run_at: string | null;
+  last_auto_success_at?: string | null;
+  last_summary?: string;
   counts: {
     offers_total: number;
     offers_by_status: Record<string, number>;
@@ -66,6 +68,10 @@ export interface OfferSummary {
   is_stage: boolean;
   is_alternance: boolean;
   apply_url: string | null;
+  apply_capability?: string;
+  contact_email?: string;
+  partner_url?: string;
+  ats_url?: string;
   first_seen: string;
   last_seen: string;
   notes: string;
@@ -213,6 +219,13 @@ export interface RunSummary {
   started_at: string;
   duration_seconds: number | null;
   summary: string;
+}
+
+export interface RunDetailResponse extends RunSummary {
+  run_id: number;
+  finished_at: string | null;
+  error_code: string;
+  synced_messages: number;
 }
 
 export interface SetupZone {
@@ -389,49 +402,6 @@ export interface RuntimeSettingsUpdateRequest {
 }
 
 export type * from "./typesAi";
-
-export interface RadarStatusResponse {
-  enabled: boolean;
-  interval_minutes: number;
-  prepare_kits: boolean;
-  thread_active: boolean;
-  profile_configured: boolean;
-  last_tick_at: string | null;
-  next_tick_at: string | null;
-  last_run_id: number | null;
-  last_status: string;
-  last_error: string;
-}
-
-export interface RadarTickResponse {
-  triggered: boolean;
-  run_id: number | null;
-  detail: string;
-  status: RadarStatusResponse;
-}
-
-export interface FranceTravailTestResponse {
-  ok: boolean;
-  http_status: number;
-  sample_count: number;
-  detail: string;
-}
-
-export interface DiscoveredAtsEmployer {
-  provider: string;
-  slug: string;
-  label: string;
-  offer_count: number;
-  already_configured: boolean;
-}
-
-export interface DiscoveredAtsResponse {
-  total_offers_scanned: number;
-  direct_ats_offers: number;
-  aggregator_offers: number;
-  breakdown_by_host: Record<string, number>;
-  items: DiscoveredAtsEmployer[];
-}
 
 export interface ToastMessage {
   id: number;

@@ -27,7 +27,7 @@ _DEFAULT_OLLAMA_URL = "http://127.0.0.1:11434"
 _DEFAULT_SETTINGS: dict[str, Any] = {
     "radar_enabled": False,
     "radar_interval_minutes": 30,
-    "radar_prepare_kits": True,
+    "radar_prepare_kits": False,
     "commercial_safe": False,
     "ai_enabled": False,
     "ai_preset": "none",

@@ -11,7 +11,8 @@ career-copilot-fr/
 │   ├── __init__.py
 │   ├── paths.py                    # Dossier XDG (~/.local/share/career-copilot-fr) & career-copilot.db
 │   ├── cli.py                      # Entrée CLI `career-copilot` (migrate, migrate-data, discover, demo, serve, daemon)
-│   ├── demo.py                     # Bac à sable zero-PII (`Alex Martin`, 8 offres, 2 kits Typst)
+│   ├── demo.py                     # Bac à sable zero-PII (`Alex Martin`, 8 offres, CV démo et 2 lettres PDF)
+│   ├── cv_vault.py                 # Coffre local 0600 des CV PDF (`stage`, `alternance`, `job`) + extraction texte & aperçu PNG
 │   ├── daemon.py                   # Daemon planifié autonome (zéro dépendance legacy)
 │   ├── ai/                         # Adaptateur IA opt-in (`ollama` loopback, `openai_compat`, `anthropic`, DISABLE_AI=1 par défaut)
 │   ├── fs_privacy.py               # Écriture atomique 0600, dossiers 0700, anti-symlink
@@ -35,7 +36,7 @@ career-copilot-fr/
 │   │   ├── rgpd.py                 # Portabilité Art. 20 & effacement Art. 17
 │   │   └── providers/              # `csp`, `sirene` (anti-EI), `ats_public`, `francetravail`, `lba_nonprofit`
 │   ├── store/                      # SQLite WAL + FTS5 (`offers`, `applications`, `kits`, `plan`, `alerts`)
-│   ├── cv/ & letters/ & interview/ # Moteur PDF Typst (4 templates ATS + lettre + aperçu PNG), check `pypdf`, brief entretien
+│   ├── letters/ & interview/       # Lettres PDF 1 page Typst + check `pypdf` + brief d'entretien factuel
 │   ├── mcp_stdio.py                # Serveur MCP stdio local (`career-copilot-mcp`, lecture & préparation kit)
 │   ├── api/                        # Factory FastAPI `create_app()`, middleware Host, bootstrap `#code`, routes v1
 │   └── web/                        # Bundle Vite compilé (`templates/index.html` + `static/assets/*`)
@@ -52,9 +53,10 @@ career-copilot-fr/
    - `career-copilot migrate-data --from-dir ...` effectue `PRAGMA wal_checkpoint(TRUNCATE)` avant copie en `0600`/`0700`.
 3. **Sécurité HTTP & amorçage local** :
    - Validation stricte de l'en-tête `Host` (anti-DNS rebinding).
-   - `career-copilot serve --open` génère un code éphémère (60 s, usage unique) transmis via fragment `#code=...` (jamais dans les logs ni l'URL serveur) et échangé contre le jeton Bearer via `POST /api/v1/auth/exchange`.
+   - `career-copilot start` (ou `serve --open`) génère un code éphémère (60 s, usage unique) transmis via fragment `#code=...` (jamais dans les logs ni l'URL serveur) et échangé contre le jeton local via `POST /api/v1/auth/exchange`.
 4. **Contrat API v1 (`/api/v1/*`)** :
    - `GET /healthz`, `GET /api/v1/status`, `GET /api/v1/quality/summary`.
+   - `GET /api/v1/cvs`, `PUT/DELETE /api/v1/cvs/{category}`, `GET /api/v1/cvs/{category}.pdf`, `GET /api/v1/offers/{offer_id}/copy-prompt`.
    - `GET /api/v1/offers`, `POST /api/v1/offers/import`, `GET /api/v1/offers/{offer_id}`, `PATCH /api/v1/offers/{offer_id}/status`, `PUT /api/v1/offers/{offer_id}/letter`, `POST /api/v1/offers/{offer_id}/kit`.
-   - `GET /api/v1/geo/cities`, `POST /api/v1/spontaneous/search`, `GET /api/v1/sources`, `GET /api/v1/cv/templates`, `GET /api/v1/ai/status`.
-   - `POST /api/v1/profile/import-cv`, `GET/PUT /api/v1/setup`, `GET/POST /api/v1/applications`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`.
+   - `GET /api/v1/geo/cities`, `POST /api/v1/spontaneous/search`, `GET /api/v1/sources`, `GET /api/v1/ai/status`.
+   - `GET/PUT /api/v1/setup`, `GET/POST /api/v1/applications/manual`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`.

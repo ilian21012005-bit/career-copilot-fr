@@ -465,8 +465,14 @@ function matchByHintText(el, hint, allHints, profile, letter) {
   if (/linkedin/.test(hint)) {
     return { key: "linkedin", value: profile.linkedin_url };
   }
-  if (/(github|gitlab|portfolio|site web|site personnel|website)/.test(hint)) {
-    return { key: "github", value: profile.github_url || profile.linkedin_url };
+  if (/(github|gitlab)/.test(hint)) {
+    return { key: "github", value: profile.github_url || profile.portfolio_url || profile.linkedin_url };
+  }
+  if (/(portfolio|site web|site personnel|website)/.test(hint)) {
+    return {
+      key: "portfolio",
+      value: profile.portfolio_url || profile.github_url || profile.linkedin_url,
+    };
   }
   if (/first[-_ ]?name|given[-_ ]?name|pr[eé]nom/.test(hint)) {
     return { key: "first_name", value: profile.first_name };

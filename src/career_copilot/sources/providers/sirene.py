@@ -146,6 +146,57 @@ def _is_legal_entity_diffusible(item: dict[str, Any]) -> bool:
     return not nature.startswith("1")
 
 
+def _dept_from_establishment(est: dict[str, Any]) -> str:
+    explicit = str(est.get("departement") or "").strip().upper()
+    if explicit:
+        return explicit
+    for key in ("commune", "code_postal"):
+        code = str(est.get(key) or "").strip().upper()
+        if len(code) >= 2:
+            if code.startswith(("97", "98")) and len(code) >= 3:
+                return code[:3]
+            return code[:2]
+    return ""
+
+
+def _select_establishment(
+    item: dict[str, Any],
+    *,
+    department: str = "",
+    postal_code: str = "",
+) -> dict[str, Any]:
+    """Pick the active matching local establishment instead of always returning headquarters."""
+    raw_siege = item.get("siege")
+    siege: dict[str, Any] = raw_siege if isinstance(raw_siege, dict) else {}
+    raw_matches = item.get("matching_etablissements")
+    if not isinstance(raw_matches, list) or not raw_matches:
+        return siege
+
+    active_matches = [
+        est
+        for est in raw_matches
+        if isinstance(est, dict)
+        and str(est.get("etat_administratif") or "A").upper() == "A"
+        and str(est.get("statut_diffusion_etablissement") or "O").upper() == "O"
+    ]
+    if not active_matches:
+        return siege
+
+    wanted_cp = postal_code.strip()
+    if wanted_cp:
+        for est in active_matches:
+            if str(est.get("code_postal") or "").strip() == wanted_cp:
+                return est
+
+    wanted_dept = department.strip().upper()
+    if wanted_dept:
+        for est in active_matches:
+            if _dept_from_establishment(est) == wanted_dept:
+                return est
+
+    return active_matches[0]
+
+
 def search_companies(
     *,
     query: str = "",
@@ -204,22 +255,34 @@ def search_companies(
     for item in rows:
         if not isinstance(item, dict) or not _is_legal_entity_diffusible(item):
             continue
-        siege = item.get("siege") if isinstance(item.get("siege"), dict) else {}
+        raw_siege = item.get("siege")
+        siege: dict[str, Any] = raw_siege if isinstance(raw_siege, dict) else {}
+        est = _select_establishment(item, department=department, postal_code=postal_code)
         siren = str(item.get("siren") or "").strip()
-        siret = str(siege.get("siret") or "").strip()
+        siret = str(est.get("siret") or siege.get("siret") or "").strip()
         name = str(item.get("nom_complet") or item.get("nom_raison_sociale") or "").strip()
         if not name or not siren:
             continue
         band = str(
-            item.get("tranche_effectif_salarie") or siege.get("tranche_effectif_salarie") or ""
+            item.get("tranche_effectif_salarie")
+            or est.get("tranche_effectif_salarie")
+            or siege.get("tranche_effectif_salarie")
+            or ""
         )
         aid = alternance_aid_details_2026(band, degree_level=degree_level)
         if pme_only and not aid["is_pme"]:
             continue
-        city = str(siege.get("libelle_commune") or "").strip()
-        dept = str(siege.get("departement") or "").strip()
-        postal = str(siege.get("code_postal") or "").strip()
-        lat_raw, lon_raw = siege.get("latitude"), siege.get("longitude")
+        city = str(est.get("libelle_commune") or siege.get("libelle_commune") or "").strip()
+        dept = _dept_from_establishment(est) or _dept_from_establishment(siege)
+        postal = str(est.get("code_postal") or siege.get("code_postal") or "").strip()
+        lat_raw = (
+            est.get("latitude") if est.get("latitude") not in (None, "") else siege.get("latitude")
+        )
+        lon_raw = (
+            est.get("longitude")
+            if est.get("longitude") not in (None, "")
+            else siege.get("longitude")
+        )
         try:
             lat = float(lat_raw) if lat_raw not in (None, "") else None
             lon = float(lon_raw) if lon_raw not in (None, "") else None
@@ -239,12 +302,15 @@ def search_companies(
                 "siret": siret,
                 "name": name,
                 "naf": str(
-                    item.get("activite_principale") or siege.get("activite_principale") or ""
+                    est.get("activite_principale")
+                    or item.get("activite_principale")
+                    or siege.get("activite_principale")
+                    or ""
                 ),
                 "city": city,
                 "department": dept,
                 "postal_code": postal,
-                "address": str(siege.get("adresse") or "").strip(),
+                "address": str(est.get("adresse") or siege.get("adresse") or "").strip(),
                 "employees_label": _BAND_LABELS.get(band, "Effectif n/c"),
                 "lat": lat,
                 "lon": lon,

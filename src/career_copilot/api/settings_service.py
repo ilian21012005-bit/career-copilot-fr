@@ -62,6 +62,7 @@ def get_copilot_profile(service: CareerApiService) -> CopilotProfileResponse:
         city=str(cand.get("home") or "").strip(),
         linkedin_url=str(cand.get("linkedin_url") or "").strip(),
         github_url=str(cand.get("github_url") or "").strip(),
+        portfolio_url=str(cand.get("portfolio_url") or "").strip(),
         school=str(cand.get("school") or "").strip(),
         level=str(cand.get("level") or "").strip(),
         track=str(cand.get("track") or "").strip(),

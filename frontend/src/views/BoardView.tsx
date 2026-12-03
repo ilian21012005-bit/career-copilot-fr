@@ -20,6 +20,17 @@ function isPendingStatus(status: string): boolean {
   );
 }
 
+function formatChannelLabel(raw: string): string {
+  const key = (raw || "").trim().toLowerCase();
+  if (!key || key === "manual" || key === "candidature-manuelle" || key === "telegram-manuel") {
+    return "Portail / Manuel";
+  }
+  if (key.startsWith("copilot")) return "Extension navigateur";
+  if (key === "email" || key === "mail") return "Email";
+  if (key === "portal") return "Portail carrière";
+  return raw;
+}
+
 export function BoardView({
   refreshKey,
   onOpenOffer,
@@ -265,7 +276,7 @@ export function BoardView({
                         <p className="mt-0.5 text-xs text-ink-secondary">
                           {app.company} ·{" "}
                           <span className="font-mono tabular-nums">{app.applied_at.slice(0, 10)}</span> ·{" "}
-                          {app.channel}
+                          {formatChannelLabel(app.channel)}
                         </p>
                         {app.evidence ? (
                           <p className="mt-1 text-xs text-ink-muted line-clamp-1">{app.evidence}</p>
@@ -277,7 +288,7 @@ export function BoardView({
                         <p className="mt-0.5 text-xs text-ink-secondary">
                           {app.company} ·{" "}
                           <span className="font-mono tabular-nums">{app.applied_at.slice(0, 10)}</span> ·{" "}
-                          {app.channel}
+                          {formatChannelLabel(app.channel)}
                         </p>
                       </div>
                     )}

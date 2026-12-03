@@ -86,15 +86,6 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={spec.tone}>{spec.label}</Badge>;
 }
 
-export function ScorePill({ score }: { score: number }) {
-  const tone: BadgeTone = score >= 75 ? "ok" : score >= 50 ? "accent" : "neutral";
-  return (
-    <Badge tone={tone} mono>
-      {score}/100
-    </Badge>
-  );
-}
-
 export function LoadingSkeleton({ rows = 4 }: { rows?: number }) {
   return (
     <div className="space-y-3 py-4" aria-busy="true" aria-label="Chargement en cours">

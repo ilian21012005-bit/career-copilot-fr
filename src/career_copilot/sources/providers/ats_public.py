@@ -5,13 +5,14 @@ from __future__ import annotations
 import importlib
 import json
 import logging
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
-from urllib.parse import urlparse
 
+from career_copilot.geo import locate_coordinates, lookup_city
 from career_copilot.net import NetworkPolicyError, public_network
 from career_copilot.profile import CandidateProfileConfig
-from career_copilot.scoring.text import fold
 from career_copilot.sources.common import (
     UA,
     extract_department,
@@ -33,6 +34,11 @@ from career_copilot.sources.providers.ats_boards import (
     TEAMTAILOR_DEFAULTS,
     default_ats_boards,
     extract_smartrecruiters_sections,
+    parse_ashby,
+    parse_greenhouse,
+    parse_lever,
+    parse_recruitee,
+    parse_teamtailor_rss,
 )
 from career_copilot.sources.providers.ats_boards import (
     parse_smartrecruiters as _parse_smartrecruiters,
@@ -48,14 +54,6 @@ __all__ = [
 etree: Any = importlib.import_module("lxml.etree")
 
 LOG = logging.getLogger("career_copilot.sources.ats_public")
-
-
-_SAFE_XML_PARSER = etree.XMLParser(
-    resolve_entities=False,
-    no_network=True,
-    load_dtd=False,
-    huge_tree=False,
-)
 _matches_campaign = matches_ats_campaign
 
 
@@ -82,168 +80,34 @@ def _enrich_city(city: str, title: str, desc: str) -> tuple[str, str]:
     return city, dept
 
 
-def _parse_greenhouse(_slug: str, payload: Any) -> list[dict[str, Any]]:
-    if not isinstance(payload, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    for item in payload.get("jobs") or []:
-        if not isinstance(item, dict):
-            continue
-        loc = item.get("location")
-        city = str(loc.get("name") or "") if isinstance(loc, dict) else str(loc or "")
-        out.append(
-            {
-                "raw_id": str(item.get("id") or ""),
-                "title": str(item.get("title") or "").strip(),
-                "city": city.strip(),
-                "url": str(item.get("absolute_url") or "").strip(),
-                "posted_at": str(item.get("updated_at") or "").strip(),
-                "description": strip_html(str(item.get("content") or "")),
-            }
-        )
-    return out
-
-
-def _parse_lever(_slug: str, payload: Any) -> list[dict[str, Any]]:
-    if not isinstance(payload, list):
-        return []
-    out: list[dict[str, Any]] = []
-    for item in payload:
-        if not isinstance(item, dict):
-            continue
-        cats = item.get("categories")
-        city = str(cats.get("location") or "") if isinstance(cats, dict) else ""
-        desc = str(item.get("descriptionPlain") or "") or strip_html(
-            str(item.get("description") or "")
-        )
-        out.append(
-            {
-                "raw_id": str(item.get("id") or ""),
-                "title": str(item.get("text") or "").strip(),
-                "city": city.strip(),
-                "url": str(item.get("hostedUrl") or "").strip(),
-                "posted_at": str(item.get("createdAt") or "").strip(),
-                "description": desc,
-            }
-        )
-    return out
-
-
-def _parse_ashby(_slug: str, payload: Any) -> list[dict[str, Any]]:
-    if not isinstance(payload, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    for item in payload.get("jobs") or []:
-        if not isinstance(item, dict):
-            continue
-        desc = str(item.get("descriptionPlain") or "") or strip_html(
-            str(item.get("descriptionHtml") or "")
-        )
-        city = str(item.get("location") or "").strip()
-        addr_raw = item.get("address")
-        addr: dict[str, Any] = addr_raw if isinstance(addr_raw, dict) else {}
-        postal_raw = addr.get("postalAddress")
-        postal: dict[str, Any] = postal_raw if isinstance(postal_raw, dict) else {}
-        country = str(postal.get("addressCountry") or "").strip()
-        if country and country.upper() not in {"FR", "FRANCE"} and "france" not in fold(city):
-            city = f"{city}, {country}" if city else country
-        out.append(
-            {
-                "raw_id": str(item.get("id") or ""),
-                "title": str(item.get("title") or "").strip(),
-                "city": city,
-                "url": str(item.get("jobUrl") or "").strip(),
-                "posted_at": str(item.get("publishedAt") or "").strip(),
-                "description": desc,
-            }
-        )
-    return out
-
-
-def _parse_recruitee(_slug: str, payload: Any) -> list[dict[str, Any]]:
-    if not isinstance(payload, dict):
-        return []
-    out: list[dict[str, Any]] = []
-    for row in payload.get("offers") or []:
-        if not isinstance(row, dict):
-            continue
-        code = str(row.get("country_code") or "").strip().upper()
-        if code and code != "FR":
-            continue
-        url = str(row.get("careers_url") or row.get("url") or "").strip()
-        if urlparse(url).scheme != "https":
-            continue
-        out.append(
-            {
-                "raw_id": str(row.get("id") or row.get("slug") or url),
-                "title": str(row.get("title") or "").strip(),
-                "city": str(row.get("city") or row.get("location") or "").strip(),
-                "url": url,
-                "posted_at": str(row.get("published_at") or row.get("created_at") or "").strip(),
-                "description": strip_html(
-                    f"{row.get('description') or ''}\n{row.get('requirements') or ''}", limit=5000
-                ),
-            }
-        )
-    return out
-
-
-def _parse_teamtailor_rss(raw_xml: bytes) -> list[dict[str, Any]]:
-    if not raw_xml:
-        return []
-    head = raw_xml[:4096].upper()
-    if b"<!DOCTYPE" in head or b"<!ENTITY" in head:
-        return []
-    root = etree.fromstring(raw_xml, parser=_SAFE_XML_PARSER)
-    out: list[dict[str, Any]] = []
-    for item in root.findall(".//item"):
-        title = (item.findtext("title") or "").strip()
-        link = (item.findtext("link") or "").strip()
-        if not title or urlparse(link).scheme != "https":
-            continue
-        desc = strip_html(item.findtext("description") or "", limit=5000)
-        city = (item.findtext("location") or "").strip()
-        out.append(
-            {
-                "raw_id": (item.findtext("guid") or link).strip(),
-                "title": title,
-                "city": city,
-                "url": link,
-                "posted_at": (item.findtext("pubDate") or "").strip(),
-                "description": desc,
-            }
-        )
-    return out
-
-
 _JSON_BOARDS = (
     (
         "greenhouse",
         "GREENHOUSE_COMPANIES",
         "https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true",
         GREENHOUSE_DEFAULTS,
-        _parse_greenhouse,
+        parse_greenhouse,
     ),
     (
         "lever",
         "LEVER_COMPANIES",
         "https://api.lever.co/v0/postings/{slug}?mode=json",
         LEVER_DEFAULTS,
-        _parse_lever,
+        parse_lever,
     ),
     (
         "ashby",
         "ASHBY_COMPANIES",
         "https://api.ashbyhq.com/posting-api/job-board/{slug}?listedOnly=true",
         ASHBY_DEFAULTS,
-        _parse_ashby,
+        parse_ashby,
     ),
     (
         "recruitee",
         "RECRUITEE_SLUGS",
         "https://{slug}.recruitee.com/api/offers/",
         RECRUITEE_DEFAULTS,
-        _parse_recruitee,
+        parse_recruitee,
     ),
 )
 
@@ -310,6 +174,54 @@ def _fetch_smartrecruiters_pages(
     return collected
 
 
+def _make_cached_fetch(
+    http_fetch: Callable[[str, str], tuple[int, bytes]],
+    cache: dict[tuple[str, str], tuple[int, bytes]] | None,
+    lock: threading.Lock | None,
+) -> Callable[[str, str], tuple[int, bytes]]:
+    if cache is None:
+        return http_fetch
+    active_lock = lock or threading.Lock()
+
+    def _wrapped(url: str, accept: str = "application/json") -> tuple[int, bytes]:
+        key = (url, accept)
+        with active_lock:
+            hit = cache.get(key)
+        if hit is not None:
+            return hit
+        res = http_fetch(url, accept)
+        with active_lock:
+            cache[key] = res
+        return res
+
+    return _wrapped
+
+
+def _is_likely_in_zone(
+    raw_city: str,
+    lat: Any,
+    lon: Any,
+    campaign: str,
+    cfg: CandidateProfileConfig,
+) -> bool:
+    zones = cfg.effective_job_zones if campaign == "job" else cfg.zones
+    if not zones:
+        return True
+    if lat is None or lon is None:
+        matched = lookup_city(raw_city) if raw_city else None
+        if not matched:
+            return True
+        lat, lon = matched["lat"], matched["lon"]
+    loc = locate_coordinates(
+        lat,
+        lon,
+        zones,
+        default_radius_km=float(cfg.job_radius_km) if campaign == "job" else 30.0,
+        use_zone_radii=bool(cfg.job_zones) if campaign == "job" else True,
+    )
+    return str(loc.get("status")) != "out_zone"
+
+
 def _append_board_items(
     *,
     provider: str,
@@ -322,7 +234,10 @@ def _append_board_items(
     results: list[dict[str, Any]],
     seen_ids: set[str],
     sr_budget: list[int],
+    detail_pool: ThreadPoolExecutor | None = None,
 ) -> None:
+    matched_items: list[tuple[dict[str, Any], str]] = []
+    sr_futures: dict[int, Any] = {}
     for item in items:
         title = str(item.get("title") or "").strip()
         url = str(item.get("url") or "").strip()
@@ -335,18 +250,39 @@ def _append_board_items(
             or not _matches_campaign(title, desc, campaign, cfg)
         ):
             continue
-        if provider == "smartrecruiters" and sr_budget[0] < 15:
-            sr_budget[0] += 1
-            detail_desc = _fetch_smartrecruiters_detail(
-                slug, str(item.get("raw_id") or ""), http_fetch
-            )
-            if detail_desc:
-                desc = detail_desc
-        city, dept = _enrich_city(raw_city, title, desc)
         oid = stable_id(provider[:2], slug, item.get("raw_id") or url)
         if oid in seen_ids:
             continue
         seen_ids.add(oid)
+        idx = len(matched_items)
+        matched_items.append((item, oid))
+        if (
+            provider == "smartrecruiters"
+            and sr_budget[0] < 15
+            and _is_likely_in_zone(
+                raw_city, item.get("latitude"), item.get("longitude"), campaign, cfg
+            )
+        ):
+            sr_budget[0] += 1
+            pid = str(item.get("raw_id") or "")
+            if detail_pool is not None:
+                sr_futures[idx] = detail_pool.submit(
+                    _fetch_smartrecruiters_detail, slug, pid, http_fetch
+                )
+            else:
+                sr_futures[idx] = _fetch_smartrecruiters_detail(slug, pid, http_fetch)
+
+    for idx, (item, oid) in enumerate(matched_items):
+        title = str(item.get("title") or "").strip()
+        url = str(item.get("url") or "").strip()
+        desc = str(item.get("description") or "")
+        raw_city = str(item.get("city") or "").strip()
+        if idx in sr_futures:
+            fut = sr_futures[idx]
+            detail_desc = fut.result() if hasattr(fut, "result") else str(fut or "")
+            if detail_desc:
+                desc = detail_desc
+        city, dept = _enrich_city(raw_city, title, desc)
         results.append(
             {
                 "id": oid,
@@ -367,71 +303,110 @@ def _append_board_items(
         )
 
 
+def _fetch_one_board(
+    kind: str,
+    provider: str,
+    slug: str,
+    label: str,
+    url_or_camp: str,
+    parser: Callable[[str, Any], list[dict[str, Any]]] | None,
+    http_fetch: Callable[[str, str], tuple[int, bytes]],
+) -> tuple[str, str, str, list[dict[str, Any]]]:
+    try:
+        if kind == "sr":
+            return (
+                provider,
+                slug,
+                label,
+                _fetch_smartrecruiters_pages(slug, url_or_camp, http_fetch),
+            )
+        if kind == "json" and parser is not None:
+            status, raw = http_fetch(url_or_camp, "application/json")
+            if status == 200 and raw:
+                return (
+                    provider,
+                    slug,
+                    label,
+                    parser(slug, json.loads(raw.decode("utf-8", errors="replace"))),
+                )
+        elif kind == "rss":
+            status, raw = http_fetch(url_or_camp, "application/rss+xml, application/xml")
+            if status == 200 and raw:
+                return provider, slug, label, parse_teamtailor_rss(raw)
+    except (NetworkPolicyError, OSError, ValueError, etree.XMLSyntaxError) as exc:
+        LOG.debug("%s/%s ignoré (%s)", provider, slug, type(exc).__name__)
+    return provider, slug, label, []
+
+
+def _collect_board_tasks(env: dict[str, str], campaign: str) -> list[tuple[Any, ...]]:
+    tasks: list[tuple[Any, ...]] = []
+    for slug, label in parse_company_slugs(
+        str(env.get("SMARTRECRUITERS_COMPANIES") or ""), SMARTRECRUITERS_DEFAULTS
+    ):
+        tasks.append(("sr", "smartrecruiters", slug, label, campaign, None))
+    for provider, env_key, tmpl, defaults, parser in _JSON_BOARDS:
+        for slug, label in parse_company_slugs(str(env.get(env_key) or ""), defaults):
+            tasks.append(("json", provider, slug, label, tmpl.format(slug=slug), parser))
+    for slug, label in parse_company_slugs(
+        str(env.get("TEAMTAILOR_SLUGS") or ""), TEAMTAILOR_DEFAULTS
+    ):
+        tasks.append(
+            ("rss", "teamtailor", slug, label, f"https://{slug}.teamtailor.com/jobs.rss", None)
+        )
+    return tasks
+
+
 def search(
     env: dict[str, str],
     campaign: str,
     cfg: CandidateProfileConfig,
     *,
     fetcher: Callable[[str, str], tuple[int, bytes]] | None = None,
+    cache: dict[tuple[str, str], tuple[int, bytes]] | None = None,
+    cache_lock: threading.Lock | None = None,
 ) -> list[dict[str, Any]]:
-    """Collect offers from documented public JSON/RSS career endpoints only."""
+    """Collect offers concurrently from documented public JSON/RSS career endpoints."""
     if campaign not in ("stage", "alternance", "job") or not enabled(env):
         return []
-    http_fetch = fetcher or _default_fetch
+    http_fetch = _make_cached_fetch(fetcher or _default_fetch, cache, cache_lock)
+    tasks = _collect_board_tasks(env, campaign)
     results: list[dict[str, Any]] = []
     seen_ids: set[str] = set()
     sr_budget = [0]
 
-    def _emit(provider: str, slug: str, label: str, items: list[dict[str, Any]]) -> None:
-        _append_board_items(
-            provider=provider,
-            slug=slug,
-            label=label,
-            items=items,
-            campaign=campaign,
-            cfg=cfg,
-            http_fetch=http_fetch,
-            results=results,
-            seen_ids=seen_ids,
-            sr_budget=sr_budget,
-        )
-
-    for slug, label in parse_company_slugs(
-        str(env.get("SMARTRECRUITERS_COMPANIES") or ""), SMARTRECRUITERS_DEFAULTS
-    ):
-        try:
-            _emit(
-                "smartrecruiters",
-                slug,
-                label,
-                _fetch_smartrecruiters_pages(slug, campaign, http_fetch),
+    # When a custom synchronous test fetcher is injected, avoid multithreading shared test state
+    if fetcher is not None:
+        fetched = [_fetch_one_board(*t, http_fetch) for t in tasks]
+        for provider, slug, label, items in fetched:
+            _append_board_items(
+                provider=provider,
+                slug=slug,
+                label=label,
+                items=items,
+                campaign=campaign,
+                cfg=cfg,
+                http_fetch=http_fetch,
+                results=results,
+                seen_ids=seen_ids,
+                sr_budget=sr_budget,
             )
-        except (NetworkPolicyError, OSError, ValueError) as exc:
-            LOG.debug("smartrecruiters/%s ignoré (%s)", slug, type(exc).__name__)
-    for provider, env_key, tmpl, defaults, parser in _JSON_BOARDS:
-        for slug, label in parse_company_slugs(str(env.get(env_key) or ""), defaults):
-            try:
-                status, raw = http_fetch(tmpl.format(slug=slug), "application/json")
-                if status == 200 and raw:
-                    _emit(
-                        provider,
-                        slug,
-                        label,
-                        parser(slug, json.loads(raw.decode("utf-8", errors="replace"))),
-                    )
-            except (NetworkPolicyError, OSError, ValueError) as exc:
-                LOG.debug("%s/%s ignoré (%s)", provider, slug, type(exc).__name__)
+        return results
 
-    for slug, label in parse_company_slugs(
-        str(env.get("TEAMTAILOR_SLUGS") or ""), TEAMTAILOR_DEFAULTS
-    ):
-        try:
-            status, raw = http_fetch(
-                f"https://{slug}.teamtailor.com/jobs.rss", "application/rss+xml, application/xml"
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futs = [pool.submit(_fetch_one_board, *t, http_fetch) for t in tasks]
+        fetched = [f.result() for f in futs]
+        for provider, slug, label, items in fetched:
+            _append_board_items(
+                provider=provider,
+                slug=slug,
+                label=label,
+                items=items,
+                campaign=campaign,
+                cfg=cfg,
+                http_fetch=http_fetch,
+                results=results,
+                seen_ids=seen_ids,
+                sr_budget=sr_budget,
+                detail_pool=pool,
             )
-            if status == 200 and raw:
-                _emit("teamtailor", slug, label, _parse_teamtailor_rss(raw))
-        except (NetworkPolicyError, OSError, ValueError, etree.XMLSyntaxError) as exc:
-            LOG.debug("teamtailor/%s ignoré (%s)", slug, type(exc).__name__)
-
     return results

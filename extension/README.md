@@ -5,7 +5,7 @@ Extension locale (Manifest V3) compatible **Chrome, Brave, Edge et Firefox** pou
 ## Fonctionnement
 
 1. Vous ouvrez une offre sur un ATS supporté.
-2. L'extension extrait l'annonce, l'envoie uniquement à votre serveur local (`http://127.0.0.1:8765`), génère votre **CV PDF 1 page Typst + lettre factuelle** et pré-remplit les champs + pièce jointe CV du formulaire.
+2. L'extension extrait l'annonce, l'envoie uniquement à votre serveur local (`http://127.0.0.1:8765`), associe votre **CV PDF du coffre + lettre de motivation** et pré-remplit les champs + pièce jointe CV du formulaire.
 3. **Mode Co-pilot strict** : elle ne clique jamais sur *Envoyer*. Vous relisez les questions éliminatoires, validez, puis cliquez sur **Déclarer envoyée (Suivi J+7)**.
 
 ## Installation locale (1 minute)

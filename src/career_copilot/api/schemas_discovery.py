@@ -252,7 +252,7 @@ class RuntimeSettingsResponse(BaseModel):
 
     radar_enabled: bool = False
     radar_interval_minutes: int = Field(default=30, ge=15, le=240)
-    radar_prepare_kits: bool = True
+    radar_prepare_kits: bool = False
     commercial_safe: bool = False
     ai_enabled: bool = False
     ai_preset: str = "none"
@@ -302,6 +302,7 @@ class CopilotProfileResponse(BaseModel):
     city: str = ""
     linkedin_url: str = ""
     github_url: str = ""
+    portfolio_url: str = ""
     school: str = ""
     level: str = ""
     track: str = ""

@@ -6,11 +6,11 @@ import {
   Download,
   ExternalLink,
   Eye,
-  EyeOff,
   FileText,
   Mail,
   Sparkles,
   Wand2,
+  X,
 } from "lucide-react";
 import { api } from "../lib/api";
 import type {
@@ -115,6 +115,19 @@ export function OfferLetterTab({
     return () => ctrl.abort();
   }, [offer.id, previewKind, selectedCategory, previewRefreshKey]);
 
+  useEffect(() => {
+    if (!previewKind) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        setPreviewKind(null);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [previewKind]);
+
   const uploadedSlots = cvSlots.filter((s) => s.uploaded);
   const activeSlot =
     uploadedSlots.find((s) => s.category === selectedCategory) || uploadedSlots[0] || null;
@@ -129,6 +142,25 @@ export function OfferLetterTab({
     } catch {
       onNotify("Copie automatique bloquée : ouvre « Voir le texte copié ».", "error");
     }
+  };
+
+  const handleQuickChatClick = (label: string, prefills: boolean) => {
+    if (!copyPrompt) return;
+    void navigator.clipboard
+      .writeText(copyPrompt.prompt)
+      .then(() => {
+        onNotify(
+          prefills
+            ? `Ouverture de ${label} (prompt copié en secours) — glisse ton CV PDF.`
+            : `Prompt copié ! Colle-le avec Ctrl+V dans ${label} et glisse ton CV PDF.`,
+          "success",
+        );
+      })
+      .catch(() => {
+        if (!prefills) {
+          onNotify(`Ouvre « Voir le texte copié » pour coller dans ${label}.`, "info");
+        }
+      });
   };
 
   const mailSubject = `Candidature — ${offer.title} (${offer.company || "Entreprise"})`;
@@ -185,10 +217,10 @@ export function OfferLetterTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setPreviewKind((cur) => (cur === "cv" ? null : "cv"))}
+              onClick={() => setPreviewKind("cv")}
             >
               <Eye className="h-3.5 w-3.5" />
-              {previewKind === "cv" ? "Masquer aperçu" : "Aperçu CV"}
+              Aperçu CV
             </Button>
           </div>
         ) : (
@@ -232,6 +264,7 @@ export function OfferLetterTab({
               href={link.url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => handleQuickChatClick(link.label, link.prefills)}
               className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
             >
               {link.label}
@@ -251,29 +284,6 @@ export function OfferLetterTab({
         ) : null}
       </section>
 
-      {previewKind ? (
-        <div className="rounded-md border border-hairline bg-canvas p-3 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-medium text-ink">
-              Aperçu — {previewKind === "cv" ? activeSlot?.label || "CV PDF" : "Lettre de motivation PDF"}
-            </span>
-            <Button variant="ghost" size="sm" onClick={() => setPreviewKind(null)}>
-              <EyeOff className="h-3.5 w-3.5" />
-              Masquer
-            </Button>
-          </div>
-          {previewLoading ? <p className="text-xs text-ink-secondary">Chargement de l&apos;aperçu…</p> : null}
-          {previewError ? <p className="text-xs text-err">{previewError}</p> : null}
-          {previewData && previewData.kind === previewKind && !previewError ? (
-            <img
-              src={previewData.data_url}
-              alt={previewKind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}
-              className="w-full rounded border border-hairline bg-white shadow-sm"
-            />
-          ) : null}
-        </div>
-      ) : null}
-
       {/* Bloc 3 : Lettre de motivation + export PDF */}
       <section className="rounded-md border border-hairline bg-canvas p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -292,10 +302,10 @@ export function OfferLetterTab({
             <Button
               variant="secondary"
               size="sm"
-              onClick={() => setPreviewKind((cur) => (cur === "letter" ? null : "letter"))}
+              onClick={() => setPreviewKind("letter")}
             >
               <Eye className="h-3.5 w-3.5" />
-              {previewKind === "letter" ? "Masquer aperçu" : "Aperçu Lettre"}
+              Aperçu Lettre
             </Button>
             {offer.has_kit ? (
               <Button variant="secondary" size="sm" onClick={onOpenLetterPdf}>
@@ -350,6 +360,46 @@ export function OfferLetterTab({
           </Button>
         </div>
       </section>
+
+      {previewKind ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={previewKind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}
+          onClick={() => setPreviewKind(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-md border border-hairline bg-surface shadow-xl"
+            onClick={(ev) => ev.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-hairline px-4 py-3">
+              <span className="font-editorial text-lg font-medium text-ink">
+                Aperçu —{" "}
+                {previewKind === "cv" ? activeSlot?.label || "CV PDF" : "Lettre de motivation PDF"}
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => setPreviewKind(null)} aria-label="Fermer l'aperçu">
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+            <div className="overflow-y-auto p-4 bg-canvas">
+              {previewLoading ? (
+                <p className="py-12 text-center text-sm text-ink-secondary">
+                  Chargement de l&apos;aperçu…
+                </p>
+              ) : null}
+              {previewError ? <p className="text-sm text-err">{previewError}</p> : null}
+              {previewData && previewData.kind === previewKind && !previewError ? (
+                <img
+                  src={previewData.data_url}
+                  alt={previewKind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}
+                  className="mx-auto w-full max-w-2xl rounded border border-hairline bg-white shadow-sm"
+                />
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

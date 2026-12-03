@@ -55,7 +55,7 @@ export function AtsBoardsCard({
       setBoards(updated.ats_boards || {});
       const disc = await api.getDiscoveredAts().catch(() => null);
       setDiscovered(disc);
-      notify("Entreprises ATS directes enregistrées (0600).", "success");
+      notify("Entreprises directes enregistrées.", "success");
       onSaved();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec de sauvegarde ATS.", "error");
@@ -233,8 +233,9 @@ export function AtsBoardsCard({
           Charge le dossier <code className="font-mono">extension/</code> dans{" "}
           <code className="font-mono">chrome://extensions</code> (Mode développeur → Charger non
           empaquetée) ou <code className="font-mono">about:debugging</code> (Firefox) : sur chaque
-          page SmartRecruiters / Greenhouse / Lever / Ashby, elle importe l&apos;offre, génère le
-          CV 1 page + lettre et pré-remplit le formulaire en s&apos;arrêtant avant Envoyer.
+          page SmartRecruiters, Greenhouse, Lever, Ashby, Teamtailor ou Recruitee, elle importe
+          l&apos;offre, associe ton CV PDF + lettre et pré-remplit le formulaire en s&apos;arrêtant
+          avant Envoyer.
         </p>
       </div>
     </section>

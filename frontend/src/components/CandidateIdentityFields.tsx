@@ -22,12 +22,12 @@ export interface CandidateFormDraft {
 
 export function CandidateIdentityFields({
   draft,
-  showAcademicSchedule,
+  showStageDates,
   showAlternanceRhythm,
   onChange,
 }: {
   draft: CandidateFormDraft;
-  showAcademicSchedule: boolean;
+  showStageDates: boolean;
   showAlternanceRhythm?: boolean;
   onChange: (patch: Partial<CandidateFormDraft>) => void;
 }) {
@@ -36,7 +36,7 @@ export function CandidateIdentityFields({
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label htmlFor="cand-name" className="block text-xs font-medium text-ink-secondary">
-            Nom complet (affiché sur CV / Lettre)
+            Nom complet
           </label>
           <input
             id="cand-name"
@@ -60,7 +60,7 @@ export function CandidateIdentityFields({
         </div>
         <div>
           <label htmlFor="cand-email" className="block text-xs font-medium text-ink-secondary">
-            Email (local uniquement, 0600)
+            Email (privé, reste en local)
           </label>
           <input
             id="cand-email"
@@ -73,7 +73,7 @@ export function CandidateIdentityFields({
         </div>
         <div>
           <label htmlFor="cand-phone" className="block text-xs font-medium text-ink-secondary">
-            Téléphone (local uniquement)
+            Téléphone (privé, reste en local)
           </label>
           <input
             id="cand-phone"
@@ -122,21 +122,8 @@ export function CandidateIdentityFields({
           />
         </div>
         <div>
-          <label htmlFor="cand-period" className="block text-xs font-medium text-ink-secondary">
-            Période formation (affichée sur CV)
-          </label>
-          <input
-            id="cand-period"
-            type="text"
-            value={draft.period}
-            onChange={(e) => onChange({ period: e.target.value })}
-            placeholder="ex : 2024 – 2027"
-            className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-          />
-        </div>
-        <div>
           <label htmlFor="cand-mobility" className="block text-xs font-medium text-ink-secondary">
-            Mobilité affichée (CV & Lettre)
+            Mobilité (mentionnée dans les lettres)
           </label>
           <input
             id="cand-mobility"
@@ -156,20 +143,7 @@ export function CandidateIdentityFields({
             type="text"
             value={draft.driving_license}
             onChange={(e) => onChange({ driving_license: e.target.value })}
-            placeholder="ex : Permis B (véhiculé), Transports en commun"
-            className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-          />
-        </div>
-        <div>
-          <label htmlFor="cand-langs" className="block text-xs font-medium text-ink-secondary">
-            Langues (CV)
-          </label>
-          <input
-            id="cand-langs"
-            type="text"
-            value={draft.languages}
-            onChange={(e) => onChange({ languages: e.target.value })}
-            placeholder="ex : Français natif · Anglais B2 · Espagnol B1"
+            placeholder="ex : Permis B, Transports en commun"
             className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
           />
         </div>
@@ -190,7 +164,7 @@ export function CandidateIdentityFields({
         </div>
         <div>
           <label htmlFor="cand-linkedin" className="block text-xs font-medium text-ink-secondary">
-            LinkedIn (optionnel, https://)
+            LinkedIn (optionnel)
           </label>
           <input
             id="cand-linkedin"
@@ -203,7 +177,7 @@ export function CandidateIdentityFields({
         </div>
         <div>
           <label htmlFor="cand-github" className="block text-xs font-medium text-ink-secondary">
-            GitHub (optionnel, https://)
+            GitHub (optionnel)
           </label>
           <input
             id="cand-github"
@@ -216,7 +190,7 @@ export function CandidateIdentityFields({
         </div>
         <div className="sm:col-span-2">
           <label htmlFor="cand-portfolio" className="block text-xs font-medium text-ink-secondary">
-            Portfolio / Site personnel (optionnel, https://)
+            Portfolio / Site personnel (optionnel)
           </label>
           <input
             id="cand-portfolio"
@@ -229,50 +203,54 @@ export function CandidateIdentityFields({
         </div>
       </div>
 
-      {showAcademicSchedule ? (
+      {showStageDates || showAlternanceRhythm ? (
         <div className="grid gap-3 rounded-md border border-hairline bg-canvas p-3.5 sm:grid-cols-3">
-          <div>
-            <label htmlFor="cand-start" className="block text-xs font-medium text-ink-secondary">
-              Début souhaité
-            </label>
-            <input
-              id="cand-start"
-              type="date"
-              value={draft.start}
-              onChange={(e) => onChange({ start: e.target.value })}
-              className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="cand-end" className="block text-xs font-medium text-ink-secondary">
-              Fin souhaitée (si stage)
-            </label>
-            <input
-              id="cand-end"
-              type="date"
-              value={draft.end}
-              onChange={(e) => onChange({ end: e.target.value })}
-              className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
-            />
-          </div>
-          <div>
-            <label htmlFor="cand-weeks" className="block text-xs font-medium text-ink-secondary">
-              Durée (semaines)
-            </label>
-            <input
-              id="cand-weeks"
-              type="number"
-              min={1}
-              max={156}
-              value={draft.weeks}
-              onChange={(e) => onChange({ weeks: e.target.value })}
-              className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-sm text-ink"
-            />
-          </div>
+          {showStageDates ? (
+            <>
+              <div>
+                <label htmlFor="cand-start" className="block text-xs font-medium text-ink-secondary">
+                  Début de stage souhaité
+                </label>
+                <input
+                  id="cand-start"
+                  type="date"
+                  value={draft.start}
+                  onChange={(e) => onChange({ start: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                />
+              </div>
+              <div>
+                <label htmlFor="cand-end" className="block text-xs font-medium text-ink-secondary">
+                  Fin de stage souhaitée
+                </label>
+                <input
+                  id="cand-end"
+                  type="date"
+                  value={draft.end}
+                  onChange={(e) => onChange({ end: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                />
+              </div>
+              <div>
+                <label htmlFor="cand-weeks" className="block text-xs font-medium text-ink-secondary">
+                  Durée convention (sem.)
+                </label>
+                <input
+                  id="cand-weeks"
+                  type="number"
+                  min={1}
+                  max={156}
+                  value={draft.weeks}
+                  onChange={(e) => onChange({ weeks: e.target.value })}
+                  className="mt-1 w-full rounded-md border border-hairline bg-surface px-2.5 py-1.5 font-mono text-sm text-ink"
+                />
+              </div>
+            </>
+          ) : null}
           {showAlternanceRhythm ? (
             <div className="sm:col-span-3">
               <label htmlFor="cand-rhythm" className="block text-xs font-medium text-ink-secondary">
-                Rythme d&apos;alternance (CV & Lettre)
+                Rythme d&apos;alternance (mentionné dans les lettres)
               </label>
               <input
                 id="cand-rhythm"

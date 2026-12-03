@@ -261,7 +261,7 @@ def seed_demo_workspace(data_dir: Path) -> dict[str, Any]:
         candidate_name="Alex Martin",
         header_lines=[
             "Master 1 Cybersécurité, Systèmes & Cloud | Université Exemple Lyon",
-            "Lyon (69) | 06 12 34 56 78 | alex.martin@example.org",
+            "Lyon (69) | 06 00 00 00 00 | alex.martin@example.org",
         ],
         recipient="CV Démo (Stage)",
         dateline="Lyon",

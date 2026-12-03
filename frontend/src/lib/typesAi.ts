@@ -32,30 +32,11 @@ export interface AiTestResponse {
   detail: string;
 }
 
-export interface AiBridgePromptResponse {
-  offer_id: string;
-  prompt: string;
-  masked_fields: string[];
-  quick_links: AiQuickLink[];
-}
-
-export interface AiBridgeApplyResponse {
-  offer_id: string;
-  subject: string;
-  letter: string;
-  cv_headline?: string;
-  cv_updated?: boolean;
-  warnings: string[];
-  pdf_ready: boolean;
-}
-
 export interface AiEnhanceResponse {
   ok: boolean;
   offer_id: string;
   subject: string;
   letter: string;
-  cv_headline: string;
-  cv_updated?: boolean;
   model_used: string;
   warnings: string[];
   error_code: string;
@@ -102,4 +83,47 @@ export interface OfferPreviewResponse {
   template: string;
   pages: number;
   data_url: string;
+}
+
+export interface RadarStatusResponse {
+  enabled: boolean;
+  interval_minutes: number;
+  prepare_kits: boolean;
+  thread_active: boolean;
+  profile_configured: boolean;
+  last_tick_at: string | null;
+  next_tick_at: string | null;
+  last_run_id: number | null;
+  last_status: string;
+  last_error: string;
+}
+
+export interface RadarTickResponse {
+  triggered: boolean;
+  run_id: number | null;
+  detail: string;
+  status: RadarStatusResponse;
+}
+
+export interface FranceTravailTestResponse {
+  ok: boolean;
+  http_status: number;
+  sample_count: number;
+  detail: string;
+}
+
+export interface DiscoveredAtsEmployer {
+  provider: string;
+  slug: string;
+  label: string;
+  offer_count: number;
+  already_configured: boolean;
+}
+
+export interface DiscoveredAtsResponse {
+  total_offers_scanned: number;
+  direct_ats_offers: number;
+  aggregator_offers: number;
+  breakdown_by_host: Record<string, number>;
+  items: DiscoveredAtsEmployer[];
 }

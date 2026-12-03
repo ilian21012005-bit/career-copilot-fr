@@ -5,13 +5,22 @@ from __future__ import annotations
 import importlib
 import logging
 import re
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 from career_copilot.net import NetworkPolicyError, public_network
 from career_copilot.profile import CandidateProfileConfig
 from career_copilot.scoring.text import fold
-from career_copilot.sources.common import UA, extract_department, stable_id, strip_html
+from career_copilot.sources.common import (
+    UA,
+    extract_department,
+    infer_fr_city,
+    is_ambiguous_location,
+    stable_id,
+    strip_html,
+)
 
 etree: Any = importlib.import_module("lxml.etree")
 
@@ -57,7 +66,7 @@ def enabled(env: dict[str, str] | None = None) -> bool:
 
 
 def feeds_for_zones(cfg: CandidateProfileConfig) -> list[tuple[str, str]]:
-    """Build CSP RSS URLs dynamically from the candidate's configured departments."""
+    """Build CSP RSS URLs dynamically from the candidate's configured departments and preset."""
     depts: list[str] = []
     for zone in cfg.zones:
         d = str(zone.get("department") or "").strip().upper()
@@ -65,6 +74,11 @@ def feeds_for_zones(cfg: CandidateProfileConfig) -> list[tuple[str, str]]:
             depts.append(d)
     if not depts:
         depts = ["75", "69", "31", "33", "59"]
+    family_param = (
+        f"&Rss_JobFamily={NUMERIQUE_FAMILY_ID}"
+        if str(getattr(cfg.preset, "id", "") or "") == "it_infra_cyber"
+        else ""
+    )
     feeds: list[tuple[str, str]] = []
     for dept in depts:
         ts_id = _DEPT_TO_TS_ID.get(dept)
@@ -72,11 +86,11 @@ def feeds_for_zones(cfg: CandidateProfileConfig) -> list[tuple[str, str]]:
             feeds.append(
                 (
                     dept,
-                    f"{TS_RSS_BASE}?LCID=1036&Rss_JobFamily={NUMERIQUE_FAMILY_ID}&Rss_JobDepartment={ts_id}",
+                    f"{TS_RSS_BASE}?LCID=1036{family_param}&Rss_JobDepartment={ts_id}",
                 )
             )
     if not feeds:
-        feeds.append(("", f"{TS_RSS_BASE}?LCID=1036&Rss_JobFamily={NUMERIQUE_FAMILY_ID}"))
+        feeds.append(("", f"{TS_RSS_BASE}?LCID=1036{family_param}"))
     return feeds
 
 
@@ -139,6 +153,12 @@ def parse_rss_items(
         ):
             continue
         dept = extract_department(location) or dept_hint
+        city = location
+        if not city or is_ambiguous_location(city) or len(city) > 45:
+            inferred_city, inferred_dept = infer_fr_city(title, f"{location} {desc}")
+            if inferred_city:
+                city = inferred_city
+                dept = dept or inferred_dept
         parsed.append(
             {
                 "id": stable_id("csp", ref or link),
@@ -146,7 +166,7 @@ def parse_rss_items(
                 "title": title,
                 "url": link,
                 "company": "Fonction publique / CSP",
-                "city": location,
+                "city": city,
                 "department": dept,
                 "contract": "Alternance" if campaign == "alternance" else "Stage",
                 "posted_at": (item.findtext("pubDate") or "").strip(),
@@ -157,12 +177,33 @@ def parse_rss_items(
     return parsed
 
 
+def _fetch_csp_feed(
+    url: str,
+    http_fetch: Callable[[str], tuple[int, bytes]],
+    cache: dict[str, tuple[int, bytes]] | None,
+    lock: threading.Lock | None,
+) -> tuple[int, bytes]:
+    if cache is None:
+        return http_fetch(url)
+    active_lock = lock or threading.Lock()
+    with active_lock:
+        hit = cache.get(url)
+    if hit is not None:
+        return hit
+    res = http_fetch(url)
+    with active_lock:
+        cache[url] = res
+    return res
+
+
 def search(
     env: dict[str, str],
     campaign: str,
     cfg: CandidateProfileConfig,
     *,
     fetcher: Callable[[str], tuple[int, bytes]] | None = None,
+    cache: dict[str, tuple[int, bytes]] | None = None,
+    cache_lock: threading.Lock | None = None,
 ) -> list[dict[str, Any]]:
     """Collect read-only internship/apprenticeship offers from Choisir le Service Public."""
     if campaign not in ("stage", "alternance") or not enabled(env):
@@ -175,17 +216,33 @@ def search(
             max_bytes=2 * 1024 * 1024,
         )
     )
+    feeds = feeds_for_zones(cfg)
+
+    def _load(entry: tuple[str, str]) -> tuple[str, int, bytes]:
+        dept_hint, url = entry
+        try:
+            status, body = _fetch_csp_feed(url, http_fetch, cache, cache_lock)
+            return dept_hint, status, body
+        except (NetworkPolicyError, OSError, ValueError) as exc:
+            LOG.debug("CSP RSS %s ignoré (%s)", dept_hint or "global", type(exc).__name__)
+            return dept_hint, 0, b""
+
+    if fetcher is not None or len(feeds) <= 1:
+        loaded = [_load(f) for f in feeds]
+    else:
+        with ThreadPoolExecutor(max_workers=min(4, len(feeds))) as pool:
+            loaded = list(pool.map(_load, feeds))
+
     results: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    for dept_hint, url in feeds_for_zones(cfg):
+    for dept_hint, status, body in loaded:
+        if status != 200 or not body:
+            continue
         try:
-            status, body = http_fetch(url)
-            if status != 200 or not body:
-                continue
             for row in parse_rss_items(body, dept_hint=dept_hint, campaign=campaign):
                 if row["url"] not in seen_urls:
                     seen_urls.add(row["url"])
                     results.append(row)
-        except (NetworkPolicyError, OSError, ValueError, etree.XMLSyntaxError) as exc:
+        except (ValueError, etree.XMLSyntaxError) as exc:
             LOG.debug("CSP RSS %s ignoré (%s)", dept_hint or "global", type(exc).__name__)
     return results

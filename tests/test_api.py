@@ -597,7 +597,7 @@ class CareerApiContractTest(unittest.TestCase):
         analytics = self.stub.routes[("GET", "/api/v1/analytics")]()
         self.assertEqual(analytics.kpis.offers_total, 3)
         self.assertEqual(analytics.kpis.applications_total, 1)
-        self.assertEqual(analytics.freshness[0].label, "HelloWork")
+        self.assertEqual(analytics.freshness[0].label, "Collecte auto")
 
         # Runs: daily 202 + duplicate 409 + sync + get_run + list_runs
         daily_res = self.stub.routes[("POST", "/api/v1/runs/daily")](

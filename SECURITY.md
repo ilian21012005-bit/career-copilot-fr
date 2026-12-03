@@ -4,7 +4,7 @@
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `5.4.x` | :white_check_mark: Yes | Active release branch (France Travail v2 + LBB/ROMEO v2, Typst CV, React 19, SQLite FTS5) |
+| `5.4.x` | :white_check_mark: Yes | Active release branch (France Travail v2 + LBB/ROMEO v2, Coffre CV PDF, Lettres Typst, React 19, SQLite FTS5) |
 | `5.0.x – 5.3.x` | :warning: Security fixes only | Upgrade to `5.4.x` recommended |
 | `< 5.0` | :x: No | Legacy pre-5.x branches |
 

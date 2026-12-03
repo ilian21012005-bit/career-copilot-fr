@@ -5,12 +5,16 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     CAREER_COPILOT_HOST=0.0.0.0 \
     CAREER_COPILOT_PORT=8765 \
     CAREER_COPILOT_DATA_DIR=/data \
+    DISABLE_AI=1 \
     AUTOPILOT_SEND=0 \
     STANDALONE_CAREER_MODE=1
 
 WORKDIR /app
 
-RUN useradd --create-home --uid 10001 copilot \
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends poppler-utils \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --create-home --uid 10001 copilot \
     && mkdir -p /data \
     && chown -R copilot:copilot /data
 

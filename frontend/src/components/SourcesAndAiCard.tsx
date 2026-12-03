@@ -59,7 +59,7 @@ export function SourcesAndAiCard({
           <p className="text-[11px] text-ink-muted">
             {aiState.enabled
               ? "Reformulation stylistique active sans invention de faits."
-              : "Désactivée par défaut : CV PDF et lettres restent 100 % factuels et reproductibles."}
+              : "Désactivée par défaut : tes lettres automatiques restent 100 % factuelles et gratuites."}
           </p>
         </div>
       ) : null}
