@@ -52,6 +52,7 @@ class AiBridgeApplyRequest(BaseModel):
 
     raw_reply: str = Field(min_length=20, max_length=12000)
     compile_pdf: bool = True
+    cv_id: str | None = Field(default=None, max_length=48)
 
 
 class AiBridgeApplyResponse(BaseModel):
@@ -74,6 +75,8 @@ class OfferCopyPromptResponse(BaseModel):
     category: str
     category_label: str
     has_uploaded_cv: bool = False
+    resolved_cv_id: str = ""
+    resolved_cv_name: str = ""
     resolved_cv_category: str = ""
     resolved_cv_filename: str = ""
     quick_links: list[AiQuickLink] = Field(default_factory=list)
@@ -81,6 +84,8 @@ class OfferCopyPromptResponse(BaseModel):
 
 class AiEnhanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    cv_id: str | None = Field(default=None, max_length=48)
 
 
 class AiEnhanceResponse(BaseModel):

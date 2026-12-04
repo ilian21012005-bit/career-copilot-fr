@@ -58,7 +58,7 @@ export function OfferPreviewLightbox({
             </p>
           ) : null}
           {error ? <p className="text-sm text-err">{error}</p> : null}
-          {data && data.kind === kind && !error ? (
+          {data && data.ok && data.data_url && data.kind === kind && !error ? (
             <img
               src={data.data_url}
               alt={kind === "cv" ? "Aperçu du CV PDF" : "Aperçu de la lettre PDF"}

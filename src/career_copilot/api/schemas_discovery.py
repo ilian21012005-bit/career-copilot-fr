@@ -6,6 +6,16 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from career_copilot.api.schemas_cvs import (  # noqa: F401
+    CvVaultCreateRequest,
+    CvVaultDeleteResponse,
+    CvVaultListResponse,
+    CvVaultSlotResponse,
+    CvVaultUpdateRequest,
+    CvVaultUploadRequest,
+    CvVaultUploadResponse,
+)
+
 
 class OfferImportRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -133,49 +143,6 @@ class AuthExchangeResponse(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: str
-
-
-class CvVaultSlotResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    category: str
-    label: str
-    uploaded: bool = False
-    filename: str = ""
-    size_bytes: int = 0
-    pages: int = 0
-    text_chars: int = 0
-    text_readable: bool = False
-    uploaded_at: str = ""
-
-
-class CvVaultListResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    items: list[CvVaultSlotResponse] = Field(default_factory=list)
-    any_uploaded: bool = False
-
-
-class CvVaultUploadRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    pdf_base64: str = Field(min_length=20, max_length=7_200_000)
-    filename: str = Field(default="", max_length=160)
-    auto_fill_profile: bool = True
-
-
-class CvVaultUploadResponse(CvVaultSlotResponse):
-    ok: bool = True
-    profile_updated: bool = False
-    extracted_draft: dict[str, Any] | None = None
-
-
-class CvVaultDeleteResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ok: bool = True
-    category: str
-    removed: bool = False
 
 
 class AiStatusResponse(BaseModel):

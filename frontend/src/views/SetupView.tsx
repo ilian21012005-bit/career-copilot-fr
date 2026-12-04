@@ -274,7 +274,7 @@ export function SetupView({
 
       {setupTab === "profile" ? (
         <div className="space-y-6">
-          <CvVaultCard onChanged={handleCvChanged} notify={notify} />
+          <CvVaultCard key={`cv-${purgeVersion}`} onChanged={handleCvChanged} notify={notify} />
 
           <SearchCriteriaSection
             preset={draft.preset}

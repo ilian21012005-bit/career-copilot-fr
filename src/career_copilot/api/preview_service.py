@@ -9,7 +9,10 @@ from typing import Any
 from career_copilot.api.kit_generator import _row_to_offer_obj
 from career_copilot.api.offers_service import get_offer_letter
 from career_copilot.api.runs_service import ApiServiceError
-from career_copilot.cv_vault import render_uploaded_cv_preview_png, resolve_cv_for_offer
+from career_copilot.cv_vault import (
+    render_uploaded_cv_preview_png_by_id,
+    resolve_cv_entry_for_offer,
+)
 from career_copilot.letters.formatting import candidate_name, dateline, header_line
 from career_copilot.letters.pdf_render import render_letter_preview_png
 from career_copilot.letters.storage import LetterDeps, compose
@@ -113,6 +116,7 @@ def get_offer_document_preview(
     kind: str,
     *,
     category: str | None = None,
+    cv_id: str | None = None,
 ) -> dict[str, Any]:
     """Render an in-memory PNG preview (``data:image/png;base64,...``) for ``kind`` in ``{cv,letter}``."""
     clean_kind = str(kind or "").strip().lower()
@@ -124,19 +128,24 @@ def get_offer_document_preview(
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
 
     offer = _row_to_offer_obj(row)
+    clean_cv_id = (cv_id or "").strip() or None
     if clean_kind == "cv":
         try:
-            resolved = resolve_cv_for_offer(data_dir, offer, preferred_category=category)
+            entry = resolve_cv_entry_for_offer(
+                data_dir, offer, preferred_cv_id=clean_cv_id, preferred_category=category
+            )
         except ValueError as exc:
-            raise ApiServiceError(400, str(exc), code="invalid_cv_category") from exc
-        if resolved is None:
+            err_code = "invalid_cv_id" if clean_cv_id else "invalid_cv_category"
+            raise ApiServiceError(400, str(exc), code=err_code) from exc
+        if entry is None:
+            if clean_cv_id:
+                raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
             raise ApiServiceError(
                 404,
                 "Aucun CV PDF déposé. Ajoute ton CV dans Profil → Mes CV PDF.",
                 code="cv_not_uploaded",
             )
-        cat, _path, _fname = resolved
-        rendered = render_uploaded_cv_preview_png(data_dir, cat)
+        rendered = render_uploaded_cv_preview_png_by_id(data_dir, str(entry["id"]))
         if rendered is None:
             raise ApiServiceError(
                 404,
@@ -144,7 +153,7 @@ def get_offer_document_preview(
                 code="cv_preview_unavailable",
             )
         png_bytes, pages = rendered
-        label = cat
+        label = str(entry.get("name") or entry.get("category") or "cv")
     else:
         cfg = load_profile(profile_file)
         png_bytes, pages = _render_letter_preview(handle, data_dir, cfg, offer, offer_id)

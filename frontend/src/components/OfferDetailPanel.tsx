@@ -177,11 +177,11 @@ export function OfferDetailPanel({
     void executeStatusChange(status);
   };
 
-  const executeGenerateDraft = async () => {
+  const executeGenerateDraft = async (cvId?: string) => {
     if (!offer) return;
     setBusyAction(true);
     try {
-      await api.generateKit(offer.id, false);
+      await api.generateKit(offer.id, false, cvId);
       await loadData(offer.id);
       setPreviewRefreshKey((k) => k + 1);
       notify("Brouillon de lettre et PDF générés.", "success");
@@ -202,12 +202,12 @@ export function OfferDetailPanel({
     void fn();
   };
 
-  const handleGenerateDraft = () =>
+  const handleGenerateDraft = (cvId?: string) =>
     confirmIfDirty(
       "Remplacer le brouillon ?",
       "Remplacer tes modifications non enregistrées par un brouillon automatique ?",
       "Remplacer",
-      executeGenerateDraft,
+      () => executeGenerateDraft(cvId),
     );
 
   const handleSaveLetter = async (): Promise<boolean> => {
@@ -240,12 +240,12 @@ export function OfferDetailPanel({
     await downloadOfferLetterPdf(offer.id, notify);
   };
 
-  const handleCleanBridgeLetter = async (rawText: string) => {
+  const handleCleanBridgeLetter = async (rawText: string, cvId?: string) => {
     if (!offer) return;
     setBusyAction(true);
     setAiWarnings([]);
     try {
-      const res = await api.applyBridgeLetter(offer.id, rawText, true);
+      const res = await api.applyBridgeLetter(offer.id, rawText, true, cvId);
       const refreshed = await api.getOffer(offer.id).catch(() => null);
       if (refreshed) setOffer(refreshed);
       setLetterText(res.letter);
@@ -284,12 +284,12 @@ export function OfferDetailPanel({
     void copyTextWithToast(letterText, "Lettre copiée dans le presse-papiers.", notify);
   };
 
-  const executeEnhanceDirect = async () => {
+  const executeEnhanceDirect = async (cvId?: string) => {
     if (!offer) return;
     setAiEnhancing(true);
     setAiWarnings([]);
     try {
-      const res = await api.enhanceOfferWithAi(offer.id);
+      const res = await api.enhanceOfferWithAi(offer.id, cvId);
       if (!res.ok) {
         notify(res.detail || "Rédaction IA impossible.", "error");
         return;
@@ -309,12 +309,12 @@ export function OfferDetailPanel({
     }
   };
 
-  const handleEnhanceDirect = () =>
+  const handleEnhanceDirect = (cvId?: string) =>
     confirmIfDirty(
       "Remplacer par l'IA ?",
       "Remplacer tes modifications non enregistrées par une lettre générée par l'IA ?",
       "Générer",
-      executeEnhanceDirect,
+      () => executeEnhanceDirect(cvId),
     );
 
   if (!offerId) {
@@ -402,6 +402,7 @@ export function OfferDetailPanel({
         {offer && panelTab === "details" ? <OfferDetailsBody offer={offer} /> : null}
         {offer && panelTab === "letter" ? (
           <OfferLetterTab
+            key={offer.id}
             offer={offer}
             candidateName={candidateName}
             isLetterDirty={letterText !== savedLetter}
@@ -412,12 +413,14 @@ export function OfferDetailPanel({
             aiEnabled={aiEnabled}
             aiEnhancing={aiEnhancing}
             aiWarnings={aiWarnings}
-            onGenerateDraft={() => void handleGenerateDraft()}
-            onEnhanceDirect={() => void handleEnhanceDirect()}
+            onGenerateDraft={(cvId) => void handleGenerateDraft(cvId)}
+            onEnhanceDirect={(cvId) => void handleEnhanceDirect(cvId)}
             onSaveLetter={() => handleSaveLetter()}
-            onCleanBridgeLetter={(raw) => void handleCleanBridgeLetter(raw)}
-            onOpenCvPdf={(cat) => void openOfferCvPdf(offer.id, notify, cat)}
-            onDownloadCvPdf={(cat, fname) => void downloadOfferCvPdf(offer.id, notify, cat, fname)}
+            onCleanBridgeLetter={(raw, cvId) => void handleCleanBridgeLetter(raw, cvId)}
+            onOpenCvPdf={(cat, cvId) => void openOfferCvPdf(offer.id, notify, cat, cvId)}
+            onDownloadCvPdf={(cat, fname, cvId) =>
+              void downloadOfferCvPdf(offer.id, notify, cat, fname, cvId)
+            }
             onOpenLetterPdf={() => void openLetterPdf()}
             onDownloadLetterPdf={() => void downloadLetterPdf()}
             onCopyLetter={() => void handleCopyLetter()}

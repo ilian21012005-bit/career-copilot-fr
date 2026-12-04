@@ -125,7 +125,8 @@ class CvVaultAndSimpleApplyTest(unittest.TestCase):
         self.assertTrue(saved["uploaded"])
         self.assertEqual(saved["pages"], 1)
         self.assertTrue(saved["text_readable"])
-        stage_file = self.data_dir / "cvs" / "stage.pdf"
+        stage_file = self.data_dir / "cvs" / f"{saved['id']}.pdf"
+        self.assertTrue(stage_file.is_file())
         if os.name != "nt":
             self.assertEqual(stat.S_IMODE(stage_file.stat().st_mode), 0o600)
 

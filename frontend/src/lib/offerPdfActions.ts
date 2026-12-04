@@ -20,8 +20,13 @@ export async function openOfferCvPdf(
   offerId: string,
   notify: NotifyFn,
   category?: string,
+  cvId?: string,
 ): Promise<void> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+  const qs = cvId
+    ? `?cv_id=${encodeURIComponent(cvId)}`
+    : category
+      ? `?category=${encodeURIComponent(category)}`
+      : "";
   try {
     await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf${qs}`);
   } catch (err) {
@@ -34,8 +39,13 @@ export async function downloadOfferCvPdf(
   notify: NotifyFn,
   category?: string,
   filename?: string,
+  cvId?: string,
 ): Promise<void> {
-  const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+  const qs = cvId
+    ? `?cv_id=${encodeURIComponent(cvId)}`
+    : category
+      ? `?category=${encodeURIComponent(category)}`
+      : "";
   try {
     await downloadProtectedPdf(
       `/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf${qs}`,

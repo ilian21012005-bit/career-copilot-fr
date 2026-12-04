@@ -9,6 +9,7 @@ import type {
   ApplicationListResponse,
   CitySuggestion,
   CvVaultListResponse,
+  CvVaultSlot,
   CvVaultUploadResponse,
   DiscoveredAtsResponse,
   FollowupAckResponse,
@@ -171,65 +172,7 @@ export async function apiRequest<T>(
 
 export const IS_DEMO_STATIC = import.meta.env.VITE_DEMO_STATIC === "1";
 
-export async function openProtectedPdf(path: string): Promise<void> {
-  if (IS_DEMO_STATIC) {
-    throw new ApiError(
-      400,
-      "Aperçu PDF disponible dans l'application locale (uvx career-copilot-fr demo).",
-      "demo_static",
-    );
-  }
-  const token = getStoredToken().trim();
-  const res = await fetch(path, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, "Document PDF indisponible.", "pdf_unavailable");
-  }
-  const blob = await res.blob();
-  const url = URL.createObjectURL(blob);
-  window.open(url, "_blank", "noopener,noreferrer");
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-}
-
-function filenameFromDisposition(header: string | null, fallback: string): string {
-  if (header) {
-    const m = header.match(/filename\*?=(?:UTF-8''|"?)([^";\r\n]+)/i);
-    if (m && m[1]) {
-      const cleaned = decodeURIComponent(m[1]).replace(/[/\\"]/g, "").trim();
-      if (cleaned) return cleaned;
-    }
-  }
-  return fallback || "document.pdf";
-}
-
-export async function downloadProtectedPdf(path: string, fallbackFilename?: string): Promise<void> {
-  if (IS_DEMO_STATIC) {
-    throw new ApiError(
-      400,
-      "Téléchargement PDF disponible dans l'application locale (uvx career-copilot-fr demo).",
-      "demo_static",
-    );
-  }
-  const token = getStoredToken().trim();
-  const res = await fetch(path, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!res.ok) {
-    throw new ApiError(res.status, "Document PDF indisponible.", "pdf_unavailable");
-  }
-  const blob = await res.blob();
-  const resolvedName =
-    fallbackFilename || filenameFromDisposition(res.headers.get("Content-Disposition"), "document.pdf");
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = resolvedName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-}
+export { downloadProtectedPdf, openProtectedPdf } from "./pdfBlob";
 
 const httpApi = {
   getStatus: (tokenOverride?: string) =>
@@ -297,9 +240,43 @@ const httpApi = {
       body: payload,
     }),
   listCvs: () => apiRequest<CvVaultListResponse>("/api/v1/cvs"),
+  createCv: (payload: {
+    category: "stage" | "alternance" | "job";
+    name?: string;
+    is_default?: boolean;
+    pdf_base64: string;
+    filename: string;
+    auto_fill_profile: boolean;
+  }) =>
+    apiRequest<CvVaultUploadResponse>("/api/v1/cvs", {
+      method: "POST",
+      body: payload,
+    }),
+  updateCv: (
+    cvId: string,
+    payload: {
+      name?: string;
+      category?: "stage" | "alternance" | "job";
+      is_default?: boolean;
+    },
+  ) =>
+    apiRequest<CvVaultSlot>(`/api/v1/cvs/item/${encodeURIComponent(cvId)}`, {
+      method: "PATCH",
+      body: payload,
+    }),
+  deleteCvById: (cvId: string) =>
+    apiRequest<{ ok: boolean; id: string; category: string; removed: boolean }>(
+      `/api/v1/cvs/item/${encodeURIComponent(cvId)}`,
+      { method: "DELETE" },
+    ),
+  getCvPreview: (cvId: string, signal?: AbortSignal) =>
+    apiRequest<{ ok: boolean; id: string; pages: number; data_url: string }>(
+      `/api/v1/cvs/item/${encodeURIComponent(cvId)}/preview`,
+      { signal },
+    ),
   uploadCv: (
     category: "stage" | "alternance" | "job",
-    payload: { pdf_base64: string; filename: string; auto_fill_profile: boolean },
+    payload: { pdf_base64: string; filename: string; name?: string; auto_fill_profile: boolean },
   ) =>
     apiRequest<CvVaultUploadResponse>(`/api/v1/cvs/${encodeURIComponent(category)}`, {
       method: "PUT",
@@ -310,11 +287,17 @@ const httpApi = {
       `/api/v1/cvs/${encodeURIComponent(category)}`,
       { method: "DELETE" },
     ),
-  getOfferCopyPrompt: (id: string) =>
-    apiRequest<OfferCopyPromptResponse>(`/api/v1/offers/${encodeURIComponent(id)}/copy-prompt`),
-  generateKit: (id: string, allowAi?: boolean) => {
+  getOfferCopyPrompt: (id: string, cvId?: string, signal?: AbortSignal) => {
+    const base = `/api/v1/offers/${encodeURIComponent(id)}/copy-prompt`;
+    const qs = cvId ? `?cv_id=${encodeURIComponent(cvId)}` : "";
+    return apiRequest<OfferCopyPromptResponse>(base + qs, { signal });
+  },
+  generateKit: (id: string, allowAi?: boolean, cvId?: string) => {
     const base = `/api/v1/offers/${encodeURIComponent(id)}/kit`;
-    const qs = allowAi === false ? "?allow_ai=false" : "";
+    const sp = new URLSearchParams();
+    if (allowAi === false) sp.set("allow_ai", "false");
+    if (cvId) sp.set("cv_id", cvId);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
     return apiRequest<KitSummary>(base + qs, {
       method: "POST",
     });
@@ -324,9 +307,13 @@ const httpApi = {
     kind: "cv" | "letter",
     category?: string,
     signal?: AbortSignal,
+    cvId?: string,
   ) => {
     const base = `/api/v1/offers/${encodeURIComponent(id)}/kit/preview/${kind}`;
-    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
+    const sp = new URLSearchParams();
+    if (cvId) sp.set("cv_id", cvId);
+    else if (category) sp.set("category", category);
+    const qs = sp.toString() ? `?${sp.toString()}` : "";
     return apiRequest<OfferPreviewResponse>(base + qs, { signal });
   },
   getOfferLetter: (id: string, signal?: AbortSignal) =>
@@ -392,15 +379,18 @@ const httpApi = {
   getAiStatus: () => apiRequest<AiStatusResponse>("/api/v1/ai/status"),
   getAiPresets: () => apiRequest<AiPresetListResponse>("/api/v1/ai/presets"),
   testAiConnection: () => apiRequest<AiTestResponse>("/api/v1/ai/test", { method: "POST" }),
-  applyBridgeLetter: (offerId: string, rawReply: string, compilePdf = false) =>
+  applyBridgeLetter: (offerId: string, rawReply: string, compilePdf = false, cvId?: string) =>
     apiRequest<AiBridgeApplyResponse>(
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/bridge-apply`,
-      { method: "POST", body: { raw_reply: rawReply, compile_pdf: compilePdf } },
+      {
+        method: "POST",
+        body: { raw_reply: rawReply, compile_pdf: compilePdf, ...(cvId ? { cv_id: cvId } : {}) },
+      },
     ),
-  enhanceOfferWithAi: (offerId: string) =>
+  enhanceOfferWithAi: (offerId: string, cvId?: string) =>
     apiRequest<AiEnhanceResponse>(
       `/api/v1/offers/${encodeURIComponent(offerId)}/ai/enhance`,
-      { method: "POST", body: {} },
+      { method: "POST", body: cvId ? { cv_id: cvId } : {} },
     ),
   getRuntimeSettings: () => apiRequest<RuntimeSettingsResponse>("/api/v1/settings"),
   updateRuntimeSettings: (payload: RuntimeSettingsUpdateRequest) =>

@@ -26,7 +26,7 @@ from career_copilot.api.service import CareerApiService
 from career_copilot.cv_vault import (
     MIN_READABLE_CV_CHARS,
     read_cv_text_for_offer,
-    resolve_cv_for_offer,
+    resolve_cv_entry_for_offer,
 )
 from career_copilot.runtime_settings import load_runtime_settings, save_runtime_settings
 from career_copilot.sources.catalog import is_commercial_edition
@@ -34,7 +34,9 @@ from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
 
 
-def _require_offer_and_draft(service: CareerApiService, offer_id: str) -> tuple[object, str, str]:
+def _require_offer_and_draft(
+    service: CareerApiService, offer_id: str, *, cv_id: str | None = None
+) -> tuple[object, str, str]:
     row = offers_store.get(service.handle, offer_id)
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
@@ -43,7 +45,7 @@ def _require_offer_and_draft(service: CareerApiService, offer_id: str) -> tuple[
         letter_res = service.get_offer_letter(offer_id)
         current_letter = letter_res.letter
     except ApiServiceError:
-        service.generate_offer_kit(offer_id, allow_ai=False)
+        service.generate_offer_kit(offer_id, allow_ai=False, cv_id=cv_id)
         letter_res = service.get_offer_letter(offer_id)
         current_letter = letter_res.letter
     kit = kits_store.kit_for(service.handle, offer_id) or {}
@@ -73,22 +75,39 @@ def run_ai_connection_test(service: CareerApiService) -> AiTestResponse:
     return AiTestResponse(**res)
 
 
-def get_offer_copy_prompt(service: CareerApiService, offer_id: str) -> OfferCopyPromptResponse:
+def get_offer_copy_prompt(
+    service: CareerApiService,
+    offer_id: str,
+    *,
+    cv_id: str | None = None,
+    category: str | None = None,
+) -> OfferCopyPromptResponse:
     """Build a clean, zero-PII 1-click prompt with the offer text for ChatGPT/Claude/Gemini."""
     row = offers_store.get(service.handle, offer_id)
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
     offer = _row_to_offer_obj(row)
-    resolved_cv = resolve_cv_for_offer(service.data_dir, offer)
-    data = build_offer_copy_prompt(offer, has_uploaded_cv=resolved_cv is not None)
+    clean_cv_id = (cv_id or "").strip() or None
+    try:
+        entry = resolve_cv_entry_for_offer(
+            service.data_dir, offer, preferred_cv_id=clean_cv_id, preferred_category=category
+        )
+    except ValueError as exc:
+        err_code = "invalid_cv_id" if clean_cv_id else "invalid_cv_category"
+        raise ApiServiceError(400, str(exc), code=err_code) from exc
+    if clean_cv_id and entry is None:
+        raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
+    data = build_offer_copy_prompt(offer, has_uploaded_cv=entry is not None)
     return OfferCopyPromptResponse(
         offer_id=offer_id,
         prompt=str(data["prompt"]),
         category=str(data["category"]),
         category_label=str(data["category_label"]),
         has_uploaded_cv=bool(data["has_uploaded_cv"]),
-        resolved_cv_category=resolved_cv[0] if resolved_cv else "",
-        resolved_cv_filename=resolved_cv[2] if resolved_cv else "",
+        resolved_cv_id=str(entry["id"]) if entry else "",
+        resolved_cv_name=str(entry["name"]) if entry else "",
+        resolved_cv_category=str(entry["category"]) if entry else "",
+        resolved_cv_filename=str(entry["filename"]) if entry else "",
         quick_links=[AiQuickLink(**link) for link in data["quick_links"]],
     )
 
@@ -99,6 +118,7 @@ def apply_offer_bridge_reply(
     raw_reply: str,
     *,
     compile_pdf: bool = True,
+    cv_id: str | None = None,
 ) -> AiBridgeApplyResponse:
     """Clean, rehydrate, verify, save, and optionally compile the cover-letter PDF."""
     row = offers_store.get(service.handle, offer_id)
@@ -108,7 +128,16 @@ def apply_offer_bridge_reply(
     kit = kits_store.kit_for(service.handle, offer_id) or {}
     subject = str(kit.get("subject") or f"Candidature – {offer.title}")
     cfg = service._profile()
-    cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    clean_cv_id = (cv_id or "").strip() or None
+    try:
+        resolved_cv = resolve_cv_entry_for_offer(
+            service.data_dir, offer, preferred_cv_id=clean_cv_id
+        )
+        cv_text = read_cv_text_for_offer(service.data_dir, offer, preferred_cv_id=clean_cv_id)
+    except ValueError as exc:
+        raise ApiServiceError(400, str(exc), code="invalid_cv_id") from exc
+    if clean_cv_id and resolved_cv is None:
+        raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
     try:
         parsed = parse_and_verify_bridge_reply(raw_reply, offer, cfg, cv_text=cv_text)
     except ValueError as exc:
@@ -122,6 +151,7 @@ def apply_offer_bridge_reply(
         offer_id,
         OfferLetterUpdateRequest(subject=subject, letter=final_letter),
         compile_pdf=compile_pdf,
+        cv_id=clean_cv_id,
     )
     final_letter = updated.letter
     kit_after = kits_store.kit_for(service.handle, offer_id) or {}
@@ -139,12 +169,22 @@ def apply_offer_bridge_reply(
 def enhance_offer_with_ai_service(
     service: CareerApiService,
     offer_id: str,
+    *,
+    cv_id: str | None = None,
 ) -> AiEnhanceResponse:
     """Compose a cover letter via the active AI provider (grounded in uploaded CV text) & compile PDF."""
-    offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
+    clean_cv_id = (cv_id or "").strip() or None
+    offer, subject, current_letter = _require_offer_and_draft(service, offer_id, cv_id=clean_cv_id)
     cfg = service._profile()
-    resolved_cv = resolve_cv_for_offer(service.data_dir, offer)
-    raw_cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    try:
+        resolved_cv = resolve_cv_entry_for_offer(
+            service.data_dir, offer, preferred_cv_id=clean_cv_id
+        )
+        raw_cv_text = read_cv_text_for_offer(service.data_dir, offer, preferred_cv_id=clean_cv_id)
+    except ValueError as exc:
+        raise ApiServiceError(400, str(exc), code="invalid_cv_id") from exc
+    if clean_cv_id and resolved_cv is None:
+        raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
     cv_readable = len(raw_cv_text.strip()) >= MIN_READABLE_CV_CHARS
     cv_text = raw_cv_text if cv_readable else ""
     extra_warnings: list[str] = []
@@ -174,7 +214,7 @@ def enhance_offer_with_ai_service(
             offer_id,
             OfferLetterUpdateRequest(subject=subject, letter=final_letter),
         )
-    service.generate_offer_kit(offer_id, allow_ai=False)
+    service.generate_offer_kit(offer_id, allow_ai=False, cv_id=cv_id)
     return AiEnhanceResponse(
         ok=True,
         offer_id=offer_id,

@@ -168,11 +168,20 @@ async function handleMessage(msg) {
     let cvPdfBase64 = "";
     let cvFilename = "";
     if (msg.includeCv) {
+      const validIdRe = /^[a-z0-9][a-z0-9_-]{1,47}$/i;
+      const reqCvId = String(msg.cvId || "").trim();
       let chosenCat = String(msg.cvCategory || "").trim();
-      if (!chosenCat || chosenCat === "auto") {
+      let pdfEndpoint = "";
+      if (reqCvId && reqCvId !== "auto") {
+        if (["stage", "alternance", "job"].includes(reqCvId)) {
+          chosenCat = reqCvId;
+        } else if (validIdRe.test(reqCvId)) {
+          pdfEndpoint = `/api/v1/cvs/item/${encodeURIComponent(reqCvId)}.pdf`;
+        }
+      }
+      if (!pdfEndpoint && (!chosenCat || chosenCat === "auto")) {
         const cvs = await apiJson("/api/v1/cvs").catch(() => ({ items: [] }));
         const uploaded = Array.isArray(cvs.items) ? cvs.items.filter((it) => it && it.uploaded) : [];
-        const byCat = new Map(uploaded.map((it) => [String(it.category || ""), it]));
         const hint = `${String(msg.tabTitle || "")} ${String(msg.tabUrl || "")}`.toLowerCase();
         let inferred = "";
         if (/(alternan|apprenti|contrat\s+pro)/i.test(hint)) inferred = "alternance";
@@ -181,16 +190,29 @@ async function handleMessage(msg) {
         } else if (/(stage|intern)/i.test(hint)) {
           inferred = "stage";
         }
-        if (inferred && byCat.has(inferred)) {
-          chosenCat = inferred;
-        } else if (uploaded.length > 0) {
-          chosenCat = String(uploaded[0].category || "");
+        const chosen =
+          (inferred &&
+            (uploaded.find((it) => it.category === inferred && it.is_default) ||
+              uploaded.find((it) => it.category === inferred))) ||
+          uploaded.find((it) => it.is_default) ||
+          uploaded[0] ||
+          null;
+        if (chosen) {
+          const cid = String(chosen.id || "").trim();
+          const ccat = String(chosen.category || "").trim();
+          if (cid && validIdRe.test(cid)) {
+            pdfEndpoint = `/api/v1/cvs/item/${encodeURIComponent(cid)}.pdf`;
+          } else if (["stage", "alternance", "job"].includes(ccat)) {
+            pdfEndpoint = `/api/v1/cvs/${encodeURIComponent(ccat)}.pdf`;
+          }
         }
+      } else if (!pdfEndpoint && ["stage", "alternance", "job"].includes(chosenCat)) {
+        pdfEndpoint = `/api/v1/cvs/${encodeURIComponent(chosenCat)}.pdf`;
       }
-      if (chosenCat && ["stage", "alternance", "job"].includes(chosenCat)) {
+      if (pdfEndpoint) {
         const safeName = (profile.full_name || "Candidat").replace(/[^A-Za-z0-9_-]+/g, "-");
         const pdf = await apiPdfWithFilename(
-          `/api/v1/cvs/${encodeURIComponent(chosenCat)}.pdf`,
+          pdfEndpoint,
           `CV-${safeName}.pdf`,
         ).catch(() => ({ base64: "", filename: "" }));
         cvPdfBase64 = pdf.base64;
@@ -202,7 +224,18 @@ async function handleMessage(msg) {
 
   if (msg.type === "COPILOT_PREPARE_AND_FETCH") {
     const offer = msg.offer || {};
-    const cvCategory = String(msg.cvCategory || "").trim();
+    const validIdRe = /^[a-z0-9][a-z0-9_-]{1,47}$/i;
+    const rawCvId = String(msg.cvId || "").trim();
+    const explicitCvId =
+      rawCvId &&
+      rawCvId !== "auto" &&
+      !["stage", "alternance", "job"].includes(rawCvId) &&
+      validIdRe.test(rawCvId)
+        ? rawCvId
+        : "";
+    const cvCategory = ["stage", "alternance", "job"].includes(rawCvId)
+      ? rawCvId
+      : String(msg.cvCategory || "").trim();
     const attachValidatedLetter = Boolean(msg.attachValidatedLetter);
     const profile = await apiJson("/api/v1/copilot/profile");
     if (!profile || !profile.configured) {
@@ -246,7 +279,8 @@ async function handleMessage(msg) {
         `/api/v1/offers/${encodeURIComponent(offerId)}/letter`,
       ).catch(() => null);
       if (!letterRes) {
-        await apiJson(`/api/v1/offers/${encodeURIComponent(offerId)}/kit?allow_ai=false`, {
+        const kitCvQs = explicitCvId ? `&cv_id=${encodeURIComponent(explicitCvId)}` : "";
+        await apiJson(`/api/v1/offers/${encodeURIComponent(offerId)}/kit?allow_ai=false${kitCvQs}`, {
           method: "POST",
         });
         letterRes = await apiJson(
@@ -256,12 +290,13 @@ async function handleMessage(msg) {
       letter = String((letterRes && letterRes.letter) || "");
       letterValidated = Boolean(letterRes && letterRes.is_customized);
 
-      const catQs =
-        cvCategory && ["stage", "alternance", "job"].includes(cvCategory)
+      const cvQs = explicitCvId
+        ? `?cv_id=${encodeURIComponent(explicitCvId)}`
+        : cvCategory && ["stage", "alternance", "job"].includes(cvCategory)
           ? `?category=${encodeURIComponent(cvCategory)}`
           : "";
       const cvRes = await apiPdfWithFilename(
-        `/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf${catQs}`,
+        `/api/v1/offers/${encodeURIComponent(offerId)}/cv.pdf${cvQs}`,
         cvFilename,
       ).catch(() => ({ base64: "", filename: cvFilename }));
       cvPdfBase64 = cvRes.base64;
@@ -287,7 +322,7 @@ async function handleMessage(msg) {
       letterFilename,
     };
     if (typeof msg.tabId === "number") {
-      const targetFrameId = typeof msg.frameId === "number" ? msg.frameId : 0;
+      const targetFrameId = Number.isInteger(msg.frameId) && msg.frameId >= 0 ? msg.frameId : 0;
       const fillRes = await ext.tabs.sendMessage(
         msg.tabId,
         { type: "FILL_FORM", payload },

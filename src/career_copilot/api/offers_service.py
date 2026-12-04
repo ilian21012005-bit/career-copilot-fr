@@ -290,16 +290,23 @@ def get_offer_cv_pdf(
     offer_id: str,
     *,
     category: str | None = None,
+    cv_id: str | None = None,
 ) -> tuple[bytes, str]:
     row = offers_store.get(handle, offer_id)
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
     offer = _row_to_offer_obj(row)
+    clean_cv_id = (cv_id or "").strip() or None
     try:
-        resolved = resolve_cv_for_offer(data_dir, offer, preferred_category=category)
+        resolved = resolve_cv_for_offer(
+            data_dir, offer, preferred_cv_id=clean_cv_id, preferred_category=category
+        )
     except ValueError as exc:
-        raise ApiServiceError(400, str(exc), code="invalid_cv_category") from exc
+        err_code = "invalid_cv_id" if clean_cv_id else "invalid_cv_category"
+        raise ApiServiceError(400, str(exc), code=err_code) from exc
     if resolved is None:
+        if clean_cv_id:
+            raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
         raise ApiServiceError(
             404,
             "Aucun CV PDF déposé. Ajoute ton CV dans Profil → Mes CV PDF.",
@@ -309,7 +316,10 @@ def get_offer_cv_pdf(
     safe = _safe_data_file(data_dir, pdf_path)
     if safe is None or safe.suffix.lower() != ".pdf":
         raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found")
-    return safe.read_bytes(), fname
+    try:
+        return safe.read_bytes(), fname
+    except FileNotFoundError as exc:
+        raise ApiServiceError(404, "PDF de CV introuvable", code="cv_pdf_not_found") from exc
 
 
 def get_offer_dossier_json(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> dict[str, Any]:

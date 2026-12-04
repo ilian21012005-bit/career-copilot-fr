@@ -106,3 +106,12 @@ test("popup.js and background.js enforce explicit frameId targeting and 2000-cha
   assert.ok(bgSrc.includes("{ frameId: targetFrameId }"), "targetFrameId manquant dans background.js");
   assert.ok(!bgSrc.includes("rawUrl.slice(0, 500)"), "Troncature 500 car. encore présente");
 });
+
+test("popup.js and background.js support named multi-CV selection by cv_id", () => {
+  const popupSrc = readFileSync(resolve(EXT_DIR, "popup.js"), "utf8");
+  const bgSrc = readFileSync(resolve(EXT_DIR, "background.js"), "utf8");
+  assert.ok(popupSrc.includes("preferredCvId"), "preferredCvId manquant dans popup.js");
+  assert.ok(popupSrc.includes("optgroup"), "optgroup par catégorie manquant dans popup.js");
+  assert.ok(bgSrc.includes("/api/v1/cvs/item/"), "endpoint item CV manquant dans background.js");
+  assert.ok(bgSrc.includes("?cv_id="), "query param cv_id manquant dans background.js");
+});

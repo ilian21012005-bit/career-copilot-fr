@@ -28,6 +28,20 @@ import type {
   StatusResponse,
 } from "./types";
 
+function enforceDemoDefaults(list: CvVaultSlot[], preferredId?: string): CvVaultSlot[] {
+  const out = list.map((c) => ({ ...c }));
+  for (const cat of ["stage", "alternance", "job"] as const) {
+    const group = out.filter((c) => c.category === cat);
+    if (!group.length) continue;
+    const chosen =
+      (preferredId ? group.find((c) => c.id === preferredId) : undefined) ||
+      group.find((c) => c.is_default) ||
+      group[0];
+    for (const c of group) c.is_default = c === chosen;
+  }
+  return out;
+}
+
 export function createDemoMockApi() {
   let offers: OfferDetail[] = DEMO_OFFERS.map((o) => ({ ...o, reasons: [...o.reasons], gaps: [...o.gaps] }));
   const letters: Record<string, string> = { ...DEMO_INITIAL_LETTERS };
@@ -192,12 +206,81 @@ export function createDemoMockApi() {
       offers = [created, ...offers];
       return { ok: true, offer: created as unknown as Record<string, unknown> };
     },
-    listCvs: async () => ({ items: cvs, any_uploaded: cvs.some((c) => c.uploaded) }),
-    uploadCv: async (category: "stage" | "alternance" | "job", payload: { filename: string; auto_fill_profile: boolean }) => {
-      const idx = cvs.findIndex((c) => c.category === category);
+    listCvs: async () => ({ items: cvs, any_uploaded: cvs.length > 0, max_items: 20 }),
+    createCv: async (payload: {
+      category: "stage" | "alternance" | "job";
+      name?: string;
+      is_default?: boolean;
+      filename: string;
+      auto_fill_profile: boolean;
+    }) => {
+      if (cvs.length >= 20) throw new Error("Limite atteinte (20 CV maximum dans le coffre).");
+      const id = `demo-cv-${Date.now()}`;
+      const label = payload.category === "stage" ? "CV Stage" : payload.category === "alternance" ? "CV Alternance" : "CV Job étudiant";
       const next: CvVaultSlot = {
+        id,
+        category: payload.category,
+        label,
+        name: (payload.name || payload.filename.replace(/\.pdf$/i, "") || label).slice(0, 80),
+        is_default: Boolean(payload.is_default),
+        uploaded: true,
+        filename: payload.filename || `CV-Alex-Martin-${payload.category}.pdf`,
+        size_bytes: 82000,
+        pages: 1,
+        text_chars: 1400,
+        text_readable: true,
+        uploaded_at: new Date().toISOString(),
+      };
+      cvs = enforceDemoDefaults([...cvs, next], payload.is_default ? id : undefined);
+      const saved = cvs.find((c) => c.id === id)!;
+      return { ok: true, profile_updated: payload.auto_fill_profile, extracted_draft: null, ...saved };
+    },
+    updateCv: async (
+      cvId: string,
+      payload: { name?: string; category?: "stage" | "alternance" | "job"; is_default?: boolean },
+    ) => {
+      const target = cvs.find((c) => c.id === cvId);
+      if (!target) throw new Error("CV introuvable.");
+      const nextCat = payload.category || target.category;
+      const nextLabel = nextCat === "stage" ? "CV Stage" : nextCat === "alternance" ? "CV Alternance" : "CV Job étudiant";
+      const nextDefault =
+        payload.is_default !== undefined
+          ? payload.is_default
+          : nextCat !== target.category
+            ? false
+            : target.is_default;
+      const updatedList = cvs.map((c) =>
+        c.id === cvId
+          ? {
+              ...c,
+              category: nextCat,
+              label: nextLabel,
+              name: payload.name !== undefined ? payload.name.trim() || c.name : c.name,
+              is_default: nextDefault,
+            }
+          : c,
+      );
+      cvs = enforceDemoDefaults(updatedList, payload.is_default ? cvId : undefined);
+      return cvs.find((c) => c.id === cvId)!;
+    },
+    deleteCvById: async (cvId: string) => {
+      const target = cvs.find((c) => c.id === cvId);
+      cvs = enforceDemoDefaults(cvs.filter((c) => c.id !== cvId));
+      return { ok: true, id: cvId, category: target?.category || "", removed: Boolean(target) };
+    },
+    getCvPreview: async (_cvId: string) => {
+      throw new Error("Aperçu PNG disponible dans l'application locale (mode démo statique).");
+    },
+    uploadCv: async (category: "stage" | "alternance" | "job", payload: { filename: string; name?: string; auto_fill_profile: boolean }) => {
+      const label = category === "stage" ? "CV Stage" : category === "alternance" ? "CV Alternance" : "CV Job étudiant";
+      const existing = cvs.find((c) => c.category === category && c.is_default);
+      const id = existing?.id || `demo-cv-${Date.now()}`;
+      const next: CvVaultSlot = {
+        id,
         category,
-        label: category === "stage" ? "CV Stage" : category === "alternance" ? "CV Alternance" : "CV Job étudiant",
+        label,
+        name: (payload.name || existing?.name || label).slice(0, 80),
+        is_default: true,
         uploaded: true,
         filename: payload.filename || `CV-Alex-Martin-${category}.pdf`,
         size_bytes: 82000,
@@ -206,25 +289,37 @@ export function createDemoMockApi() {
         text_readable: true,
         uploaded_at: new Date().toISOString(),
       };
-      if (idx >= 0) cvs[idx] = next;
-      return { ok: true, profile_updated: payload.auto_fill_profile, extracted_draft: null, ...next };
+      cvs = enforceDemoDefaults(
+        existing ? cvs.map((c) => (c.id === existing.id ? next : c)) : [...cvs, next],
+        id,
+      );
+      const saved = cvs.find((c) => c.id === id)!;
+      return { ok: true, profile_updated: payload.auto_fill_profile, extracted_draft: null, ...saved };
     },
     deleteCv: async (category: "stage" | "alternance" | "job") => {
-      cvs = cvs.map((c) =>
-        c.category === category ? { ...c, uploaded: false, filename: "", size_bytes: 0, pages: 0, text_chars: 0, text_readable: false, uploaded_at: "" } : c,
-      );
-      return { ok: true, category, removed: true };
+      const target = cvs.find((c) => c.category === category && c.is_default);
+      cvs = target ? enforceDemoDefaults(cvs.filter((c) => c.id !== target.id)) : cvs;
+      return { ok: true, category, removed: Boolean(target) };
     },
-    getOfferCopyPrompt: async (id: string) => {
+    getOfferCopyPrompt: async (id: string, cvId?: string) => {
       const o = getOfferOrThrow(id);
+      const cat = o.contract === "job_etudiant" ? "job" : o.contract === "alternance" ? "alternance" : "stage";
+      const pool = cvs.filter((c) => c.category === cat);
+      const chosen =
+        (cvId ? cvs.find((c) => c.id === cvId) : undefined) ||
+        pool.find((c) => o.title.toLowerCase().includes("soc") && c.name.toLowerCase().includes("soc")) ||
+        pool.find((c) => c.is_default) ||
+        cvs[0];
       return {
         offer_id: o.id,
         prompt: `Rédige une lettre de motivation sobre (180–220 mots) pour « ${o.title} » chez ${o.company} (${o.city}), strictement basée sur le profil d'${setup.candidate.full_name}.`,
-        category: o.contract,
-        category_label: o.contract,
-        has_uploaded_cv: true,
-        resolved_cv_category: "stage",
-        resolved_cv_filename: "CV-Alex-Martin-Stage.pdf",
+        category: cat,
+        category_label: cat === "job" ? "Job étudiant" : cat === "alternance" ? "Alternance" : "Stage",
+        has_uploaded_cv: Boolean(chosen),
+        resolved_cv_id: chosen?.id || "",
+        resolved_cv_name: chosen?.name || "",
+        resolved_cv_category: chosen?.category || "",
+        resolved_cv_filename: chosen?.filename || "",
         quick_links: [
           { id: "chatgpt", label: "ChatGPT", url: "https://chatgpt.com/", prefills: false },
           { id: "claude", label: "Claude", url: "https://claude.ai/new", prefills: false },
@@ -233,7 +328,7 @@ export function createDemoMockApi() {
         ],
       };
     },
-    generateKit: async (id: string) => {
+    generateKit: async (id: string, _allowAi?: boolean, _cvId?: string) => {
       const o = getOfferOrThrow(id);
       o.has_kit = true;
       if (o.status === "new" || o.status === "shortlist") o.status = "prepared";
@@ -242,7 +337,9 @@ export function createDemoMockApi() {
       }
       return { offer_id: id, company: o.company, title: o.title, subject: `Candidature – ${o.title}`, created_at: new Date().toISOString(), updated_at: new Date().toISOString(), has_cv: true, has_letter: true, has_dossier: true, is_current: true };
     },
-    getOfferPreview: async (id: string, kind: "cv" | "letter") => ({ ok: false, offer_id: id, kind, template: "a4", pages: 0, data_url: "" }),
+    getOfferPreview: async (_id: string, _kind: "cv" | "letter", _cat?: string, _sig?: AbortSignal, _cvId?: string) => {
+      throw new Error("Aperçu PNG disponible dans l'application locale (mode démo statique).");
+    },
     getOfferLetter: async (id: string) => ({ offer_id: id, letter: letters[id] || "", updated_at: letters[id] ? new Date().toISOString() : null, is_customized: Boolean(letters[id]) }),
     updateOfferLetter: async (id: string, _subject: string | null, letter: string) => {
       const o = getOfferOrThrow(id);
@@ -309,12 +406,12 @@ export function createDemoMockApi() {
     getAiStatus: async () => ({ enabled: false, provider: "none", model: "", configured: false, disable_ai: true }),
     getAiPresets: async () => ({ commercial_safe: true, presets: DEMO_AI_PRESETS }),
     testAiConnection: async () => ({ ok: false, provider: "none", model: "", models: [], detail: "IA directe désactivée sur la démo statique — utilise « Copier l'offre + prompt IA » ou lance en local." }),
-    applyBridgeLetter: async (offerId: string, rawReply: string) => {
+    applyBridgeLetter: async (offerId: string, rawReply: string, _compilePdf = false, _cvId?: string) => {
       const cleaned = rawReply.trim();
       letters[offerId] = cleaned;
       return { offer_id: offerId, subject: "Candidature", letter: cleaned, warnings: [], pdf_ready: false };
     },
-    enhanceOfferWithAi: async (offerId: string) => ({ ok: false, offer_id: offerId, subject: "", letter: "", model_used: "", warnings: [], error_code: "demo_static", detail: "Clé IA locale requise — copie le prompt vers ChatGPT/Claude/Gemini ou lance en local." }),
+    enhanceOfferWithAi: async (offerId: string, _cvId?: string) => ({ ok: false, offer_id: offerId, subject: "", letter: "", model_used: "", warnings: [], error_code: "demo_static", detail: "Clé IA locale requise — copie le prompt vers ChatGPT/Claude/Gemini ou lance en local." }),
     getRuntimeSettings: async () => settings,
     updateRuntimeSettings: async (payload: RuntimeSettingsUpdateRequest) => {
       settings = { ...settings, ...payload } as RuntimeSettingsResponse;

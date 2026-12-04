@@ -63,14 +63,19 @@ export interface OfferCopyPromptResponse {
   category: string;
   category_label: string;
   has_uploaded_cv: boolean;
+  resolved_cv_id?: string;
+  resolved_cv_name?: string;
   resolved_cv_category: string;
   resolved_cv_filename: string;
   quick_links: AiQuickLink[];
 }
 
 export interface CvVaultSlot {
+  id: string;
   category: "stage" | "alternance" | "job";
   label: string;
+  name: string;
+  is_default: boolean;
   uploaded: boolean;
   filename: string;
   size_bytes: number;
@@ -83,6 +88,7 @@ export interface CvVaultSlot {
 export interface CvVaultListResponse {
   items: CvVaultSlot[];
   any_uploaded: boolean;
+  max_items?: number;
 }
 
 export interface CvExtractedDraft {

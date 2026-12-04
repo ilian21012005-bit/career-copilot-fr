@@ -287,6 +287,7 @@ def seed_demo_workspace(data_dir: Path) -> dict[str, Any]:
         "stage",
         pdf_bytes=demo_cv_tmp.read_bytes(),
         filename="CV-Alex-Martin-Stage.pdf",
+        name="Stage DevSecOps & Cloud",
         auto_fill_profile=False,
     )
     demo_cv_tmp.unlink(missing_ok=True)

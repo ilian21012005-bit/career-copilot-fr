@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import inspect
 import os
 import socket
 import threading
@@ -77,7 +78,9 @@ _MAX_BODY_CV_IMPORT = 8 * 1024 * 1024
 def _body_limit_for_path(path: str) -> int:
     if path == "/api/v1/auth/exchange":
         return _MAX_BODY_EXCHANGE
-    if path.startswith("/api/v1/cvs/"):
+    if path == "/api/v1/cvs" or (
+        path.startswith("/api/v1/cvs/") and not path.startswith("/api/v1/cvs/item/")
+    ):
         return _MAX_BODY_CV_IMPORT
     return _MAX_BODY_DEFAULT
 
@@ -282,15 +285,23 @@ def create_app(
             proc_tracker.terminate_all()
             service.wait_for_runs(timeout=2.0)
 
-    app = FastAPI(
-        title="Career Copilot FR API",
-        version=__version__,
-        description=(
+    app_kwargs: dict[str, Any] = {
+        "title": "Career Copilot FR API",
+        "version": __version__,
+        "description": (
             "API locale zero-PII de gestion des offres, dossiers, candidatures, "
             "prospection SIRENE, radar continu, et profil."
         ),
-        lifespan=_lifespan,
-    )
+        "lifespan": _lifespan,
+    }
+    if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+        app_kwargs["telemetry"] = {
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        }
+    app = FastAPI(**app_kwargs)
 
     @app.middleware("http")
     async def _host_and_security_headers_middleware(request: Any, call_next: Any) -> Any:

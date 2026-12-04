@@ -231,6 +231,7 @@ def update_offer_letter(
     payload: OfferLetterUpdateRequest,
     *,
     compile_pdf: bool = True,
+    cv_id: str | None = None,
 ) -> OfferLetterResponse:
     """Update an offer's motivation letter text atomically (`0600`) and refresh PDF if possible."""
     row = offers_store.get(service.handle, offer_id)
@@ -320,6 +321,7 @@ def update_offer_letter(
         stored_letter=stored_letter,
         dossier_path=dossier_path,
         existing_dossier=existing_dossier,
+        cv_id=cv_id,
     )
 
     return OfferLetterResponse(

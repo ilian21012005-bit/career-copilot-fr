@@ -248,10 +248,11 @@ class DemoCliTest(unittest.TestCase):
             self.assertEqual(rc, 0)
             self.assertTrue((data_dir / "candidate-profile.json").is_file())
             self.assertTrue((data_dir / "career-copilot.db").is_file())
-            self.assertTrue((data_dir / "cvs" / "stage.pdf").is_file())
+            cv_pdfs = list((data_dir / "cvs").glob("*.pdf"))
+            self.assertEqual(len(cv_pdfs), 1)
             letters = list((data_dir / "kits").rglob("Lettre-*.pdf"))
             self.assertEqual(len(letters), 2)
-            self.assertIn("Alex Martin", extract_pdf_text(data_dir / "cvs" / "stage.pdf"))
+            self.assertIn("Alex Martin", extract_pdf_text(cv_pdfs[0]))
 
     def test_resolve_bind_port_handles_occupied_port(self) -> None:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as occupied:

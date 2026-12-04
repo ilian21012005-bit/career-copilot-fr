@@ -139,7 +139,15 @@ async function loadQuickCopy(offerId) {
   }
 }
 
-async function loadCvSlotSelector(savedCategory) {
+const CV_CATEGORY_TITLES = {
+  stage: "Stages",
+  alternance: "Alternances",
+  job: "Jobs étudiants",
+};
+let storedPreferredCvId = "";
+let storedPreferredCvCategory = "";
+
+async function loadCvSlotSelector(savedId, legacyCategory = "") {
   try {
     const res = await ext.runtime.sendMessage({ type: "COPILOT_LIST_CVS" });
     const items = res && res.ok && Array.isArray(res.items) ? res.items : [];
@@ -152,14 +160,40 @@ async function loadCvSlotSelector(savedCategory) {
     autoOpt.value = "auto";
     autoOpt.textContent = "Automatique (selon l'offre)";
     cvSlotSelect.appendChild(autoOpt);
-    for (const item of items) {
-      const opt = document.createElement("option");
-      opt.value = String(item.category || "");
-      opt.textContent = `${item.label || item.category} (${item.filename || "CV.pdf"})`;
-      cvSlotSelect.appendChild(opt);
+
+    const orderedCats = ["stage", "alternance", "job"];
+    const multiCat = new Set(items.map((it) => String(it.category || ""))).size > 1;
+    for (const cat of orderedCats) {
+      const groupItems = items.filter((it) => String(it.category || "") === cat);
+      if (!groupItems.length) continue;
+      const parent = multiCat ? document.createElement("optgroup") : cvSlotSelect;
+      if (multiCat) {
+        parent.label = CV_CATEGORY_TITLES[cat] || cat;
+        cvSlotSelect.appendChild(parent);
+      }
+      for (const item of groupItems) {
+        const opt = document.createElement("option");
+        opt.value = String(item.id || item.category || "");
+        const displayName = item.name || item.label || item.category || "CV";
+        const star = item.is_default ? " ★" : "";
+        opt.textContent = `${displayName}${star} (${item.filename || "CV.pdf"})`;
+        parent.appendChild(opt);
+      }
     }
-    if (savedCategory && items.some((it) => it.category === savedCategory)) {
-      cvSlotSelect.value = savedCategory;
+
+    const wantedId = String(savedId || "").trim();
+    const wantedCat = ["stage", "alternance", "job"].includes(wantedId)
+      ? wantedId
+      : String(legacyCategory || "").trim();
+    if (wantedId && items.some((it) => String(it.id || "") === wantedId)) {
+      cvSlotSelect.value = wantedId;
+    } else if (wantedCat && ["stage", "alternance", "job"].includes(wantedCat)) {
+      const catDefault =
+        items.find((it) => it.category === wantedCat && it.is_default) ||
+        items.find((it) => it.category === wantedCat);
+      cvSlotSelect.value = catDefault ? String(catDefault.id || catDefault.category || "auto") : "auto";
+    } else {
+      cvSlotSelect.value = "auto";
     }
     cvSlotWrap.hidden = false;
   } catch {
@@ -223,16 +257,19 @@ async function initPopup() {
     "apiBaseUrl",
     "apiToken",
     "lastOfferByUrl",
+    "preferredCvId",
     "preferredCvCategory",
     "attachValidatedLetter",
   ]);
   apiUrlInput.value = stored.apiBaseUrl || DEFAULT_BASE_URL;
   apiTokenInput.value = stored.apiToken || "";
   attachLetterChk.checked = Boolean(stored.attachValidatedLetter);
+  storedPreferredCvId = String(stored.preferredCvId || "").trim();
+  storedPreferredCvCategory = String(stored.preferredCvCategory || "").trim();
   if (!stored.apiToken) {
     configBox.open = true;
   } else {
-    void loadCvSlotSelector(stored.preferredCvCategory || "auto");
+    void loadCvSlotSelector(storedPreferredCvId, storedPreferredCvCategory);
   }
 
   const tab = await getActiveTab();
@@ -297,7 +334,12 @@ async function initPopup() {
 }
 
 cvSlotSelect.addEventListener("change", () => {
-  void ext.storage.local.set({ preferredCvCategory: cvSlotSelect.value || "auto" });
+  storedPreferredCvId = cvSlotSelect.value || "auto";
+  storedPreferredCvCategory = "auto";
+  void ext.storage.local.set({
+    preferredCvId: storedPreferredCvId,
+    preferredCvCategory: "auto",
+  });
 });
 
 attachLetterChk.addEventListener("change", () => {
@@ -373,7 +415,12 @@ saveBtn.addEventListener("click", async () => {
           profileFillBtn.disabled = false;
           declareBtn.disabled = false;
         }
-        void loadCvSlotSelector(cvSlotSelect.value || "auto");
+        const prefStored = await ext.storage.local.get(["preferredCvId", "preferredCvCategory"]);
+        storedPreferredCvId = String(prefStored.preferredCvId || storedPreferredCvId || "").trim();
+        storedPreferredCvCategory = String(
+          prefStored.preferredCvCategory || storedPreferredCvCategory || "",
+        ).trim();
+        void loadCvSlotSelector(storedPreferredCvId, storedPreferredCvCategory);
         void loadQuickCopy(lastOfferId);
       }
     } else {
@@ -389,12 +436,16 @@ prepareFillBtn.addEventListener("click", async () => {
   prepareFillBtn.disabled = true;
   setStatus("Import de l'offre + récupération de ton CV PDF…");
   try {
-    const cvCategory = cvSlotWrap.hidden ? "auto" : cvSlotSelect.value || "auto";
+    const selectedCv = cvSlotWrap.hidden
+      ? storedPreferredCvId || storedPreferredCvCategory || "auto"
+      : cvSlotSelect.value || "auto";
+    const cvCategory = ["stage", "alternance", "job"].includes(selectedCv) ? selectedCv : "auto";
     const prep = await ext.runtime.sendMessage({
       type: "COPILOT_PREPARE_AND_FETCH",
       offer: currentOffer,
       tabId: currentTabId,
       frameId: targetFrameId,
+      cvId: selectedCv,
       cvCategory,
       attachValidatedLetter: attachLetterChk.checked,
     });
@@ -458,10 +509,14 @@ profileFillBtn.addEventListener("click", async () => {
     if (isGenericPage) {
       await ensureContentScriptInjected(currentTabId);
     }
-    const cvCategory = cvSlotWrap.hidden ? "auto" : cvSlotSelect.value || "auto";
+    const selectedCv = cvSlotWrap.hidden
+      ? storedPreferredCvId || storedPreferredCvCategory || "auto"
+      : cvSlotSelect.value || "auto";
+    const cvCategory = ["stage", "alternance", "job"].includes(selectedCv) ? selectedCv : "auto";
     const res = await ext.runtime.sendMessage({
       type: "COPILOT_PROFILE_ONLY",
       includeCv: true,
+      cvId: selectedCv,
       cvCategory,
       tabTitle: currentTabTitle,
       tabUrl: currentTabUrl,

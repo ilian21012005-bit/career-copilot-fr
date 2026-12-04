@@ -198,6 +198,7 @@ def _register_ai_routes(
                 offer_id,
                 payload.raw_reply,
                 compile_pdf=payload.compile_pdf,
+                cv_id=payload.cv_id,
             )
         except ApiServiceError as exc:
             raise raise_http_error(
@@ -213,9 +214,9 @@ def _register_ai_routes(
     def post_offer_enhance(
         offer_id: str, payload: AiEnhanceRequest | None = None
     ) -> AiEnhanceResponse:
-        _ = payload
+        cv_id = payload.cv_id if payload is not None else None
         try:
-            return enhance_offer_with_ai_service(service, offer_id)
+            return enhance_offer_with_ai_service(service, offer_id, cv_id=cv_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code

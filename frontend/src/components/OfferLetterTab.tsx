@@ -1,16 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  Check,
-  ClipboardCopy,
-  Copy,
-  Download,
-  ExternalLink,
-  Eye,
-  FileText,
-  Mail,
-  Sparkles,
-  Wand2,
-} from "lucide-react";
+import { Check, Copy, Download, Eye, FileText, Mail, Sparkles, Wand2 } from "lucide-react";
 import { api } from "../lib/api";
 import type {
   CvVaultSlot,
@@ -18,6 +7,7 @@ import type {
   OfferDetail,
   OfferPreviewResponse,
 } from "../lib/types";
+import { OfferCopyPromptSection } from "./OfferCopyPromptSection";
 import { OfferCvSection } from "./OfferCvSection";
 import { OfferPreviewLightbox } from "./OfferPreviewLightbox";
 import { buildShortEmailMessage } from "./offerFormat";
@@ -61,12 +51,12 @@ export function OfferLetterTab({
   aiEnabled: boolean;
   aiEnhancing: boolean;
   aiWarnings: string[];
-  onGenerateDraft: () => void;
-  onEnhanceDirect: () => void;
+  onGenerateDraft: (cvId?: string) => void;
+  onEnhanceDirect: (cvId?: string) => void;
   onSaveLetter: () => Promise<boolean>;
-  onCleanBridgeLetter: (raw: string) => void;
-  onOpenCvPdf: (category?: string) => void;
-  onDownloadCvPdf: (category?: string, filename?: string) => void;
+  onCleanBridgeLetter: (raw: string, cvId?: string) => void;
+  onOpenCvPdf: (category?: string, cvId?: string) => void;
+  onDownloadCvPdf: (category?: string, filename?: string, cvId?: string) => void;
   onOpenLetterPdf: () => void;
   onDownloadLetterPdf: () => void;
   onCopyLetter: () => void;
@@ -74,7 +64,8 @@ export function OfferLetterTab({
 }) {
   const [cvSlots, setCvSlots] = useState<CvVaultSlot[]>([]);
   const [copyPrompt, setCopyPrompt] = useState<OfferCopyPromptResponse | null>(null);
-  const [selectedCategory, setSelectedCategory] = useState<string>("");
+  const [suggestedCvId, setSuggestedCvId] = useState<string>("");
+  const [overrideCvId, setOverrideCvId] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [previewKind, setPreviewKind] = useState<"cv" | "letter" | null>(null);
@@ -83,38 +74,61 @@ export function OfferLetterTab({
   const [previewError, setPreviewError] = useState("");
 
   useEffect(() => {
+    setCopyPrompt(null);
+    setPreviewKind(null);
     setPreviewData(null);
     setPreviewError("");
-    setSelectedCategory("");
+    setOverrideCvId(null);
+    setSuggestedCvId("");
     let active = true;
-    Promise.allSettled([api.listCvs(), api.getOfferCopyPrompt(offer.id)]).then(
-      ([cvsRes, promptRes]) => {
-        if (!active) return;
-        if (cvsRes.status === "fulfilled") setCvSlots(cvsRes.value.items);
-        if (promptRes.status === "fulfilled") {
-          setCopyPrompt(promptRes.value);
-          if (promptRes.value.resolved_cv_category) {
-            setSelectedCategory(promptRes.value.resolved_cv_category);
-          }
-        }
-      },
-    );
+    api
+      .listCvs()
+      .then((res) => {
+        if (active) setCvSlots(res.items);
+      })
+      .catch(() => {
+        // non-blocking
+      });
     return () => {
       active = false;
     };
   }, [offer.id]);
 
   useEffect(() => {
+    const ctrl = new AbortController();
+    api
+      .getOfferCopyPrompt(offer.id, overrideCvId ?? undefined, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        setCopyPrompt(res);
+        if (!overrideCvId) {
+          setSuggestedCvId(res.resolved_cv_id || "");
+        }
+      })
+      .catch(() => {
+        // non-blocking
+      });
+    return () => ctrl.abort();
+  }, [offer.id, overrideCvId]);
+
+  const uploadedSlots = cvSlots.filter((s) => s.uploaded);
+  const activeCvId = overrideCvId ?? suggestedCvId ?? uploadedSlots[0]?.id ?? "";
+  const activeSlot =
+    uploadedSlots.find((s) => s.id === activeCvId) || uploadedSlots[0] || null;
+
+  useEffect(() => {
     if (!previewKind) return;
     const ctrl = new AbortController();
+    setPreviewData(null);
     setPreviewLoading(true);
     setPreviewError("");
     api
       .getOfferPreview(
         offer.id,
         previewKind,
-        previewKind === "cv" ? selectedCategory || undefined : undefined,
+        previewKind === "cv" ? activeSlot?.category || undefined : undefined,
         ctrl.signal,
+        previewKind === "cv" ? activeSlot?.id || undefined : undefined,
       )
       .then((res) => {
         if (!ctrl.signal.aborted) setPreviewData(res);
@@ -129,11 +143,7 @@ export function OfferLetterTab({
         if (!ctrl.signal.aborted) setPreviewLoading(false);
       });
     return () => ctrl.abort();
-  }, [offer.id, previewKind, selectedCategory, previewRefreshKey]);
-
-  const uploadedSlots = cvSlots.filter((s) => s.uploaded);
-  const activeSlot =
-    uploadedSlots.find((s) => s.category === selectedCategory) || uploadedSlots[0] || null;
+  }, [offer.id, previewKind, activeSlot?.id, activeSlot?.category, previewRefreshKey]);
 
   const isJobOffer =
     copyPrompt?.category === "job" ||
@@ -154,13 +164,13 @@ export function OfferLetterTab({
   const handleCleanClick = async () => {
     const trimmed = letterText.trim();
     if (trimmed.length >= 20) {
-      onCleanBridgeLetter(trimmed);
+      onCleanBridgeLetter(trimmed, activeSlot?.id);
       return;
     }
     try {
       const clip = (await navigator.clipboard.readText()).trim();
       if (clip.length >= 20) {
-        onCleanBridgeLetter(clip);
+        onCleanBridgeLetter(clip, activeSlot?.id);
         return;
       }
       onNotify("Presse-papiers trop court : colle ta lettre (Ctrl+V) dans le champ.", "info");
@@ -247,59 +257,20 @@ export function OfferLetterTab({
       <OfferCvSection
         uploadedSlots={uploadedSlots}
         activeSlot={activeSlot}
-        onSelectCategory={setSelectedCategory}
+        suggestedCvId={suggestedCvId}
+        onSelectCvId={(id) => setOverrideCvId(id)}
         onDownloadCvPdf={onDownloadCvPdf}
         onOpenCvPdf={onOpenCvPdf}
         onPreviewCv={() => setPreviewKind("cv")}
       />
 
-      {/* Bloc 2 : Copier l'offre pour ChatGPT / Claude / Gemini */}
-      <section className="rounded-md border border-hairline bg-canvas p-4 space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-sm font-semibold text-ink">
-            2. Adapter avec ton IA (ChatGPT / Claude / Gemini)
-          </span>
-          <Badge tone="neutral">0 € · sans clé</Badge>
-        </div>
-        <p className="text-xs text-ink-secondary">
-          Copie l&apos;offre nettoyée + une consigne courte, puis colle-la dans ton chat habituel en
-          glissant ton CV PDF.
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={!copyPrompt}
-            onClick={() => void handleCopyOfferPrompt()}
-          >
-            {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            {copiedPrompt ? "Offre copiée !" : "Copier l'offre + prompt IA"}
-          </Button>
-          {copyPrompt?.quick_links.map((link) => (
-            <a
-              key={link.id}
-              href={link.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => handleQuickChatClick(link.label, link.prefills)}
-              className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle"
-            >
-              {link.label}
-              <ExternalLink className="h-3 w-3 text-ink-muted" />
-            </a>
-          ))}
-        </div>
-        {copyPrompt ? (
-          <details className="rounded border border-hairline bg-surface p-2 text-xs">
-            <summary className="cursor-pointer font-medium text-ink-secondary">
-              Voir le texte copié
-            </summary>
-            <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] text-ink-secondary">
-              {copyPrompt.prompt}
-            </pre>
-          </details>
-        ) : null}
-      </section>
+      <OfferCopyPromptSection
+        copyPrompt={copyPrompt}
+        copiedPrompt={copiedPrompt}
+        activeCvName={activeSlot?.name || activeSlot?.label}
+        onCopyPrompt={() => void handleCopyOfferPrompt()}
+        onQuickChatClick={handleQuickChatClick}
+      />
 
       {/* Bloc 3 : Lettre de motivation + export PDF */}
       <section className="rounded-md border border-hairline bg-canvas p-4 space-y-3">
@@ -307,7 +278,12 @@ export function OfferLetterTab({
           <span className="text-sm font-semibold text-ink">3. Lettre de motivation (PDF 1 page)</span>
           <div className="flex flex-wrap gap-1.5">
             {aiEnabled ? (
-              <Button variant="primary" size="sm" disabled={busy} onClick={onEnhanceDirect}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={busy}
+                onClick={() => onEnhanceDirect(activeSlot?.id)}
+              >
                 <Wand2 className="h-3.5 w-3.5" />
                 {aiEnhancing ? "Rédaction IA…" : "Générer lettre (IA)"}
               </Button>
@@ -316,7 +292,12 @@ export function OfferLetterTab({
               <Check className="h-3.5 w-3.5" />
               Nettoyer &amp; vérifier
             </Button>
-            <Button variant="secondary" size="sm" disabled={busy} onClick={onGenerateDraft}>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy}
+              onClick={() => onGenerateDraft(activeSlot?.id)}
+            >
               <Sparkles className="h-3.5 w-3.5" />
               Brouillon auto
             </Button>
@@ -368,28 +349,34 @@ export function OfferLetterTab({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               variant="secondary"
               size="sm"
-              disabled={busy || (isLetterDirty && letterText.trim().length < 20)}
+              disabled={busy}
               onClick={() => void handleOpenPreviewLetter()}
             >
               <Eye className="h-3.5 w-3.5" />
               Aperçu PDF
             </Button>
-            {offer.has_kit || (isLetterDirty && letterText.trim().length >= 20) ? (
-              <>
-                <Button variant="secondary" size="sm" disabled={busy} onClick={onDownloadLetterPdf}>
-                  <Download className="h-3.5 w-3.5" />
-                  Télécharger PDF
-                </Button>
-                <Button variant="secondary" size="sm" disabled={busy} onClick={onOpenLetterPdf}>
-                  <FileText className="h-3.5 w-3.5" />
-                  Ouvrir PDF
-                </Button>
-              </>
-            ) : null}
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy || (!offer.has_kit && letterText.trim().length < 20)}
+              onClick={onDownloadLetterPdf}
+            >
+              <Download className="h-3.5 w-3.5" />
+              Télécharger PDF
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={busy || (!offer.has_kit && letterText.trim().length < 20)}
+              onClick={onOpenLetterPdf}
+            >
+              <FileText className="h-3.5 w-3.5" />
+              Ouvrir PDF
+            </Button>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <Button variant="ghost" size="sm" onClick={() => void handleCopyShortEmail()}>
@@ -418,7 +405,11 @@ export function OfferLetterTab({
 
       <OfferPreviewLightbox
         kind={previewKind}
-        title={previewKind === "cv" ? activeSlot?.label || "CV PDF" : "Lettre de motivation PDF"}
+        title={
+          previewKind === "cv"
+            ? activeSlot?.name || activeSlot?.label || "CV PDF"
+            : "Lettre de motivation PDF"
+        }
         loading={previewLoading}
         error={previewError}
         data={previewData}

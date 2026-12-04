@@ -216,9 +216,11 @@ def _register_kit_and_document_routes(
         dependencies=auth_dep,
         tags=["offers"],
     )
-    def get_offer_cv_pdf(offer_id: str, category: str | None = None) -> Any:
+    def get_offer_cv_pdf(
+        offer_id: str, category: str | None = None, cv_id: str | None = None
+    ) -> Any:
         try:
-            pdf_bytes, filename = service.get_offer_cv_pdf(offer_id, category=category)
+            pdf_bytes, filename = service.get_offer_cv_pdf(offer_id, category=category, cv_id=cv_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,
@@ -253,9 +255,9 @@ def _register_kit_and_document_routes(
         dependencies=auth_dep,
         tags=["offers", "kits"],
     )
-    def generate_offer_kit(offer_id: str, allow_ai: bool = True) -> Any:
+    def generate_offer_kit(offer_id: str, allow_ai: bool = True, cv_id: str | None = None) -> Any:
         try:
-            created, summary = service.generate_offer_kit(offer_id, allow_ai=allow_ai)
+            created, summary = service.generate_offer_kit(offer_id, allow_ai=allow_ai, cv_id=cv_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,
@@ -297,9 +299,10 @@ def _register_preview_routes(
         offer_id: str,
         kind: str,
         category: str | None = None,
+        cv_id: str | None = None,
     ) -> Any:
         try:
-            payload = service.get_offer_preview_png(offer_id, kind, category=category)
+            payload = service.get_offer_preview_png(offer_id, kind, category=category, cv_id=cv_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,

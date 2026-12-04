@@ -14,7 +14,10 @@ from career_copilot.ai.client import ai_status
 from career_copilot.ai.composer import compose_offer_with_ai
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import KitSummary
-from career_copilot.cv_vault import read_cv_text_for_offer, resolve_cv_for_offer
+from career_copilot.cv_vault import (
+    read_cv_text_for_offer,
+    resolve_cv_entry_for_offer,
+)
 from career_copilot.fs_privacy import (
     ensure_private_directory,
     protect_private_file,
@@ -107,6 +110,7 @@ def _generate_letter_files(
     kit_dir: Path,
     safe_id: str,
     allow_ai: bool = True,
+    cv_id: str | None = None,
 ) -> tuple[str, str, Path, str]:
     lettres_dir = data_dir / "lettres"
     ensure_private_directory(lettres_dir, trusted_root=data_dir)
@@ -148,7 +152,7 @@ def _generate_letter_files(
         and letter_text
         and ai_status(data_dir=data_dir)["enabled"]
     ):
-        cv_text = read_cv_text_for_offer(data_dir, offer)
+        cv_text = read_cv_text_for_offer(data_dir, offer, preferred_cv_id=cv_id)
         composed = compose_offer_with_ai(
             offer, cfg, letter_text, data_dir=data_dir, cv_text=cv_text
         )
@@ -217,6 +221,7 @@ def generate_offer_kit(
     offer_id: str,
     *,
     allow_ai: bool = True,
+    cv_id: str | None = None,
 ) -> tuple[bool, KitSummary]:
     """Prepare or refresh an offer's cover letter PDF and link the matching uploaded CV PDF."""
     row = offers_store.get(handle, offer_id)
@@ -227,6 +232,14 @@ def generate_offer_kit(
     created = kits_store.kit_for(handle, offer_id) is None
     prof_fp = _profile_fp(cfg)
     offer = _row_to_offer_obj(row)
+    clean_cv_id = (cv_id or "").strip() or None
+
+    try:
+        resolved_entry = resolve_cv_entry_for_offer(data_dir, offer, preferred_cv_id=clean_cv_id)
+    except ValueError as exc:
+        raise ApiServiceError(400, str(exc), code="invalid_cv_id") from exc
+    if clean_cv_id and resolved_entry is None:
+        raise ApiServiceError(404, "CV introuvable dans le coffre.", code="cv_not_found")
 
     kits_root = kits_root_dir(data_dir).resolve()
     ensure_private_directory(kits_root, trusted_root=data_dir)
@@ -244,17 +257,19 @@ def generate_offer_kit(
         kit_dir=kit_dir,
         safe_id=safe_id,
         allow_ai=allow_ai,
+        cv_id=clean_cv_id,
     )
 
-    resolved_cv = resolve_cv_for_offer(data_dir, offer)
-    cv_category = resolved_cv[0] if resolved_cv else ""
-    cv_stored = resolved_cv[1] if resolved_cv else None
+    cv_category = str(resolved_entry["category"]) if resolved_entry else ""
+    cv_id_used = str(resolved_entry["id"]) if resolved_entry else ""
+    cv_stored = Path(resolved_entry["pdf_path"]) if resolved_entry else None
 
     dossier_path = kit_dir / "dossier.json"
     dossier_payload = {
         "offer_id": offer.id,
         "url_key": url_key(letter_url),
         "subject": subject,
+        "cv_id": cv_id_used,
         "cv_category": cv_category,
         "letter_text_sha256": hashlib.sha256(letter_text.encode("utf-8")).hexdigest(),
         "files": {
@@ -312,23 +327,33 @@ def sync_kit_after_letter_update(
     stored_letter: Path,
     dossier_path: Path,
     existing_dossier: dict[str, Any],
+    cv_id: str | None = None,
 ) -> None:
     """Ensure a kit row and dossier.json exist and stay synced after a letter save."""
     kit = kits_store.kit_for(handle, offer_id)
+    clean_cv_id = (cv_id or "").strip() or None
     cv_p = Path(str(kit["cv_path"])) if (kit and kit.get("cv_path")) else None
-    if not (cv_p and cv_p.is_file() and not cv_p.is_symlink()):
-        resolved_cv = resolve_cv_for_offer(data_dir, _row_to_offer_obj(row))
-        cv_p = resolved_cv[1] if resolved_cv else None
-    existing_dossier.update(
-        {
-            "offer_id": offer_id,
-            "url_key": lkey,
-            "subject": subject,
-            "letter_text_sha256": hashlib.sha256(letter_text.encode("utf-8")).hexdigest(),
-            "files": {"letter": str(stored_letter), "cv": str(cv_p or "")},
-            "prepared_at": now_iso(),
-        }
-    )
+    resolved_entry: dict[str, Any] | None = None
+    if clean_cv_id or not (cv_p and cv_p.is_file() and not cv_p.is_symlink()):
+        resolved_entry = resolve_cv_entry_for_offer(
+            data_dir, _row_to_offer_obj(row), preferred_cv_id=clean_cv_id
+        )
+        cv_p = Path(resolved_entry["pdf_path"]) if resolved_entry else None
+    dossier_updates: dict[str, Any] = {
+        "offer_id": offer_id,
+        "url_key": lkey,
+        "subject": subject,
+        "letter_text_sha256": hashlib.sha256(letter_text.encode("utf-8")).hexdigest(),
+        "files": {"letter": str(stored_letter), "cv": str(cv_p or "")},
+        "prepared_at": now_iso(),
+    }
+    if resolved_entry is not None:
+        dossier_updates["cv_id"] = str(resolved_entry["id"])
+        dossier_updates["cv_category"] = str(resolved_entry["category"])
+    elif cv_p is None:
+        dossier_updates["cv_id"] = ""
+        dossier_updates["cv_category"] = ""
+    existing_dossier.update(dossier_updates)
     write_private_text(
         dossier_path,
         json.dumps(existing_dossier, ensure_ascii=False, indent=2),
