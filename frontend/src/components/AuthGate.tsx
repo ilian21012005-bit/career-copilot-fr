@@ -2,6 +2,15 @@ import { useState, type FormEvent } from "react";
 import { KeyRound, ShieldCheck, Terminal } from "lucide-react";
 import { Button, ErrorBanner } from "./UiPrimitives";
 
+function defaultTokenPathHint(): string {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+  if (/Windows/i.test(ua)) return "%LOCALAPPDATA%\\career-copilot-fr\\career-copilot-token";
+  if (/Macintosh|Mac OS/i.test(ua)) {
+    return "~/Library/Application Support/career-copilot-fr/career-copilot-token";
+  }
+  return "~/.local/share/career-copilot-fr/career-copilot-token";
+}
+
 export function AuthGate({
   onSubmitToken,
   busy,
@@ -12,6 +21,7 @@ export function AuthGate({
   error: string;
 }) {
   const [tokenInput, setTokenInput] = useState("");
+  const tokenHint = defaultTokenPathHint();
 
   const handleSubmit = (ev: FormEvent) => {
     ev.preventDefault();
@@ -41,7 +51,7 @@ export function AuthGate({
           <p>career-copilot start</p>
           <p className="font-sans text-[11px] text-ink-muted">
             Ou copie ta clé stockée localement dans{" "}
-            <code className="font-mono">~/.local/share/career-copilot-fr/career-copilot-token</code>{" "}
+            <code className="font-mono">{tokenHint}</code>{" "}
             (Docker :{" "}
             <code className="font-mono">docker compose exec career-copilot cat /data/career-copilot-token</code>
             ).

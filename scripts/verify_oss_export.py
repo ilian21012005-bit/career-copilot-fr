@@ -76,28 +76,21 @@ def _is_env_secret_name(name: str) -> bool:
     return name != ".env.example" and (name == ".env" or name.startswith(".env."))
 
 
-_ALLOWED_PWA_ICON_NAMES: frozenset[str] = frozenset(
-    {"apple-touch-icon.png", "icon-192.png", "icon-512.png"}
-)
+_ALLOWED_PWA = frozenset({"apple-touch-icon.png", "icon-192.png", "icon-512.png"})
 
 
 def _is_allowed_image_asset(relative: Path) -> bool:
-    parts = relative.parts
+    p = relative.parts
+    if len(p) == 2 and p[0] == "extension" and p[1].startswith("icon-") and p[1].endswith(".png"):
+        return True
     if (
-        len(parts) == 2
-        and parts[0] == "extension"
-        and parts[1].startswith("icon-")
-        and parts[1].endswith(".png")
+        p[:-1] in {("frontend", "public"), ("src", "career_copilot", "web", "static")}
+        and p[-1] in _ALLOWED_PWA
     ):
         return True
-    if parts in {("frontend", "public", name) for name in _ALLOWED_PWA_ICON_NAMES} or parts in {
-        ("src", "career_copilot", "web", "static", name) for name in _ALLOWED_PWA_ICON_NAMES
-    }:
-        return True
     return (
-        len(parts) == 3
-        and parts[0] == "docs"
-        and parts[1] == "screenshots"
+        len(p) == 3
+        and p[:2] == ("docs", "screenshots")
         and relative.suffix.lower() in {".png", ".webp"}
     )
 
@@ -121,14 +114,23 @@ def _should_exclude(relative: Path) -> bool:
 def stage_export(source_root: Path, dest_root: Path) -> int:
     """Copy a clean standalone OSS export from `source_root` into `dest_root`."""
     copied = 0
-    for path in sorted(source_root.rglob("*")):
-        relative = path.relative_to(source_root)
-        if _should_exclude(relative) or path.is_symlink() or not path.is_file():
-            continue
-        target = dest_root / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(path, target, follow_symlinks=False)
-        copied += 1
+    for cur_root, dirnames, filenames in os.walk(source_root):
+        cur_path = Path(cur_root)
+        rel_dir = cur_path.relative_to(source_root)
+        dirnames[:] = sorted(
+            d
+            for d in dirnames
+            if not _should_exclude(rel_dir / d) and not (cur_path / d).is_symlink()
+        )
+        for fname in sorted(filenames):
+            path = cur_path / fname
+            relative = rel_dir / fname
+            if _should_exclude(relative) or path.is_symlink() or not path.is_file():
+                continue
+            target = dest_root / relative
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(path, target, follow_symlinks=False)
+            copied += 1
     return copied
 
 
@@ -136,18 +138,19 @@ def _scan_text_content(relative: Path, text: str) -> list[str]:
     findings: list[str] = []
     if relative == _SELF_SCRIPT_REL:
         return findings
+    rel_str = relative.as_posix()
     for match in _MACHINE_PATH_RE.findall(text):
-        findings.append(f"chemin machine personnel ({match}) : {relative}")
+        findings.append(f"chemin machine personnel ({match}) : {rel_str}")
     for pattern, label in _COUPLING_PATTERNS:
         if pattern.search(text):
-            findings.append(f"{label} : {relative}")
+            findings.append(f"{label} : {rel_str}")
     if _PRIVATE_KEY_RE.search(text):
-        findings.append(f"clé privée détectée : {relative}")
+        findings.append(f"clé privée détectée : {rel_str}")
     for pattern, label in _SECRET_PATTERNS:
         if pattern.search(text):
-            findings.append(f"{label} détecté : {relative}")
+            findings.append(f"{label} détecté : {rel_str}")
     for match in _PERSONAL_EMAIL_RE.findall(text):
-        findings.append(f"adresse email personnelle ({match}) : {relative}")
+        findings.append(f"adresse email personnelle ({match}) : {rel_str}")
     for raw_phone in _FR_MOBILE_RE.findall(text):
         digits = re.sub(r"\D", "", raw_phone)
         if digits.startswith("33") and len(digits) == 11:
@@ -155,7 +158,7 @@ def _scan_text_content(relative: Path, text: str) -> list[str]:
         elif digits.startswith("0033") and len(digits) == 13:
             digits = "0" + digits[4:]
         if digits not in _SYNTHETIC_PHONE_DIGITS:
-            findings.append(f"numéro de téléphone personnel ({raw_phone}) : {relative}")
+            findings.append(f"numéro de téléphone personnel ({raw_phone}) : {rel_str}")
     return findings
 
 
@@ -171,28 +174,29 @@ def scan_tree(root: Path) -> list[str]:
     }
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
+        rel_str = relative.as_posix()
         if path.is_symlink():
-            findings.append(f"lien symbolique interdit : {relative}")
+            findings.append(f"lien symbolique interdit : {rel_str}")
             continue
         if not path.is_file():
             continue
         name = path.name
         if relative.parts[0] in EXCLUDED_TOP_DIRS:
-            findings.append(f"répertoire exclu présent : {relative}")
+            findings.append(f"répertoire exclu présent : {rel_str}")
         if any(part.endswith(".egg-info") for part in relative.parts):
-            findings.append(f"métadonnées egg-info présentes : {relative}")
+            findings.append(f"métadonnées egg-info présentes : {rel_str}")
         if relative.parts[:2] == ("bot", "data"):
-            findings.append(f"répertoire runtime bot/data présent : {relative}")
+            findings.append(f"répertoire runtime bot/data présent : {rel_str}")
         if _is_env_secret_name(name):
-            findings.append(f"fichier d'environnement interdit : {relative}")
+            findings.append(f"fichier d'environnement interdit : {rel_str}")
         if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_allowed_image_asset(relative):
-            findings.append(f"extension interdite : {relative}")
+            findings.append(f"extension interdite : {rel_str}")
         if name in forbidden_names:
-            findings.append(f"fichier interdit présent : {relative}")
+            findings.append(f"fichier interdit présent : {rel_str}")
         try:
             text = path.read_bytes().decode("utf-8", errors="ignore")
         except OSError as exc:
-            findings.append(f"fichier illisible ({type(exc).__name__}) : {relative}")
+            findings.append(f"fichier illisible ({type(exc).__name__}) : {rel_str}")
             continue
         findings.extend(_scan_text_content(relative, text))
     return findings
@@ -203,23 +207,34 @@ def run_staged_tests(
 ) -> tuple[bool, str]:
     """Run `tests/` against the staged standalone export in an isolated environment."""
     exe = python_executable or sys.executable
-    env = {
-        "PATH": os.environ.get("PATH", ""),
-        "HOME": str(staged_root),
-        "PYTHONPATH": str(staged_root / "src"),
-        "DISABLE_AI": "1",
-        "AI_ENABLED": "0",
-        "AUTOPILOT_SEND": "0",
-        "STANDALONE_CAREER_MODE": "1",
-    }
+    iso_home, iso_tmp = staged_root.parent / "iso-home", staged_root.parent / "iso-tmp"
+    iso_home.mkdir(parents=True, exist_ok=True)
+    iso_tmp.mkdir(parents=True, exist_ok=True)
+    win_keys = ("PATH", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "OS")
+    env = {k: v for k in win_keys if (v := os.environ.get(k))}
+    env.update(dict.fromkeys(("HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"), str(iso_home)))
+    env.update(dict.fromkeys(("TEMP", "TMP"), str(iso_tmp)))
+    env.update(
+        {
+            "PYTHONPATH": str(staged_root / "src"),
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+            "DISABLE_AI": "1",
+            "AI_ENABLED": "0",
+            "AUTOPILOT_SEND": "0",
+            "STANDALONE_CAREER_MODE": "1",
+        }
+    )
     proc = subprocess.run(  # noqa: S603
         [exe, "-m", "unittest", "discover", "-s", "tests", "-t", ".", "-q"],
         cwd=staged_root,
         env=env,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         check=False,
-        timeout=120,
+        timeout=240,
     )
     return proc.returncode == 0, (proc.stdout + "\n" + proc.stderr).strip()
 

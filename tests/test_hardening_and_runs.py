@@ -228,7 +228,7 @@ class FranceTravailAndStandaloneDaemonTest(unittest.TestCase):
 
         norm = validate_and_normalize_profile_payload(build_example_profile_v2())
         cfg = build_config_from_normalized(
-            norm, path=Path("/tmp/p.json"), configured=True, source_version=2
+            norm, path=Path(tempfile.gettempdir()) / "p.json", configured=True, source_version=2
         )
         calls: list[str] = []
 

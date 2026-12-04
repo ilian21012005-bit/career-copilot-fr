@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import http.client
+import importlib
 import ipaddress
 import json
 import socket
@@ -138,6 +139,17 @@ def _read_bounded_body(
     return b"".join(chunks)
 
 
+def _build_ssl_context() -> ssl.SSLContext:
+    ctx = ssl.create_default_context()
+    if ctx.cert_store_stats().get("x509_ca", 0) == 0:
+        try:
+            certifi = importlib.import_module("certifi")
+            ctx.load_verify_locations(cafile=certifi.where())
+        except (ImportError, OSError):
+            pass
+    return ctx
+
+
 def fetch(
     url: str,
     *,
@@ -169,7 +181,7 @@ def fetch(
         try:
             connection.sock = connect_public(host, port, remaining)
             if scheme == "https":
-                connection.sock = ssl.create_default_context().wrap_socket(
+                connection.sock = _build_ssl_context().wrap_socket(
                     connection.sock, server_hostname=host
                 )
             if current_body is None:

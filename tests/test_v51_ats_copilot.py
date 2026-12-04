@@ -114,6 +114,7 @@ class V51CopilotApiAndExtensionTest(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
+        self.client.close()
         self._tmp.cleanup()
 
     def test_copilot_profile_endpoint_requires_auth_and_splits_identity(self) -> None:

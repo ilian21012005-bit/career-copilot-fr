@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 import unittest
@@ -111,7 +112,14 @@ class V61AuditHardeningTest(unittest.TestCase):
 
             secret_outside = root / "outside.txt"
             secret_outside.write_text("do-not-copy", encoding="utf-8")
-            (src / "cvs" / "evil.pdf").symlink_to(secret_outside)
+            symlink_created = True
+            try:
+                (src / "cvs" / "evil.pdf").symlink_to(secret_outside)
+            except OSError as exc:
+                if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                    symlink_created = False
+                else:
+                    raise
 
             res = migrate_data_directory(src, dst)
             self.assertTrue(res["ok"])
@@ -121,10 +129,12 @@ class V61AuditHardeningTest(unittest.TestCase):
             self.assertTrue((dst / "runtime-settings.json").is_file())
             self.assertTrue((dst / "cvs" / "stage.pdf").is_file())
             self.assertTrue((dst / "interviews" / "demo-1.md").is_file())
-            self.assertFalse((dst / "cvs" / "evil.pdf").exists())
+            if symlink_created:
+                self.assertFalse((dst / "cvs" / "evil.pdf").exists())
 
-            cvs_mode = stat.S_IMODE((dst / "cvs" / "stage.pdf").stat().st_mode)
-            self.assertEqual(cvs_mode, 0o600)
+            if os.name != "nt":
+                cvs_mode = stat.S_IMODE((dst / "cvs" / "stage.pdf").stat().st_mode)
+                self.assertEqual(cvs_mode, 0o600)
 
     def test_copilot_profile_exposes_portfolio_url_and_default_radar_prepare_kits_false(
         self,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -108,7 +109,14 @@ class VerifyOssExportTest(unittest.TestCase):
                 "-----BEGIN " + "RSA PRIVATE KEY-----\n", encoding="utf-8"
             )
             (root / ".env").write_text("TOKEN=abc\n", encoding="utf-8")
-            (root / "link.txt").symlink_to(root / "leak_pii.txt")
+            symlink_created = True
+            try:
+                (root / "link.txt").symlink_to(root / "leak_pii.txt")
+            except OSError as exc:
+                if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                    symlink_created = False
+                else:
+                    raise
 
             findings = self.verifier.scan_tree(root)
             joined = "\n".join(findings)
@@ -119,7 +127,8 @@ class VerifyOssExportTest(unittest.TestCase):
             self.assertIn("numéro de téléphone personnel", joined)
             self.assertIn("clé privée détectée", joined)
             self.assertIn("fichier d'environnement interdit", joined)
-            self.assertIn("lien symbolique interdit", joined)
+            if symlink_created:
+                self.assertIn("lien symbolique interdit", joined)
 
     def test_scan_tree_allows_synthetic_examples_and_mail_hosts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

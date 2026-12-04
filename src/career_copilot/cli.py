@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import os
 import sqlite3
@@ -238,7 +239,16 @@ def _run_discover(
     }
 
 
+def _configure_win_stdio() -> None:
+    if sys.platform != "win32":
+        return
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    _configure_win_stdio()
     args = _build_parser().parse_args(argv)
     if args.command == "daemon":
         return _run_daemon(args)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 import sqlite3
 import threading
@@ -69,7 +70,7 @@ class DatabaseHandle:
     db_path_getter: Callable[[], Path]
     data_dir_getter: Callable[[], Path] | None = None
     connect_fn: Callable[[], sqlite3.Connection] | None = None
-    init_done: set[tuple[str, int]] = field(default_factory=set)
+    init_done: set[tuple[str, int, int]] = field(default_factory=set)
     _init_lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
     @classmethod
@@ -134,18 +135,21 @@ class DatabaseHandle:
             self.init_done.clear()
 
     def init(self) -> None:
-        """Apply versioned schema migrations once per (resolved_path, inode)."""
+        """Apply versioned schema migrations once per (resolved_path, inode, ctime)."""
         path = self.db_path
         resolved = str(path.resolve())
+        norm_path = resolved.lower() if os.name == "nt" else resolved
         with self._init_lock:
             if path.exists():
                 try:
-                    key = (resolved, path.stat().st_ino)
-                    if key in self.init_done:
+                    st = path.stat()
+                    if st.st_ino != 0 and (norm_path, st.st_ino, st.st_ctime_ns) in self.init_done:
                         return
                 except OSError:
                     pass
             with self.db() as conn:
                 run_migrations(conn)
             with suppress(OSError):
-                self.init_done.add((resolved, path.stat().st_ino))
+                st = path.stat()
+                if st.st_ino != 0:
+                    self.init_done.add((norm_path, st.st_ino, st.st_ctime_ns))

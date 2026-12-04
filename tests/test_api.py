@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -415,7 +416,12 @@ class CareerApiContractTest(unittest.TestCase):
         outside = Path(self.tmp.name) / "outside.pdf"
         outside.write_bytes(b"%PDF-1.4\nsecret")
         vault_stage.unlink()
-        vault_stage.symlink_to(outside)
+        try:
+            vault_stage.symlink_to(outside)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                return
+            raise
         with self.assertRaises(_StubHTTPException) as traversal_cv:
             self.stub.routes[("GET", "/api/v1/offers/{offer_id}/cv.pdf")]("offer-101")
         self.assertEqual(traversal_cv.exception.status_code, 404)
@@ -426,13 +432,20 @@ class CareerApiContractTest(unittest.TestCase):
         outside_dossier = Path(self.tmp.name) / "outside_dossier.json"
         outside_dossier.write_text('{"secret": true}', encoding="utf-8")
         sym_letter = self.data_dir / "sym_letter.pdf"
-        sym_letter.symlink_to(outside_cv)
+        letter_target = sym_letter
+        try:
+            sym_letter.symlink_to(outside_cv)
+        except OSError as exc:
+            if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                letter_target = outside_cv
+            else:
+                raise
 
         kits_store.save_kit(
             self.service.handle,
             "offer-101",
             "Kit confiné",
-            sym_letter,
+            letter_target,
             outside_cv,
             outside_dossier,
         )

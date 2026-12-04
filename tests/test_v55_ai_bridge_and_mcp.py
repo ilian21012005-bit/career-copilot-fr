@@ -310,7 +310,8 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         self.assertIn("mistral-medium-latest", models1)
         cache_file = self.data_dir / "ai-models-cache.json"
         self.assertTrue(cache_file.exists())
-        self.assertEqual(cache_file.stat().st_mode & 0o777, 0o600)
+        if os.name != "nt":
+            self.assertEqual(cache_file.stat().st_mode & 0o777, 0o600)
 
         # Gemini `models/` stripping + non-chat filtering + Anthropic discovery
         gem_cfg = {

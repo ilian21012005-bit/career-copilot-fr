@@ -90,7 +90,8 @@ class V54Wave3ReleaseTest(unittest.TestCase):
                 self.assertTrue(prep["questions_for_recruiter"])
                 iv_files = list((self.data_dir / "interviews").glob("*.json"))
                 self.assertEqual(len(iv_files), 1)
-                self.assertEqual(iv_files[0].stat().st_mode & 0o777, 0o600)
+                if os.name != "nt":
+                    self.assertEqual(iv_files[0].stat().st_mode & 0o777, 0o600)
 
                 dossier_res = client.get("/api/v1/offers/iv-offer-1/dossier", headers=headers)
                 self.assertEqual(dossier_res.status_code, 200)

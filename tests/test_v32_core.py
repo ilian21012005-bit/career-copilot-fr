@@ -156,6 +156,7 @@ class DiscoveryApiV1Test(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
+        self.client.close()
         self._tmp.cleanup()
 
     def test_sources_excludes_workday_and_blocks_lba_in_commercial_mode(self) -> None:

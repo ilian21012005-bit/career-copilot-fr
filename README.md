@@ -21,9 +21,17 @@ Copilote open source, **100 % local** et **zero-PII** pour trouver, trier, prép
 
 ---
 
-## Démarrage rapide (1 commande)
+## Démarrage rapide (Linux, macOS, Windows)
 
 ### 1. Sans cloner (recommandé : `uvx` / Python 3.12+)
+
+Installer [`uv`](https://docs.astral.sh/uv/) si besoin :
+
+- **Linux** : `curl -LsSf https://astral.sh/uv/install.sh | sh`
+- **macOS** : `brew install uv` (ou `curl -LsSf https://astral.sh/uv/install.sh | sh`)
+- **Windows (PowerShell)** : `irm https://astral.sh/uv/install.ps1 | iex`
+
+Puis sur **les 3 OS** (terminal Bash, Zsh ou PowerShell) :
 
 ```bash
 # Essayer instantanément avec un bac à sable fictif (offres, CV démo, lettres PDF)
@@ -32,6 +40,11 @@ uvx career-copilot-fr demo
 # Ou démarrer ton espace personnel privé (127.0.0.1:8765 + ouverture navigateur)
 uvx career-copilot-fr start
 ```
+
+> **Emplacement du coffre local (`CAREER_COPILOT_DATA_DIR` pour le personnaliser)** :  
+> - **Linux** : `~/.local/share/career-copilot-fr` (ou `$XDG_DATA_HOME/career-copilot-fr`)  
+> - **macOS** : `~/Library/Application Support/career-copilot-fr`  
+> - **Windows** : `%LOCALAPPDATA%\career-copilot-fr`
 
 ### 2. Depuis le code source (`uv`)
 
@@ -46,7 +59,8 @@ uv run career-copilot start
 ```
 
 > **Alternative PyPI** : `pip install career-copilot-fr` puis `career-copilot demo` / `career-copilot start`.  
-> **Aperçu miniature PNG des PDF (optionnel)** : installer `poppler-utils` (`pdftoppm`) ; le téléchargement PDF reste disponible dans tous les cas.
+> **Aperçu miniature PNG des CV uploadés (optionnel)** : `poppler-utils` sur Linux, `brew install poppler` sur macOS ; optionnel sous Windows (téléchargement PDF et lettres Typst fonctionnent sans rien installer).  
+> **Note Windows ARM64** : `typst` ne publie pas encore de wheel `win_arm64` — utilise Python x64 via émulation ou Docker Desktop.
 
 ### 3. Docker durci (`read_only`, non-root)
 

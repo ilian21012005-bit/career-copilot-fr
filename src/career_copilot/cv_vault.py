@@ -99,7 +99,7 @@ def _write_manifest(data_dir: Path, manifest: dict[str, dict[str, Any]]) -> None
 
 
 def _safe_download_name(raw_name: str, category: str) -> str:
-    stem = Path(str(raw_name or "")).name.strip()
+    stem = Path(str(raw_name or "").replace("\\", "/")).name.strip()
     cleaned = _SAFE_FILENAME_RE.sub("-", stem).strip(".-")
     if not cleaned:
         return f"CV-{category}.pdf"

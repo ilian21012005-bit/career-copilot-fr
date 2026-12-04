@@ -39,9 +39,17 @@ def build_subprocess_daily_runner(
         env = {
             **os.environ,
             "STANDALONE_CAREER_MODE": os.environ.get("STANDALONE_CAREER_MODE", "1"),
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
         }
         proc = subprocess.Popen(  # noqa: S603
-            cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
         )
         if proc_tracker is not None:
             proc_tracker.register(proc)

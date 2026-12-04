@@ -29,6 +29,7 @@ class V41FeaturesTest(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
+        self.client.close()
         self._tmp.cleanup()
 
     def test_setup_roundtrips_experiences_projects_and_zone_km(self) -> None:

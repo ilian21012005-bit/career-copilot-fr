@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import contextlib
 import datetime
 import json
 import os
@@ -19,7 +18,12 @@ from typing import Any
 from career_copilot.api.runs_service import DEFAULT_RUN_TIMEOUT_SECONDS, ApiServiceError
 from career_copilot.api.schemas import DailyRunTriggerRequest
 from career_copilot.api.service import CareerApiService
-from career_copilot.fs_privacy import ensure_private_directory, write_private_text
+from career_copilot.fs_privacy import (
+    acquire_file_lock,
+    ensure_private_directory,
+    release_file_lock,
+    write_private_text,
+)
 from career_copilot.paths import default_data_dir, last_run_state_path
 from career_copilot.sources.catalog import run_discovery_scan
 from career_copilot.store import now_iso
@@ -112,37 +116,11 @@ def _mark_slot_done(data_dir: Path, day: datetime.date, slot: str) -> None:
 
 
 def _acquire_lock(data_dir: Path) -> Any:
-    ensure_private_directory(data_dir, trusted_root=data_dir)
-    lock_path = data_dir / "daemon.lock"
-    if lock_path.is_symlink():
-        raise ValueError("Fichier de verrou daemon symbolique interdit")
-    flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-    lock_fd = os.open(lock_path, flags, 0o600)
-    if os.name != "nt":
-        os.fchmod(lock_fd, 0o600)
-    lock_fh = os.fdopen(lock_fd, "w+", encoding="utf-8")
-    try:
-        import fcntl
-
-        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except ImportError:
-        return lock_fh
-    except BlockingIOError:
-        lock_fh.close()
-        return None
-    return lock_fh
+    return acquire_file_lock(data_dir / "daemon.lock", trusted_root=data_dir)
 
 
 def _release_lock(lock_fh: Any) -> None:
-    try:
-        import fcntl
-
-        with contextlib.suppress(OSError):
-            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
-    except ImportError:
-        pass
-    finally:
-        lock_fh.close()
+    release_file_lock(lock_fh)
 
 
 def _record_last_run(data_dir: Path, summary: dict[str, Any]) -> None:
@@ -290,7 +268,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--data-dir",
         type=Path,
         default=None,
-        help="Répertoire de données local (défaut : CAREER_COPILOT_DATA_DIR ou ./data).",
+        help="Répertoire de données local (défaut : CAREER_COPILOT_DATA_DIR ou dossier utilisateur).",
     )
     parser.add_argument(
         "--prepare-kits",
@@ -346,6 +324,27 @@ def _run_continuous_loop(
         run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
 
 
+def _install_signal_handlers(
+    active_stop_event: threading.Event,
+) -> list[tuple[int, Any]]:
+    if threading.current_thread() is not threading.main_thread():
+        return []
+    sigs: list[int] = [signal.SIGINT, signal.SIGTERM]
+    sigbreak = getattr(signal, "SIGBREAK", None)
+    if sigbreak is not None:
+        sigs.append(sigbreak)
+    prev = [(sig, signal.getsignal(sig)) for sig in sigs]
+
+    def _on_signal(signum: int, _frame: Any) -> None:
+        sig_name = signal.Signals(signum).name
+        print(f"\n[career-copilot-daemon] Signal {sig_name} reçu, arrêt propre.", flush=True)
+        active_stop_event.set()
+
+    for sig in sigs:
+        signal.signal(sig, _on_signal)
+    return prev
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -365,18 +364,7 @@ def main(
         return 1
 
     active_stop_event = stop_event if stop_event is not None else threading.Event()
-    in_main_thread = threading.current_thread() is threading.main_thread()
-    prev_sigint = signal.getsignal(signal.SIGINT) if in_main_thread else None
-    prev_sigterm = signal.getsignal(signal.SIGTERM) if in_main_thread else None
-
-    def _on_signal(signum: int, _frame: Any) -> None:
-        sig_name = signal.Signals(signum).name
-        print(f"\n[career-copilot-daemon] Signal {sig_name} reçu, arrêt propre.", flush=True)
-        active_stop_event.set()
-
-    if in_main_thread:
-        signal.signal(signal.SIGINT, _on_signal)
-        signal.signal(signal.SIGTERM, _on_signal)
+    prev_signals = _install_signal_handlers(active_stop_event)
 
     try:
         if args.once:
@@ -437,9 +425,8 @@ def main(
                 cooldown_seconds=cooldown,
             )
     finally:
-        if in_main_thread and prev_sigint is not None and prev_sigterm is not None:
-            signal.signal(signal.SIGINT, prev_sigint)
-            signal.signal(signal.SIGTERM, prev_sigterm)
+        for sig, handler in prev_signals:
+            signal.signal(sig, handler)
         _release_lock(lock_fh)
     return 0
 

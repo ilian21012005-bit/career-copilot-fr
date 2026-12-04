@@ -108,6 +108,7 @@ class V5ApiPwaAndRadarTest(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def tearDown(self) -> None:
+        self.client.close()
         self._tmp.cleanup()
 
     def test_settings_and_radar_endpoints_never_leak_secrets_and_never_auto_submit(self) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import re
 import threading
@@ -77,16 +78,16 @@ def _normalize_payload(obj: Any, *, key: str = "") -> Any:
 
 
 def count_pdf_pages(pdf_path: Path) -> int:
-    """Count pages in a PDF file using ``pypdf``."""
+    """Count pages in a PDF file using ``pypdf`` without holding an open descriptor."""
     pypdf = importlib.import_module("pypdf")
-    reader = pypdf.PdfReader(str(pdf_path))
+    reader = pypdf.PdfReader(io.BytesIO(pdf_path.read_bytes()))
     return len(reader.pages)
 
 
 def extract_pdf_text(pdf_path: Path) -> str:
-    """Extract readable text from a PDF file using ``pypdf``."""
+    """Extract readable text from a PDF file using ``pypdf`` without holding an open descriptor."""
     pypdf = importlib.import_module("pypdf")
-    reader = pypdf.PdfReader(str(pdf_path))
+    reader = pypdf.PdfReader(io.BytesIO(pdf_path.read_bytes()))
     return "\n".join(page.extract_text() or "" for page in reader.pages).strip()
 
 
@@ -236,18 +237,20 @@ def compile_letter_pdf_typst(
     pdf_bytes = _typst_compile_letter(payload, fmt="pdf")
     if not isinstance(pdf_bytes, (bytes, bytearray)) or not bytes(pdf_bytes).startswith(b"%PDF"):
         raise RuntimeError("La compilation Typst n'a pas produit un PDF valide.")
-    write_private_bytes(dest_pdf, bytes(pdf_bytes), trusted_root=trusted_root)
 
-    pages = count_pdf_pages(dest_pdf)
+    pypdf = importlib.import_module("pypdf")
+    final_bytes = bytes(pdf_bytes)
+    pages = len(pypdf.PdfReader(io.BytesIO(final_bytes)).pages)
     used_density = "standard"
     if pages > 1:
         compact_bytes = _typst_compile_letter({**payload, "density": "compact"}, fmt="pdf")
         if isinstance(compact_bytes, (bytes, bytearray)) and bytes(compact_bytes).startswith(
             b"%PDF"
         ):
-            write_private_bytes(dest_pdf, bytes(compact_bytes), trusted_root=trusted_root)
-            pages = count_pdf_pages(dest_pdf)
+            final_bytes = bytes(compact_bytes)
+            pages = len(pypdf.PdfReader(io.BytesIO(final_bytes)).pages)
             used_density = "compact"
+    write_private_bytes(dest_pdf, final_bytes, trusted_root=trusted_root)
     return {"pdf": str(dest_pdf), "pages": pages, "density": used_density}
 
 

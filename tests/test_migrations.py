@@ -40,7 +40,12 @@ class MigrationsTest(unittest.TestCase):
             real_db = Path(tmp) / "real.db"
             real_db.write_bytes(b"")
             link_db = Path(tmp) / "link.db"
-            link_db.symlink_to(real_db)
+            try:
+                link_db.symlink_to(real_db)
+            except OSError as exc:
+                if os.name == "nt" and getattr(exc, "winerror", None) == 1314:
+                    self.skipTest("Création de symlink non privilégiée indisponible sous Windows")
+                raise
             with self.assertRaises(ValueError):
                 open_wal_connection(link_db)
 

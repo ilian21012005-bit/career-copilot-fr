@@ -351,9 +351,12 @@ class V54Wave1HardeningTest(unittest.TestCase):
         # fs_privacy enforces 0700 even on pre-existing dirs when trusted_root=None
         existing_dir = self.data_dir / "tight_dir"
         existing_dir.mkdir(mode=0o755)
-        existing_dir.chmod(0o755)
+        if os.name != "nt":
+            existing_dir.chmod(0o755)
         ensure_private_directory(existing_dir)
-        self.assertEqual(existing_dir.stat().st_mode & 0o777, 0o700)
+        self.assertTrue(existing_dir.is_dir())
+        if os.name != "nt":
+            self.assertEqual(existing_dir.stat().st_mode & 0o777, 0o700)
 
         # RGPD purge removes interviews/, .env, and runtime-settings.json
         iv_dir = self.data_dir / "interviews"

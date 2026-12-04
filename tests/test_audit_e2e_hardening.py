@@ -274,15 +274,25 @@ class AuditE2EHardeningTest(unittest.TestCase):
         db_dir = self.data_dir / "db-sub"
         db_dir.mkdir(mode=0o700)
         db_path = db_dir / "career-copilot.db"
-        Path(f"{db_path}-wal").symlink_to(outside)
-        with self.assertRaises(ValueError):
-            open_wal_connection(db_path)
+        try:
+            Path(f"{db_path}-wal").symlink_to(outside)
+        except OSError as exc:
+            if not (os.name == "nt" and getattr(exc, "winerror", None) == 1314):
+                raise
+        else:
+            with self.assertRaises(ValueError):
+                open_wal_connection(db_path)
 
         lock_dir = self.data_dir / "lock-sub"
         lock_dir.mkdir(mode=0o700)
-        (lock_dir / "daemon.lock").symlink_to(outside)
-        with self.assertRaises(ValueError):
-            _acquire_lock(lock_dir)
+        try:
+            (lock_dir / "daemon.lock").symlink_to(outside)
+        except OSError as exc:
+            if not (os.name == "nt" and getattr(exc, "winerror", None) == 1314):
+                raise
+        else:
+            with self.assertRaises(ValueError):
+                _acquire_lock(lock_dir)
 
         purge_dir = self.data_dir / "purge-sub"
         purge_dir.mkdir(mode=0o700)

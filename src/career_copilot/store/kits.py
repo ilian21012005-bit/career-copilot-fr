@@ -47,7 +47,8 @@ def file_fingerprint(path: Path | str | None) -> str | None:
         file = Path(path)
         if file.is_symlink() or not file.is_file() or file.stat().st_size > 20 * 1024 * 1024:
             return None
-        fd = os.open(file, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+        fd = os.open(file, flags)
         with os.fdopen(fd, "rb") as source:
             info = os.fstat(source.fileno())
             if not stat.S_ISREG(info.st_mode) or info.st_size > 20 * 1024 * 1024:

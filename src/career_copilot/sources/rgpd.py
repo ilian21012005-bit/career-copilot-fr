@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+import os
 import shutil
 import sqlite3
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -94,6 +96,23 @@ def _ensure_no_active_run(handle: DatabaseHandle) -> None:
         )
 
 
+def _unlink_for_purge(fpath: Path, *, allow_locked: bool = False) -> bool:
+    attempts = 4 if os.name == "nt" else 1
+    for attempt in range(attempts):
+        try:
+            fpath.unlink(missing_ok=True)
+            return True
+        except PermissionError:
+            if attempt < attempts - 1:
+                time.sleep(0.05)
+                continue
+            if allow_locked:
+                LOG.debug("Fichier verrouillé conservé lors de la purge : %s", fpath.name)
+                return False
+            raise
+    return False
+
+
 def purge_rgpd_data(
     handle: DatabaseHandle,
     *,
@@ -123,8 +142,8 @@ def purge_rgpd_data(
                     continue
             except OSError:
                 continue
-            fpath.unlink(missing_ok=True)
-            removed.append(fname)
+            if _unlink_for_purge(fpath, allow_locked=(fname == "daemon.lock")):
+                removed.append(fname)
 
     for sub in _PURGE_DIRS:
         sdir = target_dir / sub

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import sys
 from pathlib import Path
@@ -174,6 +175,11 @@ def handle_rpc_message(service: CareerApiService, req: dict[str, Any]) -> dict[s
 
 def main(argv: list[str] | None = None) -> int:
     """Run local stdio MCP JSON-RPC loop."""
+    if sys.platform == "win32":
+        if isinstance(sys.stdin, io.TextIOWrapper):
+            sys.stdin.reconfigure(encoding="utf-8", errors="replace")
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8", errors="replace", newline="\n")
     parser = argparse.ArgumentParser(description="Serveur MCP stdio local (career-copilot-fr)")
     parser.add_argument("--data-dir", default=None, help="Répertoire de données local")
     parsed = parser.parse_args(argv)

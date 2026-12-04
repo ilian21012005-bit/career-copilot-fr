@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 import unittest
@@ -177,8 +178,11 @@ class V62PipelineHardeningTest(unittest.TestCase):
             letter = svc.get_offer_letter("agg-cap-1")
             self.assertIn("lettre personnalisée pour Capgemini", letter.letter)
             self.assertTrue(letter.is_customized)
-            copied_mode = stat.S_IMODE((lettres_dir / f"{url_key(ats_url)}.json").stat().st_mode)
-            self.assertEqual(copied_mode, 0o600)
+            if os.name != "nt":
+                copied_mode = stat.S_IMODE(
+                    (lettres_dir / f"{url_key(ats_url)}.json").stat().st_mode
+                )
+                self.assertEqual(copied_mode, 0o600)
 
             # Re-importing from extension on /apply?utm_source=... reuses existing offer
             imported = import_offer_from_url_or_text(
