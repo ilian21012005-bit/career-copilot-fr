@@ -120,9 +120,10 @@ def find_by_canonical_url(conn: sqlite3.Connection, raw_url: str) -> sqlite3.Row
         return None
     parsed = urlsplit(canon)
     prefix = f"{parsed.scheme}://{parsed.netloc}{parsed.path}"
+    escaped_prefix = prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     rows = conn.execute(
-        "SELECT * FROM offers WHERE url = ? OR url LIKE ? LIMIT 15",
-        (canon, f"{prefix}%"),
+        "SELECT * FROM offers WHERE url = ? OR url LIKE ? ESCAPE '\\' ORDER BY id DESC LIMIT 100",
+        (canon, f"{escaped_prefix}%"),
     ).fetchall()
     for row in rows:
         if canonicalize_offer_url(str(row["url"] or "")) == canon:

@@ -240,7 +240,158 @@ class V62PipelineHardeningTest(unittest.TestCase):
             self.assertNotIn("<all_urls>", host_perms)
             self.assertNotIn("https://*/*", host_perms)
         content_js = (REPO_ROOT / "extension" / "content.js").read_text(encoding="utf-8")
+        popup_js = (REPO_ROOT / "extension" / "popup.js").read_text(encoding="utf-8")
+        bg_js = (REPO_ROOT / "extension" / "background.js").read_text(encoding="utf-8")
         self.assertIn("__careerCopilotContentLoaded", content_js)
+        self.assertIn("__careerCopilotContentLoaded", popup_js)
+        self.assertIn("IFRAME_CAREER_HOST_RE.test(parsed.hostname)", content_js)
+        self.assertNotIn("^(?:jobs|careers?", content_js)
+        self.assertIn(".some(", content_js)
+        self.assertIn("{ frameId: targetFrameId }", popup_js)
+        self.assertIn("{ frameId: targetFrameId }", bg_js)
+
+    def test_cold_marketing_cv_upload_does_not_leak_it_skills_and_status_syncs_apps(self) -> None:
+        from career_copilot.api.discovery_service import update_offer_letter
+        from career_copilot.api.schemas_discovery import OfferLetterUpdateRequest
+        from career_copilot.cv_vault import save_uploaded_cv
+        from career_copilot.letters.pdf_render import compile_letter_pdf_typst
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            svc = CareerApiService(data_dir=data_dir)
+            pdf_tmp = data_dir / "cv_mkt.pdf"
+            compile_letter_pdf_typst(
+                pdf_tmp,
+                candidate_name="Camille Dupont",
+                header_lines=[
+                    "Master 1 Marketing Digital | IAE Lyon",
+                    "Lyon | 06 11 22 33 44 | camille@example.org",
+                ],
+                recipient="CV",
+                dateline="Lyon",
+                subject="CV Marketing",
+                letter_text="Expérience marketing digital SEO SEA CRM HubSpot Google Analytics.",
+                signature="Camille Dupont",
+                trusted_root=data_dir,
+            )
+            save_uploaded_cv(
+                data_dir,
+                "stage",
+                pdf_bytes=pdf_tmp.read_bytes(),
+                filename="CV-Camille.pdf",
+                auto_fill_profile=True,
+                profile_path=svc.profile_file,
+            )
+            st = svc.get_setup()
+            self.assertTrue(st.configured)
+            self.assertEqual(st.preset, "business_marketing")
+            self.assertEqual(st.min_score, 45)
+            self.assertNotIn("ansible", st.owned_skills)
+            self.assertNotIn("active directory", st.owned_skills)
+            self.assertEqual([z["name"] for z in st.zones], ["Lyon"])
+
+            # URL-less offer preserves is_customized=True after update_offer_letter
+            imp = import_offer_from_url_or_text(
+                {
+                    "title": "Stage Marketing Digital",
+                    "company": "Maison Lumière",
+                    "city": "Lyon",
+                    "text": "Campagnes SEO SEA et suivi CRM.",
+                    "fetch_remote": False,
+                },
+                handle=svc.handle,
+                profile_path=svc.profile_file,
+            )
+            oid = str(imp["offer"]["id"])
+            with svc.handle.db() as conn:
+                conn.execute("UPDATE offers SET url = '' WHERE id = ?", (oid,))
+            body = (
+                "Madame, Monsieur,\n\nJe candidate au stage Marketing Digital chez Maison Lumière "
+                "à Lyon pour contribuer aux campagnes SEO et SEA.\n\nCordialement,\nCamille Dupont"
+            )
+            saved_letter = update_offer_letter(svc, oid, OfferLetterUpdateRequest(letter=body))
+            self.assertTrue(saved_letter.is_customized)
+            reloaded = svc.get_offer_letter(oid)
+            self.assertTrue(reloaded.is_customized)
+            self.assertNotIn("Objet :", reloaded.letter)
+
+            # Updating status to interview auto-creates a tracked application and allows withdrawal
+            svc.update_offer_status(oid, OfferStatusUpdate(status="interview"))
+            apps = svc.list_applications().items
+            self.assertEqual([a.offer_id for a in apps], [oid])
+            withdrawn = svc.withdraw_manual_application(oid)
+            self.assertTrue(withdrawn.changed)
+
+    def test_save_letter_without_prior_kit_creates_kit_and_analytics_never_exceeds_100pct(
+        self,
+    ) -> None:
+        from career_copilot.api.discovery_service import update_offer_letter
+        from career_copilot.api.schemas_discovery import OfferLetterUpdateRequest
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            seed_demo_workspace(data_dir)
+            svc = CareerApiService(data_dir=data_dir)
+
+            # Fresh offer with no prior kit
+            fresh = svc.list_offers(status="new", limit=10).items[0]
+            self.assertFalse(fresh.has_kit)
+
+            body = (
+                "Madame, Monsieur,\n\n"
+                "Je candidate avec enthousiasme pour ce poste à Lyon. Mon expérience "
+                "en Linux, Docker et automatisation correspond directement à vos besoins.\n\n"
+                "Cordialement,\nAlex Martin"
+            )
+            update_offer_letter(svc, fresh.id, OfferLetterUpdateRequest(letter=body))
+            refreshed = svc.get_offer(fresh.id)
+            assert refreshed is not None
+            self.assertTrue(refreshed.has_kit)
+            pdf_bytes, fname = svc.get_offer_letter_pdf(fresh.id)
+            self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+            self.assertTrue(fname.endswith(".pdf"))
+
+            # Switching an untracked offer to interview must NOT push reply_total > applications_total
+            svc.update_offer_status(fresh.id, OfferStatusUpdate(status="interview"))
+            analytics = svc.analytics()
+            self.assertLessEqual(analytics.kpis.reply_total, analytics.kpis.applications_total)
+
+    def test_bridge_redos_linear_and_alternance_interview_pitch_clean(self) -> None:
+        import time
+
+        from career_copilot.interview.storage import generate_deterministic_prep
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            seed_demo_workspace(data_dir)
+            svc = CareerApiService(data_dir=data_dir)
+            cfg = svc._profile()
+
+            # Adversarial whitespace/newline payloads must complete near-instantly (no O(N²) ReDoS)
+            t0 = time.monotonic()
+            for payload in ("a" + "\n" * 11900 + "a", "a" + " " * 11900 + "a"):
+                clean_and_verify_bridge_reply(payload, cfg)
+            self.assertLess(time.monotonic() - t0, 0.5)
+
+            # Alternance interview pitch must NOT leak stage weeks or '.; ' punctuation
+            prep = generate_deterministic_prep(
+                {
+                    "url": "https://example.org/offres/alt-soc",
+                    "title": "Alternance Analyste SOC",
+                    "company": "Bastion Cyber",
+                    "city": "Lyon",
+                    "campaign": "alternance",
+                },
+                lambda: cfg,
+            )
+            pitch = str(prep["pitch_2min"])
+            self.assertNotIn("16 semaines", pitch)
+            self.assertNotIn(". ;", pitch)
+            self.assertIn("3 semaines entreprise", pitch)
+
+            # Dockerfile must not hard-lock DISABLE_AI=1 (breaks Docker UI activation)
+            dockerfile_txt = (REPO_ROOT / "Dockerfile").read_text(encoding="utf-8")
+            self.assertNotIn("DISABLE_AI=1", dockerfile_txt)
 
 
 if __name__ == "__main__":

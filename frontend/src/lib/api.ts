@@ -25,7 +25,6 @@ import type {
   RadarStatusResponse,
   RadarTickResponse,
   RunDetailResponse,
-  RunSummary,
   RuntimeSettingsResponse,
   RuntimeSettingsUpdateRequest,
   SetupStatusResponse,
@@ -182,7 +181,6 @@ export const api = {
     apiRequest<FollowupAckResponse>(`/api/v1/followups/${encodeURIComponent(offerId)}/ack`, {
       method: "POST",
     }),
-  getRuns: () => apiRequest<{ runs: RunSummary[] }>("/api/v1/runs?limit=6"),
   getRun: (runId: number) => apiRequest<RunDetailResponse>(`/api/v1/runs/${runId}`),
   triggerDailyRun: () =>
     apiRequest<{ run_id: number; status: string }>("/api/v1/runs/daily", {

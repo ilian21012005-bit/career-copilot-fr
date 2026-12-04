@@ -10,9 +10,10 @@ career-copilot-fr/
 ├── src/career_copilot/
 │   ├── __init__.py
 │   ├── paths.py                    # Dossier XDG (~/.local/share/career-copilot-fr) & career-copilot.db
-│   ├── cli.py                      # Entrée CLI `career-copilot` (migrate, migrate-data, discover, demo, serve, daemon)
+│   ├── cli.py                      # Entrée CLI `career-copilot` (start, demo, discover, rescore, migrate, migrate-data, serve, daemon)
 │   ├── demo.py                     # Bac à sable zero-PII (`Alex Martin`, 8 offres, CV démo et 2 lettres PDF)
 │   ├── cv_vault.py                 # Coffre local 0600 des CV PDF (`stage`, `alternance`, `job`) + extraction texte & aperçu PNG
+│   ├── runtime_settings.py         # Réglages runtime Web (`runtime-settings.json` + `.env` 0600)
 │   ├── daemon.py                   # Daemon planifié autonome (zéro dépendance legacy)
 │   ├── ai/                         # Adaptateur IA opt-in (`ollama` loopback, `openai_compat`, `anthropic`, DISABLE_AI=1 par défaut)
 │   ├── fs_privacy.py               # Écriture atomique 0600, dossiers 0700, anti-symlink
@@ -35,7 +36,7 @@ career-copilot-fr/
 │   │   ├── cv_parser.py            # Extraction locale PDF (`pypdf`) -> brouillon profil v2
 │   │   ├── rgpd.py                 # Portabilité Art. 20 & effacement Art. 17
 │   │   └── providers/              # `csp`, `sirene` (anti-EI), `ats_public`, `francetravail`, `lba_nonprofit`
-│   ├── store/                      # SQLite WAL + FTS5 (`offers`, `applications`, `kits`, `plan`, `alerts`)
+│   ├── store/                      # SQLite WAL + FTS5 (`offers`, `offers_dedup`, `applications`, `submissions`, `kits`, `plan`)
 │   ├── letters/ & interview/       # Lettres PDF 1 page Typst + check `pypdf` + brief d'entretien factuel
 │   ├── mcp_stdio.py                # Serveur MCP stdio local (`career-copilot-mcp`, lecture & préparation kit)
 │   ├── api/                        # Factory FastAPI `create_app()`, middleware Host, bootstrap `#code`, routes v1
@@ -59,4 +60,4 @@ career-copilot-fr/
    - `GET /api/v1/cvs`, `PUT/DELETE /api/v1/cvs/{category}`, `GET /api/v1/cvs/{category}.pdf`, `GET /api/v1/offers/{offer_id}/copy-prompt`.
    - `GET /api/v1/offers`, `POST /api/v1/offers/import`, `GET /api/v1/offers/{offer_id}`, `PATCH /api/v1/offers/{offer_id}/status`, `PUT /api/v1/offers/{offer_id}/letter`, `POST /api/v1/offers/{offer_id}/kit`.
    - `GET /api/v1/geo/cities`, `POST /api/v1/spontaneous/search`, `GET /api/v1/sources`, `GET /api/v1/ai/status`.
-   - `GET/PUT /api/v1/setup`, `GET/POST /api/v1/applications/manual`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`.
+   - `GET/PUT /api/v1/setup`, `GET/PUT /api/v1/settings/runtime`, `GET/POST /api/v1/applications/manual`, `POST /api/v1/followups/{offer_id}/ack`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`, `GET /api/v1/rgpd/export`, `POST /api/v1/rgpd/purge`.

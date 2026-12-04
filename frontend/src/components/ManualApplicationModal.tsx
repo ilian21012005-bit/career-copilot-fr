@@ -1,7 +1,15 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api } from "../lib/api";
 import type { NotifyFn } from "../lib/types";
 import { Button, ModalShell } from "./UiPrimitives";
+
+const CHANNEL_OPTIONS = [
+  "Portail recruteur",
+  "Email direct",
+  "LinkedIn - WTTJ",
+  "Candidature spontanée",
+  "Autre",
+];
 
 export function ManualApplicationModal({
   open,
@@ -15,30 +23,86 @@ export function ManualApplicationModal({
   notify: NotifyFn;
 }) {
   const [url, setUrl] = useState("");
-  const [channel, setChannel] = useState("candidature-manuelle");
+  const [title, setTitle] = useState("");
+  const [company, setCompany] = useState("");
+  const [contract, setContract] = useState("stage");
+  const [channel, setChannel] = useState(CHANNEL_OPTIONS[0]);
   const [note, setNote] = useState("");
-  const [offerId, setOfferId] = useState("");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (open) return;
+    setUrl("");
+    setTitle("");
+    setCompany("");
+    setContract("stage");
+    setChannel(CHANNEL_OPTIONS[0]);
+    setNote("");
+  }, [open]);
+
+  const canSubmit = Boolean(url.trim() || (title.trim() && company.trim()));
 
   const handleSubmit = async (ev: FormEvent) => {
     ev.preventDefault();
-    if (!url.trim() && !offerId.trim()) return;
+    if (!canSubmit) return;
     setSubmitting(true);
     try {
-      await api.declareManualApplication({
-        offer_id: offerId.trim() || undefined,
-        url: url.trim() || undefined,
-        channel: channel.trim() || "candidature-manuelle",
-        note: note.trim(),
-      });
-      setUrl("");
-      setNote("");
-      setOfferId("");
+      const cleanUrl = url.trim();
+      const cleanChannel = channel.trim() || "Portail recruteur";
+      const cleanNote = note.trim();
+      let declared = false;
+      let alreadyRecorded = false;
+
+      if (cleanUrl) {
+        try {
+          const res = await api.declareManualApplication({
+            url: cleanUrl,
+            channel: cleanChannel,
+            note: cleanNote,
+          });
+          declared = true;
+          alreadyRecorded = res.changed === false;
+        } catch (firstErr) {
+          const msg = firstErr instanceof Error ? firstErr.message.toLowerCase() : "";
+          if (!msg.includes("introuvable") && !msg.includes("404")) throw firstErr;
+        }
+      }
+
+      if (!declared) {
+        const imported = await api.importOffer({
+          url: cleanUrl || undefined,
+          title: title.trim() || undefined,
+          company: company.trim() || undefined,
+          contract,
+          fetch_remote: Boolean(cleanUrl && !title.trim()),
+        });
+        const importedId = String(imported.offer?.id || "").trim();
+        if (!importedId) {
+          throw new Error("Renseigne l'intitulé du poste et l'entreprise pour enregistrer cette candidature.");
+        }
+        const res = await api.declareManualApplication({
+          offer_id: importedId,
+          channel: cleanChannel,
+          note: cleanNote,
+        });
+        alreadyRecorded = res.changed === false;
+      }
+
       onClose();
-      notify("Candidature enregistrée dans le suivi (relance J+7 active).", "success");
+      notify(
+        alreadyRecorded
+          ? "Cette candidature était déjà enregistrée dans ton suivi."
+          : "Candidature enregistrée dans le suivi (relance J+7 active).",
+        alreadyRecorded ? "info" : "success",
+      );
       onSaved();
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Impossible d'enregistrer.", "error");
+      notify(
+        err instanceof Error
+          ? err.message
+          : "Impossible d'enregistrer — renseigne le poste et l'entreprise.",
+        "error",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -47,31 +111,84 @@ export function ManualApplicationModal({
   return (
     <ModalShell open={open} title="Déclarer une candidature" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-3">
+        <p className="text-xs text-ink-secondary">
+          Colle le lien d&apos;une annonce (même trouvée ailleurs) ou renseigne le poste et
+          l&apos;entreprise pour activer le suivi et la relance J+7.
+        </p>
         <div>
           <label htmlFor="man-url" className="block text-xs font-medium text-ink-secondary">
-            URL de l&apos;annonce (recommandé)
+            Lien de l&apos;annonce (optionnel si poste + entreprise remplis)
           </label>
           <input
             id="man-url"
             type="url"
             value={url}
             onChange={(e) => setUrl(e.target.value)}
-            placeholder="https://jobs.smartrecruiters.com/..."
+            placeholder="https://www.welcometothejungle.com/..."
             className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
           />
         </div>
-        <div>
-          <label htmlFor="man-channel" className="block text-xs font-medium text-ink-secondary">
-            Canal utilisé
-          </label>
-          <input
-            id="man-channel"
-            type="text"
-            value={channel}
-            onChange={(e) => setChannel(e.target.value)}
-            placeholder="Site entreprise, Email, LinkedIn…"
-            className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-          />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="man-company" className="block text-xs font-medium text-ink-secondary">
+              Entreprise
+            </label>
+            <input
+              id="man-company"
+              type="text"
+              value={company}
+              onChange={(e) => setCompany(e.target.value)}
+              placeholder="Ex : Alan, Mirakl…"
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            />
+          </div>
+          <div>
+            <label htmlFor="man-title" className="block text-xs font-medium text-ink-secondary">
+              Intitulé du poste
+            </label>
+            <input
+              id="man-title"
+              type="text"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Ex : Stage Analyste Data"
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            />
+          </div>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="man-contract" className="block text-xs font-medium text-ink-secondary">
+              Contrat
+            </label>
+            <select
+              id="man-contract"
+              value={contract}
+              onChange={(e) => setContract(e.target.value)}
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            >
+              <option value="stage">Stage</option>
+              <option value="alternance">Alternance</option>
+              <option value="job_etudiant">Job étudiant</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="man-channel" className="block text-xs font-medium text-ink-secondary">
+              Canal utilisé
+            </label>
+            <select
+              id="man-channel"
+              value={channel}
+              onChange={(e) => setChannel(e.target.value)}
+              className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+            >
+              {CHANNEL_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
         <div>
           <label htmlFor="man-note" className="block text-xs font-medium text-ink-secondary">
@@ -82,33 +199,15 @@ export function ManualApplicationModal({
             rows={2}
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="Ex : CV + lettre envoyés sur le portail SmartRecruiters"
+            placeholder="Ex : CV + lettre envoyés sur le portail carrière"
             className="mt-1 w-full rounded-md border border-hairline bg-canvas p-2 text-sm text-ink"
           />
         </div>
-        <details className="text-xs text-ink-muted">
-          <summary className="cursor-pointer hover:text-ink">
-            Ou rattacher via identifiant interne d&apos;offre
-          </summary>
-          <input
-            id="man-oid"
-            type="text"
-            aria-label="Identifiant interne d'offre"
-            value={offerId}
-            onChange={(e) => setOfferId(e.target.value)}
-            placeholder="Optionnel : identifiant technique de l'offre"
-            className="mt-1.5 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 font-mono text-xs text-ink"
-          />
-        </details>
         <div className="flex justify-end gap-2 pt-2">
           <Button variant="ghost" onClick={onClose}>
             Annuler
           </Button>
-          <Button
-            type="submit"
-            variant="primary"
-            disabled={submitting || (!url.trim() && !offerId.trim())}
-          >
+          <Button type="submit" variant="primary" disabled={submitting || !canSubmit}>
             {submitting ? "Enregistrement…" : "Enregistrer"}
           </Button>
         </div>

@@ -181,7 +181,18 @@ export function HomeView({
             <Building2 className="h-4 w-4" />
             Prospecter PME
           </Button>
-          <Button variant="primary" disabled={runningScan} onClick={() => void handleLaunchDiscovery()}>
+          <Button
+            variant="primary"
+            disabled={runningScan}
+            onClick={() => {
+              if (isUnconfigured) {
+                notify("Configure d'abord ton profil et ta ville cible.", "info");
+                onNavigate("setup");
+                return;
+              }
+              void handleLaunchDiscovery();
+            }}
+          >
             <Play className="h-4 w-4" />
             {runningScan ? "Recherche en cours…" : "Trouver des offres"}
           </Button>
@@ -237,7 +248,14 @@ export function HomeView({
             <button
               type="button"
               disabled={runningScan}
-              onClick={() => void handleLaunchDiscovery()}
+              onClick={() => {
+                if (isUnconfigured) {
+                  notify("Commence par l'étape 1 ou 2 dans Mon profil.", "info");
+                  onNavigate("setup");
+                  return;
+                }
+                void handleLaunchDiscovery();
+              }}
               className="rounded border border-hairline bg-canvas p-3.5 text-left transition-colors hover:bg-subtle cursor-pointer disabled:opacity-50"
             >
               <div className="flex items-center gap-2 text-xs font-semibold text-editorial">

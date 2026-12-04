@@ -30,6 +30,7 @@ export function OfferDetailPanel({
   const [aiWarnings, setAiWarnings] = useState<string[]>([]);
   const [savedLetter, setSavedLetter] = useState("");
   const [interview, setInterview] = useState<InterviewPrepBrief | null>(null);
+  const [loadingInterview, setLoadingInterview] = useState(false);
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
   const [panelTab, setPanelTab] = useState<"details" | "letter" | "interview">("details");
   const [loading, setLoading] = useState(false);
@@ -96,8 +97,6 @@ export function OfferDetailPanel({
       if (status === "interview" && !interview) {
         const prepRes = await api.getInterviewPrep(offer.id).catch(() => null);
         setInterview(prepRes);
-      } else if (status !== "interview" && panelTab === "interview") {
-        setPanelTab("details");
       }
       if (status === "ignored" && onQuickDismiss) {
         onQuickDismiss(offer);
@@ -114,6 +113,13 @@ export function OfferDetailPanel({
 
   const handleGenerateDraft = async () => {
     if (!offer) return;
+    if (
+      letterText.trim() &&
+      letterText !== savedLetter &&
+      !window.confirm("Remplacer tes modifications non enregistrées par un brouillon automatique ?")
+    ) {
+      return;
+    }
     setBusyAction(true);
     try {
       await api.generateKit(offer.id, false);
@@ -133,9 +139,11 @@ export function OfferDetailPanel({
     setBusyAction(true);
     try {
       await api.updateOfferLetter(offer.id, null, letterText);
+      const refreshed = await api.getOffer(offer.id).catch(() => null);
+      if (refreshed) setOffer(refreshed);
       setSavedLetter(letterText);
       setPreviewRefreshKey((k) => k + 1);
-      notify("Lettre sauvegardée et PDF recompilé.", "success");
+      notify("Lettre sauvegardée et PDF compilé.", "success");
       onChanged();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec d'enregistrement.", "error");
@@ -190,15 +198,18 @@ export function OfferDetailPanel({
     setBusyAction(true);
     setAiWarnings([]);
     try {
-      const res = await api.applyBridgeLetter(offer.id, rawText, false);
+      const res = await api.applyBridgeLetter(offer.id, rawText, true);
+      const refreshed = await api.getOffer(offer.id).catch(() => null);
+      if (refreshed) setOffer(refreshed);
       setLetterText(res.letter);
       setSavedLetter(res.letter);
       setAiWarnings(res.warnings || []);
+      setPreviewRefreshKey((k) => k + 1);
       onChanged();
       notify(
         res.warnings.length > 0
-          ? "Lettre nettoyée — relis les points signalés avant de compiler le PDF."
-          : "Lettre nettoyée et vérifiée (0 alerte). Tu peux compiler le PDF.",
+          ? "Lettre nettoyée et PDF compilé — relis les points signalés ci-dessous."
+          : "Lettre nettoyée, vérifiée (0 alerte) et PDF compilé.",
         "success",
       );
     } catch (err) {
@@ -277,13 +288,23 @@ export function OfferDetailPanel({
     );
   }
 
+  const handleSelectTab = (tabId: "details" | "letter" | "interview") => {
+    setPanelTab(tabId);
+    if (tabId === "interview" && offer && !interview && !loadingInterview) {
+      setLoadingInterview(true);
+      api
+        .getInterviewPrep(offer.id)
+        .then((prepRes) => setInterview(prepRes))
+        .catch(() => setInterview(null))
+        .finally(() => setLoadingInterview(false));
+    }
+  };
+
   const extUrl = offer ? externalOfferUrl(offer) : null;
   const panelTabs: { id: "details" | "letter" | "interview"; label: string }[] = [
     { id: "details", label: "Offre" },
     { id: "letter", label: "Candidature" },
-    ...(offer?.status === "interview"
-      ? [{ id: "interview" as const, label: "Entretien" }]
-      : []),
+    { id: "interview", label: "Entretien" },
   ];
 
   return (
@@ -305,7 +326,7 @@ export function OfferDetailPanel({
           <button
             key={tab.id}
             type="button"
-            onClick={() => setPanelTab(tab.id)}
+            onClick={() => handleSelectTab(tab.id)}
             className={`rounded px-3 py-1.5 text-xs font-medium cursor-pointer ${
               panelTab === tab.id
                 ? "bg-surface text-editorial border border-hairline"
@@ -344,7 +365,9 @@ export function OfferDetailPanel({
             onNotify={notify}
           />
         ) : null}
-        {offer && panelTab === "interview" ? <OfferInterviewTab interview={interview} /> : null}
+        {offer && panelTab === "interview" ? (
+          <OfferInterviewTab interview={interview} loading={loadingInterview} />
+        ) : null}
       </div>
     </div>
   );

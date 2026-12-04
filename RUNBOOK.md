@@ -31,22 +31,22 @@ cd frontend && npm ci && npm run build
 ## 3. Exploitation quotidienne
 
 ```bash
-# 0. Essayer sans toucher à vos données (bac à sable fictif Alex Martin)
+# 0. Essayer sans toucher à tes données (bac à sable fictif Alex Martin)
 uv run career-copilot demo
 
-# 1. Appliquer / vérifier les migrations SQLite WAL dans votre espace personnel
-uv run career-copilot --data-dir ~/.local/share/career-copilot-fr migrate
+# 1. Lancer ton espace personnel en 1 commande (migrations + veille locale + navigateur)
+uv run career-copilot start
 
 # 2. Contrôler la santé locale (WAL + schéma + profil)
 uv run career-copilot --data-dir ~/.local/share/career-copilot-fr health
 
-# 3. Lancer une collecte multi-sources légale (et optionnellement préparer les kits)
-uv run career-copilot --data-dir ~/.local/share/career-copilot-fr discover --prepare-kits
+# 3. Lancer une collecte multi-sources légale (ajouter --prepare-kits pour pré-générer les lettres)
+uv run career-copilot --data-dir ~/.local/share/career-copilot-fr discover
 
 # 3b. Après changement de contrats/zones, recalculer les scores des offres déjà stockées
 uv run career-copilot --data-dir ~/.local/share/career-copilot-fr rescore
 
-# 4. Démarrer l'interface Web locale avec ouverture navigateur sécurisée (#code éphémère)
+# 4. Démarrer manuellement le serveur HTTP seul sur 127.0.0.1:8765
 uv run career-copilot --data-dir ~/.local/share/career-copilot-fr serve --open
 
 # 5. Optionnel : lancer un cycle daemon planifié (ou unique avec --once)

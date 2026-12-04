@@ -96,6 +96,9 @@ jobs:
           npm run typecheck
           npm run build
 
+      - name: Run browser extension unit tests (Node 22)
+        run: node --test tests/test_extension_dom.mjs
+
       - name: Verify committed web bundle matches frontend build
         run: git diff --exit-code -- src/career_copilot/web
 

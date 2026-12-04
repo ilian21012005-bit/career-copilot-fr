@@ -267,7 +267,6 @@ def confirm(
     applied_at: str = "",
     proof_kind: str = "",
     proof_reference: str = "",
-    project_to_excel: bool = False,
     mark_plan_fn: Callable[..., Any] | None = None,
 ) -> bool:
     """Confirm an application atomically inside a single transaction."""
@@ -300,11 +299,6 @@ def confirm(
             proof_reference=proof_reference,
             conn=conn,
         )
-        if project_to_excel:
-            conn.execute(
-                "INSERT OR IGNORE INTO application_excel_projection VALUES (?, ?, ?)",
-                (offer_id, stamp, note),
-            )
         current = offers_mod.get(handle, offer_id, conn=conn) or row
         status_changed = current["status"] not in ("applied", "interview", "replied")
         if status_changed:

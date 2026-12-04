@@ -13,6 +13,7 @@ export function ProspectingView({
   notify: NotifyFn;
 }) {
   const [defaultCity, setDefaultCity] = useState("Paris");
+  const [defaultPreset, setDefaultPreset] = useState("it_infra_cyber");
 
   useEffect(() => {
     api
@@ -20,9 +21,10 @@ export function ProspectingView({
       .then((setup) => {
         const firstZone = setup.zones?.[0]?.name?.trim();
         if (firstZone) setDefaultCity(firstZone);
+        if (setup.preset) setDefaultPreset(setup.preset);
       })
       .catch(() => {
-        // fallback Paris
+        // fallback defaults
       });
   }, []);
 
@@ -41,6 +43,7 @@ export function ProspectingView({
       <SirenePanel
         defaultCity={defaultCity}
         defaultContract={defaultContract}
+        defaultPreset={defaultPreset}
         onCreatedOffer={onCreatedOffer}
         notify={notify}
       />

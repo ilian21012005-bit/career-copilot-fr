@@ -81,10 +81,20 @@ def generate_deterministic_prep(
     notes = str(target.get("description") or target.get("notes") or "")
     campaign = str(target.get("campaign") or target.get("type") or "").strip().lower()
     is_job_offer = campaign == "job" or campaign.startswith("job")
+    is_alternance = (
+        "alternan" in campaign or "apprenti" in campaign or "alternance" in title.lower()
+    )
     t_lower = f"{title} {notes}".lower()
 
     projets: Sequence[Mapping[str, str]] = ctx["projets_phares"]
-    pitch_2min = build_pitch_2min(cfg, ctx, company=company, title=title, is_job_offer=is_job_offer)
+    pitch_2min = build_pitch_2min(
+        cfg,
+        ctx,
+        company=company,
+        title=title,
+        is_job_offer=is_job_offer,
+        is_alternance=is_alternance,
+    )
     tech_q = select_technical_questions(cfg, projets, t_lower=t_lower, is_job_offer=is_job_offer)
     rh_q = build_rh_questions(
         cfg, ctx, company=company, title=title, city=city, pitch_2min=pitch_2min

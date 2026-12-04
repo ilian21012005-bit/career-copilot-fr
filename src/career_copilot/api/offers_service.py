@@ -238,6 +238,14 @@ def get_offer_letter(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> O
             found = _read_letter_from_json(json_path, offer_id)
             if found is not None:
                 return found
+    safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
+    fallback_json = _safe_data_file(
+        data_dir, data_dir / "lettres" / f"{_letter_key(f'offer://{safe_id}')}.json"
+    )
+    if fallback_json is not None:
+        found = _read_letter_from_json(fallback_json, offer_id)
+        if found is not None:
+            return found
     kit = kits_store.kit_for(handle, offer_id)
     if kit and kit.get("letter_path"):
         raw_letter_path = Path(str(kit["letter_path"]))
@@ -252,14 +260,6 @@ def get_offer_letter(handle: DatabaseHandle, data_dir: Path, offer_id: str) -> O
                         letter=text,
                         updated_at=str(kit.get("created_at") or "") or None,
                     )
-    safe_id = _SAFE_FILENAME_RE.sub("_", offer_id).strip("._") or "offre"
-    fallback_json = _safe_data_file(
-        data_dir, data_dir / "lettres" / f"{_letter_key(f'offer://{safe_id}')}.json"
-    )
-    if fallback_json is not None:
-        found = _read_letter_from_json(fallback_json, offer_id)
-        if found is not None:
-            return found
     raise ApiServiceError(404, "Lettre introuvable pour cette offre", code="letter_not_found")
 
 

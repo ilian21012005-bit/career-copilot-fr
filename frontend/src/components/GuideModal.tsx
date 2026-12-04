@@ -67,9 +67,10 @@ export function GuideModal({ open, onClose }: { open: boolean; onClose: () => vo
             4. Sources officielles & clés optionnelles
           </div>
           <p>
-            Les flux directs (SmartRecruiters, Greenhouse, Ashby, Lever, Teamtailor, Choisir le
-            service public, DINUM SIRENE) fonctionnent gratuitement sans inscription. Tu peux
-            ajouter <strong>France Travail</strong> dans <strong>Mon profil → Réglages avancés</strong>.
+            Les flux directs (SmartRecruiters, Greenhouse, Ashby, Lever, Teamtailor, Recruitee,
+            Choisir le service public, annuaire officiel SIRENE) fonctionnent gratuitement sans
+            inscription. Tu peux ajouter <strong>France Travail</strong> dans{" "}
+            <strong>Mon profil → Réglages avancés</strong>.
           </p>
         </section>
 

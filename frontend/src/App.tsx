@@ -233,7 +233,7 @@ export function App() {
         onToggleTheme={() => setDarkMode((d) => !d)}
         onOpenGuide={() => setGuideOpen(true)}
         onLogout={handleLogout}
-        version={status?.version || "5.4.0"}
+        version={status?.version || "5.5.0"}
         workspaceLabel={status?.workspace_label || ""}
         candidateName={status?.candidate_name || ""}
         wideContent={tab === "offers"}

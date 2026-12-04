@@ -127,6 +127,11 @@ export function SetupView({
   };
 
   const handleSaveSetup = async () => {
+    const needsAcademicPreset = draft.contracts.includes("stage") || draft.contracts.includes("alternance");
+    if (needsAcademicPreset && !draft.preset) {
+      notify("Choisis ton domaine visé avant d'enregistrer.", "error");
+      return;
+    }
     if (draft.zones.length === 0) {
       notify("Ajoute au moins une ville cible avant d'enregistrer.", "error");
       return;
@@ -134,7 +139,11 @@ export function SetupView({
     setSaving(true);
     try {
       const safeDailyMax = Math.max(setup?.daily_max ?? 20, draft.dailyTarget);
-      await api.updateSetup(buildSetupUpdatePayload(draft, safeDailyMax));
+      const effectiveDraft = {
+        ...draft,
+        preset: draft.preset || "student_job_only",
+      };
+      await api.updateSetup(buildSetupUpdatePayload(effectiveDraft, safeDailyMax));
       setSavedSnapshot(currentSnapshot);
       notify("Profil et critères enregistrés.", "success");
       onRefreshAll();
@@ -190,6 +199,7 @@ export function SetupView({
                 }`}
               >
                 {t.label}
+                {t.id === "profile" && profileDirty && setupTab !== "profile" ? " •" : ""}
               </button>
             ))}
           </div>
@@ -301,7 +311,7 @@ export function SetupView({
       {profileDirty && setupTab === "profile" ? (
         <div className="sticky bottom-16 z-20 flex flex-wrap items-center justify-between gap-3 rounded-md border border-editorial/40 bg-surface px-4 py-3 shadow-md lg:bottom-4">
           <p className="text-xs font-medium text-ink">
-            Tu as des modifications non enregistrées.
+            Tu as des modifications non enregistrées dans ton profil.
           </p>
           <Button
             type="button"

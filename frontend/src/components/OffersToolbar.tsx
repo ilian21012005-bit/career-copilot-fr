@@ -69,7 +69,7 @@ export function OffersToolbar({
               [
                 { id: "inbox", label: `À traiter (${inboxCount})` },
                 { id: "shortlist", label: `★ Retenues (${shortlistCount})` },
-                { id: "ignored", label: "Archivées" },
+                { id: "ignored", label: "Écartées" },
                 { id: "all", label: `Tout (${totalBase})` },
               ] as { id: OfferScopeKey; label: string }[]
             ).map((item) => (
@@ -171,7 +171,7 @@ export function OffersToolbar({
                 onClick={() => onScopeChange("inbox")}
                 className="rounded border border-hairline bg-surface px-2 py-0.5 text-[11px] hover:bg-subtle cursor-pointer"
               >
-                Vue : {scope === "all" ? "Tout" : scope === "shortlist" ? "Retenues" : "Archivées"} ×
+                Vue : {scope === "all" ? "Tout" : scope === "shortlist" ? "Retenues" : "Écartées"} ×
               </button>
             ) : null}
             {trackFilter ? (
@@ -180,7 +180,7 @@ export function OffersToolbar({
                 onClick={() => onTrackChange("")}
                 className="rounded border border-hairline bg-surface px-2 py-0.5 text-[11px] hover:bg-subtle cursor-pointer"
               >
-                Filière : {trackFilter} ×
+                Filière : {TRACK_TABS.find((t) => t.id === trackFilter)?.label || trackFilter} ×
               </button>
             ) : null}
             {zoneFilter ? (

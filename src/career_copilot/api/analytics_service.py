@@ -267,7 +267,9 @@ def build_analytics(handle: DatabaseHandle, data_dir: Path) -> AnalyticsResponse
         )
         reply_total = int(
             conn.execute(
-                "SELECT COUNT(*) FROM offers WHERE status IN ('replied', 'interview')"
+                "SELECT COUNT(*) FROM applications a LEFT JOIN offers o ON o.id = a.offer_id "
+                "WHERE a.status != 'withdrawn' "
+                "AND (a.status IN ('replied', 'interview') OR o.status IN ('replied', 'interview'))"
             ).fetchone()[0]
         )
         kits_total = int(conn.execute("SELECT COUNT(*) FROM kits").fetchone()[0])
@@ -286,25 +288,24 @@ def build_analytics(handle: DatabaseHandle, data_dir: Path) -> AnalyticsResponse
         "to_finish": "À finaliser",
         "replied": "Réponses",
         "interview": "Entretiens",
+        "rejected": "Refusées",
         "ignored": "Ignorées",
     }
-    buckets = [AnalyticsStatusBucket(label="Dossiers prêts", value=kits_total)]
-    for row in status_rows:
-        key = str(row["status"] or "")
-        if key == "prepared":
-            continue
-        buckets.append(
+    buckets = [
+        AnalyticsStatusBucket(label="Dossiers prêts", value=kits_total),
+        *[
             AnalyticsStatusBucket(
-                label=status_labels.get(key, key),
-                value=int(row["n"]),
+                label=status_labels.get(str(r["status"] or ""), str(r["status"] or "")),
+                value=int(r["n"]),
             )
-        )
+            for r in status_rows
+            if str(r["status"] or "") != "prepared"
+        ],
+    ]
 
     return AnalyticsResponse(
         kpis=AnalyticsKpis(
-            offers_total=offers_total,
-            applications_total=apps_total,
-            reply_total=reply_total,
+            offers_total=offers_total, applications_total=apps_total, reply_total=reply_total
         ),
         freshness=[
             AnalyticsFreshnessItem(label="Collecte auto", status=fresh_status, age_hours=age)
@@ -413,11 +414,17 @@ def build_interview_prep_brief(
         "description": str(row["description"] or row["missions"] or ""),
     }
     prep = get_or_create_prep(target, deps)
+    tech_qs = list(prep.get("technical_questions") or [])
+    rh_qs = list(prep.get("rh_questions") or [])
     recruiter_qs = [str(q) for q in (prep.get("questions_for_recruiter") or []) if str(q).strip()]
+    prep_qs = [
+        str(item.get("q") or "").strip()
+        for item in [*tech_qs[:3], *rh_qs[:2]]
+        if isinstance(item, dict) and str(item.get("q") or "").strip()
+    ]
     fallback_qs = [
         f"Quelles seront les priorités des 30 premiers jours sur « {title} » ?",
-        f"Comment l'équipe de {company} organise-t-elle l'encadrement et les revues ?",
-        "Quels outils ou environnements sont utilisés au quotidien sur ce périmètre ?",
+        f"Comment l'équipe de {company} organise-t-elle l'encadrement ?",
     ]
     return InterviewPrepBrief(
         offer_id=str(row["id"]),
@@ -427,14 +434,14 @@ def build_interview_prep_brief(
         score=max(0, min(100, int(row["score"] or 0))),
         matched_facts=matched_facts[:6],
         gaps_to_address=gaps[:6],
-        questions_to_prepare=recruiter_qs or fallback_qs,
+        questions_to_prepare=prep_qs or fallback_qs,
         checklist=[
             "Relire uniquement les faits vérifiés du profil candidat (zéro invention).",
             "Préparer deux exemples STAR courts reliés aux missions annoncées.",
             "Vérifier la logistique (date, lieu/visio, interlocuteurs, disponibilité).",
         ],
         pitch_2min=str(prep.get("pitch_2min") or ""),
-        technical_questions=list(prep.get("technical_questions") or []),
-        rh_questions=list(prep.get("rh_questions") or []),
+        technical_questions=tech_qs,
+        rh_questions=rh_qs,
         questions_for_recruiter=recruiter_qs or fallback_qs,
     )

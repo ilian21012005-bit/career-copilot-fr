@@ -80,7 +80,7 @@ AI_PRESETS: tuple[AiPresetSpec, ...] = (
         free_tier=True,
         commercial_allowed=True,
         signup_url="https://dash.cloudflare.com/",
-        privacy_note="Zéro rétention par défaut ; renseigner l'URL avec votre Account ID Cloudflare.",
+        privacy_note="Zéro rétention par défaut ; renseigne l'URL avec ton Account ID Cloudflare.",
         cost_note="0 € · 10k Neurons/jour",
     ),
     AiPresetSpec(
@@ -158,7 +158,7 @@ AI_PRESETS: tuple[AiPresetSpec, ...] = (
         free_tier=True,
         commercial_allowed=True,
         signup_url="https://ollama.com/",
-        privacy_note="Rien ne sort de votre PC (nécessite suffisamment de RAM ou un GPU local).",
+        privacy_note="Rien ne sort de ton ordinateur (nécessite assez de RAM ou un GPU local).",
         cost_note="0 € · 100 % local",
     ),
 )

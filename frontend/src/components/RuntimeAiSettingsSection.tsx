@@ -240,23 +240,15 @@ export function RuntimeAiSettingsSection({
                 checked={aiOnRadar}
                 onChange={(e) => onChangePresetState({ aiOnRadar: e.target.checked })}
               />
-              Utiliser aussi l&apos;IA lors du radar automatique (consomme le quota)
+              Utiliser aussi l&apos;IA lors de la veille automatique (consomme le quota)
             </label>
           </>
         ) : null}
-        <label className="flex items-center gap-2 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={commercialSafe}
-            onChange={(e) => onChangePresetState({ commercialSafe: e.target.checked })}
-          />
-          Mode commercial strict (désactive LBA &amp; offres gratuites non-commerciales)
-        </label>
       </div>
 
       <details className="rounded border border-hairline bg-surface px-2.5 py-2 text-xs">
         <summary className="cursor-pointer font-medium text-ink-secondary">
-          Paramètres avancés (URL &amp; modèle)
+          Paramètres avancés (URL, modèle &amp; conformité)
         </summary>
         <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
           <select
@@ -275,7 +267,7 @@ export function RuntimeAiSettingsSection({
             value={aiModel}
             onChange={(e) => onChangePresetState({ aiModel: e.target.value })}
             disabled={aiProvider === "none"}
-            placeholder="Modèle (ex : gemini-3.5-flash-lite, mistral-small-latest)"
+            placeholder="Modèle (ex : mistral-small-latest)"
             className="rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink disabled:opacity-50"
           />
           {aiProvider === "ollama" ? (
@@ -292,10 +284,18 @@ export function RuntimeAiSettingsSection({
               type="url"
               value={aiBaseUrl}
               onChange={(e) => onChangePresetState({ aiBaseUrl: e.target.value })}
-              placeholder="Base URL HTTPS (optionnel)"
+              placeholder="URL de base HTTPS (optionnel)"
               className="sm:col-span-2 rounded border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
             />
           ) : null}
+          <label className="sm:col-span-2 flex items-center gap-2 pt-1 text-xs text-ink-secondary cursor-pointer">
+            <input
+              type="checkbox"
+              checked={commercialSafe}
+              onChange={(e) => onChangePresetState({ commercialSafe: e.target.checked })}
+            />
+            Mode commercial strict (désactive La Bonne Alternance &amp; offres gratuites non-commerciales)
+          </label>
         </div>
       </details>
 

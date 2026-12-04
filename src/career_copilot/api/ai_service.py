@@ -133,13 +133,12 @@ def apply_offer_bridge_reply(
         service,
         offer_id,
         OfferLetterUpdateRequest(subject=subject, letter=final_letter),
+        compile_pdf=compile_pdf,
     )
     final_letter = updated.letter
-
-    pdf_ready = False
-    if compile_pdf:
-        service.generate_offer_kit(offer_id, allow_ai=False)
-        pdf_ready = True
+    kit_after = kits_store.kit_for(service.handle, offer_id) or {}
+    lp = str(kit_after.get("letter_path") or "")
+    pdf_ready = bool(compile_pdf and lp.lower().endswith(".pdf"))
     return AiBridgeApplyResponse(
         offer_id=offer_id,
         subject=subject,

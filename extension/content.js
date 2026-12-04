@@ -142,22 +142,23 @@ function isVisibleNode(el) {
 
 const IFRAME_IGNORE_RE =
   /(recaptcha|hcaptcha|turnstile|google\.com|googletagmanager|doubleclick|youtube|vimeo|facebook|twitter|intercom|crisp|zendesk|onetrust|cookie|consent|didomi|axeptio|stripe|datadog)/i;
-const IFRAME_CAREER_RE =
-  /(greenhouse|lever\.co|ashbyhq|smartrecruiters|teamtailor|recruitee|taleez|flatchr|talent-?soft|myworkday|bamboohr|workable|breezy|jobvite|icims|apply|career|jobs|recruit|candidat)/i;
+const IFRAME_CAREER_HOST_RE =
+  /(?:^|\.)(?:greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|teamtailor\.com|recruitee\.com|taleez\.com|flatchr\.io|talent-?soft\.com|myworkdayjobs\.com|bamboohr\.com|workable\.com|breezy\.hr|jobvite\.com|icims\.com|welcometothejungle\.com)$/i;
 
 function detectExternalFormIframe() {
   const frames = queryAllDeep(document, "iframe[src]");
   for (const frame of frames) {
     const rawSrc = String(frame.getAttribute("src") || "").trim();
     if (!rawSrc.startsWith("https://")) continue;
-    if (IFRAME_IGNORE_RE.test(rawSrc)) continue;
     try {
       const parsed = new URL(rawSrc);
+      if (parsed.protocol !== "https:") continue;
+      if (IFRAME_IGNORE_RE.test(parsed.hostname)) continue;
       if (parsed.origin === window.location.origin) continue;
       const rect = frame.getBoundingClientRect();
       if (rect.width < 120 || rect.height < 120) continue;
-      if (IFRAME_CAREER_RE.test(rawSrc)) {
-        return rawSrc;
+      if (IFRAME_CAREER_HOST_RE.test(parsed.hostname)) {
+        return parsed.href;
       }
     } catch {
       // ignore invalid iframe URL
@@ -867,8 +868,13 @@ function fillAtsForm(payload) {
 ext.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (!sender || sender.id !== ext.runtime.id) return false;
   if (!msg || !msg.type) return false;
-  // Avoid empty tracking/third-party subframes hijacking the response
-  if (window !== window.top && queryAllDeep(document, "input, textarea").length === 0) {
+  // Avoid hidden/tracking/third-party subframes without editable or file inputs hijacking the response
+  if (
+    window !== window.top &&
+    !queryAllDeep(document, "input, textarea").some(
+      (el) => isEditableInput(el) || (el.tagName === "INPUT" && el.type === "file"),
+    )
+  ) {
     return false;
   }
   if (msg.type === "EXTRACT_OFFER") {

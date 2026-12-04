@@ -151,15 +151,35 @@ def _auto_fill_missing_profile_fields(
         if val and not str(cur_cand.get(key) or "").strip():
             cand_patch[key] = val
 
-    existing_skills = list(existing.owned_skills or ())
-    new_skills = [s for s in (draft.get("owned_skills") or ()) if s not in existing_skills]
+    # Never inherit the unconfigured default IT preset skills on a brand-new profile
+    existing_skills = list(existing.owned_skills or ()) if existing.configured else []
+    extracted_skills = list(draft.get("owned_skills") or ())
+    new_skills = [s for s in extracted_skills if s not in existing_skills]
     patch: dict[str, Any] = {}
     if cand_patch:
         patch["candidate"] = cand_patch
-    if new_skills:
+    if new_skills or not existing.configured:
         patch["skills"] = {"owned": [*existing_skills, *new_skills]}
-    if not existing.configured and draft.get("preset_id"):
-        patch["preset"] = draft["preset_id"]
+    if not existing.configured:
+        if extracted_skills and draft.get("preset_id"):
+            patch["preset"] = draft["preset_id"]
+        patch["preferences"] = {"min_score": 45}
+        home_city = str(cand_patch.get("home") or cur_cand.get("home") or "").strip()
+        if home_city:
+            from career_copilot.geo.cities import lookup_city
+
+            matched = lookup_city(home_city)
+            if matched is not None:
+                patch["zones"] = [
+                    {
+                        "name": str(matched.get("name") or home_city),
+                        "lat": float(matched.get("lat") or 0.0),
+                        "lon": float(matched.get("lon") or 0.0),
+                        "km": 30,
+                        "department": str(matched.get("department") or ""),
+                        "insee": str(matched.get("insee") or ""),
+                    }
+                ]
     if not patch:
         return False
     save_profile_payload(patch, path=profile_path)

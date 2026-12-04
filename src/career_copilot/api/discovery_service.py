@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import logging
 import os
@@ -13,7 +12,11 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from career_copilot.api.kit_generator import _profile_fp, _slug, render_letter_pdf_for_offer
+from career_copilot.api.kit_generator import (
+    _slug,
+    render_letter_pdf_for_offer,
+    sync_kit_after_letter_update,
+)
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import OfferLetterResponse
 from career_copilot.api.schemas_discovery import (
@@ -57,7 +60,6 @@ from career_copilot.sources.cv_parser import parse_cv_to_profile_draft
 from career_copilot.sources.importer import import_offer_from_url_or_text
 from career_copilot.sources.providers import labonneboite, lba_nonprofit, romeo, sirene
 from career_copilot.sources.rgpd import export_rgpd_archive, purge_rgpd_data
-from career_copilot.store import kits as kits_store
 from career_copilot.store import now_iso
 from career_copilot.store import offers as offers_store
 
@@ -316,6 +318,8 @@ def update_offer_letter(
     service: CareerApiService,
     offer_id: str,
     payload: OfferLetterUpdateRequest,
+    *,
+    compile_pdf: bool = True,
 ) -> OfferLetterResponse:
     """Update an offer's motivation letter text atomically (`0600`) and refresh PDF if possible."""
     row = offers_store.get(service.handle, offer_id)
@@ -370,54 +374,50 @@ def update_offer_letter(
     existing_dossier = _load_json_dict(dossier_path)
     stored_letter: Path = lettre_txt
     pdf_path = lettres_dir / f"{lkey}.pdf"
-    try:
-        render_letter_pdf_for_offer(
-            cfg=cfg,
-            company=company,
-            subject=subject,
-            letter_text=letter_text,
-            dest_pdf=pdf_path,
-            data_dir=service.data_dir,
-            template=str(existing_dossier.get("template") or "").strip() or None,
-        )
-        if pdf_path.is_file():
-            kit_pdf = kit_dir / f"Lettre-{_slug(company)}.pdf"
-            write_private_bytes(kit_pdf, pdf_path.read_bytes(), trusted_root=service.data_dir)
-            stored_letter = kit_pdf
-    except (OSError, RuntimeError, ValueError, ImportError) as exc:
-        LOGGER.warning(
-            "Recompilation PDF lettre ignorée pour %s (%s)", offer_id, type(exc).__name__
-        )
+    if compile_pdf:
+        try:
+            render_letter_pdf_for_offer(
+                cfg=cfg,
+                company=company,
+                subject=subject,
+                letter_text=letter_text,
+                dest_pdf=pdf_path,
+                data_dir=service.data_dir,
+                template=str(existing_dossier.get("template") or "").strip() or None,
+            )
+            if pdf_path.is_file():
+                kit_pdf = kit_dir / f"Lettre-{_slug(company)}.pdf"
+                write_private_bytes(kit_pdf, pdf_path.read_bytes(), trusted_root=service.data_dir)
+                stored_letter = kit_pdf
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            # Remove any stale PDF so /letter.pdf never serves an outdated version after a compile error
+            for stale in (pdf_path, kit_dir / f"Lettre-{_slug(company)}.pdf"):
+                if stale.is_file() and not stale.is_symlink():
+                    stale.unlink(missing_ok=True)
+            LOGGER.warning(
+                "Recompilation PDF lettre ignorée pour %s (%s)", offer_id, type(exc).__name__
+            )
 
-    kit = kits_store.kit_for(service.handle, offer_id)
-    if kit is not None:
-        existing_dossier.update(
-            {
-                "offer_id": offer_id,
-                "url_key": lkey,
-                "subject": subject,
-                "letter_text_sha256": hashlib.sha256(letter_text.encode("utf-8")).hexdigest(),
-                "files": {"letter": str(stored_letter), "cv": str(kit.get("cv_path") or "")},
-                "prepared_at": now_iso(),
-            }
-        )
-        write_private_text(
-            dossier_path,
-            json.dumps(existing_dossier, ensure_ascii=False, indent=2),
-            trusted_root=service.data_dir,
-        )
-        cv_p = Path(str(kit["cv_path"])) if kit.get("cv_path") else None
-        kits_store.save_kit(
-            service.handle,
-            offer_id,
-            subject,
-            stored_letter,
-            cv_p if cv_p and cv_p.is_file() else None,
-            dossier_path,
-            profile_fp_fn=lambda: _profile_fp(cfg),
-        )
+    sync_kit_after_letter_update(
+        service.handle,
+        service.data_dir,
+        cfg,
+        row,
+        offer_id=offer_id,
+        lkey=lkey,
+        subject=subject,
+        letter_text=letter_text,
+        stored_letter=stored_letter,
+        dossier_path=dossier_path,
+        existing_dossier=existing_dossier,
+    )
 
-    return OfferLetterResponse(offer_id=offer_id, letter=letter_text, updated_at=now_iso())
+    return OfferLetterResponse(
+        offer_id=offer_id,
+        letter=letter_text,
+        updated_at=now_iso(),
+        is_customized=True,
+    )
 
 
 def list_sources(service: CareerApiService) -> SourceListResponse:

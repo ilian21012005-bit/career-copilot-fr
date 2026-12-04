@@ -111,15 +111,16 @@ class V54Wave3ReleaseTest(unittest.TestCase):
                 self.assertEqual(proof_issues, [])
 
     def test_version_parity_and_trimmed_font_assets_and_dead_code_removed(self) -> None:
-        self.assertEqual(__version__, "5.4.0")
+        self.assertEqual(__version__, "5.5.0")
         pyproj = tomllib.loads((REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-        self.assertEqual(pyproj["project"]["version"], "5.4.0")
+        self.assertEqual(pyproj["project"]["version"], "5.5.0")
         pkg_json = json.loads((REPO_ROOT / "frontend" / "package.json").read_text(encoding="utf-8"))
-        self.assertEqual(pkg_json["version"], "5.4.0")
-        manifest = json.loads(
-            (REPO_ROOT / "extension" / "manifest.json").read_text(encoding="utf-8")
-        )
-        self.assertEqual(manifest["version"], "5.4.0")
+        self.assertEqual(pkg_json["version"], "5.5.0")
+        for manifest_name in ("manifest.json", "manifest.firefox.json"):
+            manifest = json.loads(
+                (REPO_ROOT / "extension" / manifest_name).read_text(encoding="utf-8")
+            )
+            self.assertEqual(manifest["version"], "5.5.0")
 
         assets_dir = REPO_ROOT / "src" / "career_copilot" / "web" / "static" / "assets"
         ibm_plex_files = [p.name for p in assets_dir.glob("ibm-plex-*")]

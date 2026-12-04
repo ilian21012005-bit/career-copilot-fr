@@ -4,6 +4,19 @@ All notable changes to `career-copilot-fr` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [5.5.0]
+
+### Added
+
+- **Coffre CV PDF & Pont LDM simplifié** : dépôt local `0600` des CV PDF (`Stage`, `Alternance`, `Job étudiant`) avec pré-remplissage auto du profil et aperçu PNG A4 (`poppler-utils`), copie 1-clic offre + prompt vers ChatGPT/Claude/Gemini/Le Chat, nettoyage/vérification anti-bavardage, compteur de mots / badge `1 page A4`, nommage `Lettre-{Candidat}-{Entreprise}.pdf` et copie message court Email.
+- **Extension navigateur Co-pilot v2** : pré-remplissage à la demande (`scripting` + `activeTab`) sur tous les sites carrières, guidage visuel vert/orange + bouton *Aller au 1er*, détection d'iframe carrière externe, Copie express 1 clic, pièce jointe LDM PDF opt-in (uniquement si personnalisée) et ciblage strict par `frameId` (anti-fuite cross-frame).
+- **Suivi & déduplication renforcés** : statut `rejected` (*Refusée*), acquittement des relances `POST /api/v1/followups/{offer_id}/ack`, déduplication FTS5 + canonicalisation d'URL avec préservation des lettres, recherche SIRENE basée sur `matching_etablissements` (fin des faux positifs siège parisien), découverte parallèle avec cache HTTP, et déclaration externe directe depuis *Suivi & Relances*.
+
+### Fixed
+
+- **Pipeline PDF & KPIs** : sauvegarde de lettre sans brouillon préalable crée désormais immédiatement le kit (`has_kit=true`), calcul `reply_total` aligné sur les candidatures suivies (fin des taux > 100 %), suppression de `ENV DISABLE_AI=1` dans `Dockerfile` pour permettre l'activation IA depuis l'UI, et pitch entretien adapté aux alternances.
+- **UX & sécurité** : cold-start neutre sans 59 compétences IT forcées, vocabulaire de statuts unifié (`Retenue`, `Écartée`, `Dossier prêt`), badge aides alternance masqué sur Stage/Job, durcissement ReDoS dans `ai/bridge.py` et validation hostname iframe, point d'entrée `python -m career_copilot.mcp_stdio`.
+
 ## [5.4.0]
 
 ### Added
@@ -49,7 +62,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 
 - **Typst PDF Engine & Pure-Python ATS Check (`cv/typst_engine.py`, `cv/ats_check.py`, `cv/payload.py`)**:
-  - 3 ATS-safe French `.typ` templates (`classique_fr`, `moderne_ats`, `academique_stage`) compiled purely via `typst` with JSON `sys.inputs` only and jailed `--root` (zero template injection, zero Pango/GTK/poppler OS deps).
+  - 3 ATS-safe French `.typ` templates (`classique_fr`, `moderne_ats`, `academique_stage`) compiled purely via `typst` with JSON `sys.inputs` only and jailed `--root` (zero template injection, zero Pango/GTK OS deps).
   - French Typst cover letter template (`letters/templates/letter_fr.typ`) and automatic 1-page compact fallback.
   - Pure-Python `pypdf` ATS readability check (`verify_ats_pdf`) stored inside `dossier.json`.
   - New authenticated endpoints `GET /api/v1/cv/templates`, `GET /api/v1/ai/status`, and `?template=...` query parameter on `POST /api/v1/offers/{offer_id}/kit`.

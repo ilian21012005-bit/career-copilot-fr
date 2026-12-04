@@ -1,11 +1,8 @@
-"""Letter body generators and explicit typed render context."""
+"""Deterministic French cover-letter body generators."""
 
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
-from dataclasses import dataclass
-from typing import Any
 
 from career_copilot.letters.extraction import (
     job_tasks,
@@ -26,18 +23,6 @@ from career_copilot.letters.formatting import (
 )
 from career_copilot.letters.text_utils import fold, job_terrain_score, join_fr
 from career_copilot.profile import CandidateProfileConfig
-
-
-@dataclass(frozen=True)
-class LetterRenderContext:
-    """Explicit typed callbacks passed to AI letter composers."""
-
-    _candidate_name: Callable[[CandidateProfileConfig | None], str]
-    _dateline: Callable[[CandidateProfileConfig | None], str]
-    _header_line: Callable[[CandidateProfileConfig | None], str]
-    _subject_for: Callable[[str, str, str], str]
-    _format_date_fr: Callable[[Any], str]
-    _job_availability_text: Callable[[CandidateProfileConfig], str]
 
 
 def stage_body(

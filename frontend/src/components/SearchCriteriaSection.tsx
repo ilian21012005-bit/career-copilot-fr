@@ -113,6 +113,7 @@ export function SearchCriteriaSection({
                 onChange={(e) => onPresetChange(e.target.value)}
                 className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
               >
+                <option value="">— Choisis ton domaine —</option>
                 {PRESET_OPTIONS.map((opt) => (
                   <option key={opt.id} value={opt.id}>
                     {opt.label}
@@ -129,9 +130,14 @@ export function SearchCriteriaSection({
             label={`Villes & rayon (${wantsAcademic ? "Stage / Alternance" : "Communes cibles"})`}
             placeholder="Ajouter une ville (ex : Lyon, Bordeaux, Lille…)"
             zones={zones}
-            defaultKm={30}
+            defaultKm={wantsAcademic ? 30 : jobRadiusKm || 15}
             onChangeZones={onChangeZones}
           />
+          {zones.length === 0 ? (
+            <p className="mt-1.5 text-xs text-warn">
+              Ajoute au moins une ville française ci-dessus pour enregistrer ton profil.
+            </p>
+          ) : null}
         </div>
 
         <details className="border-t border-hairline pt-3 text-xs">

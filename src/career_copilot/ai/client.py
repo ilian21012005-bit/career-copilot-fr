@@ -44,18 +44,18 @@ class AiCallResult:
 
 def _classify_http_status(status: int, model: str) -> tuple[str, str]:
     if status in {401, 403}:
-        return ("auth_error", "Clé API refusée ou invalide (HTTP 401/403). Vérifiez votre clé.")
+        return ("auth_error", "Clé API refusée ou invalide (HTTP 401/403). Vérifie ta clé.")
     if status in {400, 422}:
         return ("bad_request", f"Paramètres IA refusés pour « {model} » (HTTP {status}).")
     if status in {404, 410}:
         return (
             "model_deprecated",
-            f"Modèle « {model} » introuvable ou retiré (HTTP {status}). Actualisez la liste des modèles.",
+            f"Modèle « {model} » introuvable ou retiré (HTTP {status}). Actualise la liste des modèles.",
         )
     if status == 429:
         return (
             "rate_limited",
-            "Quota temporaire atteint (HTTP 429). Réessayez dans un instant ou utilisez le Pont IA.",
+            "Quota temporaire atteint (HTTP 429). Réessaie dans un instant ou utilise ton IA habituelle.",
         )
     if status == 402:
         return (

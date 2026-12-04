@@ -25,7 +25,7 @@ flowchart LR
 - **Double périmètre géographique & disponibilités job étudiant** : séparation stricte entre `zones` (Stage / Alternance) et `job_zones` (Job étudiant, avec repli sur `zones` si absent), plus filtrage `job_availability` (`exclude_sunday`, `part_time_only`, `max_weekly_hours`, `exclude_long_weekday_shifts`).
 - **Base SQLite WAL + FTS5 versionnée** : connexion privée `0600`/`0700`, refus des liens symboliques, migrations idempotentes pilotées par `PRAGMA user_version` et recherche plein texte FTS5.
 - **API HTTP FastAPI, Coffre CV PDF & Lettres Typst** : factory `create_app()`, authentification locale par code `#code` / clé locale, coffre de CV PDF locaux (`Stage`, `Alternance`, `Job étudiant`) avec extraction automatique, copie 1-clic de l'offre + prompt vers ton IA habituelle, et lettres de motivation PDF 1 page compilées via `typst` et vérifiées par `pypdf` (`DISABLE_AI=1` par défaut).
-- **Serveur MCP local & Extension ATS Co-pilot** : serveur stdio `career-copilot-mcp` (lecture/préparation locale sans exposition réseau) et extension navigateur MV3 (`extension/`) de pré-remplissage HITL sans envoi automatique.
+- **Serveur MCP local & Extension Co-pilot navigateur** : serveur stdio `career-copilot-mcp` (lecture/préparation locale sans exposition réseau) et extension navigateur MV3 (`extension/`) de pré-remplissage HITL (6 ATS auto + à la demande sur tous sites + Copie express 1 clic), sans jamais envoyer automatiquement.
 - **Profil candidat v2 zero-PII & Mode démo instantané** : validation stricte, rétrocompatibilité v1, écriture atomique `0600`, aucun fait inventé, et bac à sable fictif prêt en 1 commande (`career-copilot demo`).
 - **Interface Éditoriale React 19 + Tailwind v4 CSP stricte** : design « Instrument Éditorial Français » (polices auto-hébergées `Newsreader` & `IBM Plex`, mode clair papier + thème sombre encre, 0 CDN, 0 style inline) servi directement depuis `/static/assets/`.
 
@@ -93,17 +93,17 @@ python3 scripts/verify_oss_export.py --source .
 
 `career-copilot-fr` gère **Stage**, **Alternance** et **Job étudiant** ensemble ou **de façon totalement indépendante** :
 
-- **Stage seul** : cochez uniquement `Stage` dans **Profil & Sources**, renseignez vos dates/semaines de convention et vos villes cibles. Les offres d'alternance et de job étudiant sont automatiquement écartées.
-- **Alternance seule** : cochez uniquement `Alternance`. La Bonne Alternance (en mode OSS non lucratif), Choisir le Service Public, les tableaux ATS publics et France Travail (si configuré) collectent uniquement des alternances.
-- **Job étudiant seul** : sélectionnez le mode rapide *Job étudiant seul* (ou cochez uniquement `Job étudiant`), définissez vos zones de proximité (`job_zones`, ex. 10–15 km du campus) et vos disponibilités horaires (temps partiel, sans dimanche, plafond hebdomadaire).
-- **Combiné (ex. Stage + Job étudiant ou les 3 filières)** : chaque filière garde ses propres règles de scoring, son double périmètre géographique (`zones` pour Stage/Alternance, `job_zones` pour Job étudiant) et ses filtres dédiés dans **Offres & Prospection**.
+- **Stage seul** : coche uniquement `Stage` dans **Mon profil**, renseigne tes dates/semaines de convention et tes villes cibles. Les offres d'alternance et de job étudiant sont automatiquement écartées.
+- **Alternance seule** : coche uniquement `Alternance`. Choisir le Service Public, les portails carrières directs, La Bonne Alternance (si clé configurée en usage non lucratif) et France Travail (optionnel) collectent uniquement des alternances.
+- **Job étudiant seul** : coche uniquement `Job étudiant`, définis ton rayon de proximité (`job_zones`, ex. 10–15 km du campus) et tes disponibilités horaires (temps partiel, sans dimanche, plafond hebdomadaire).
+- **Combiné (ex. Stage + Job étudiant ou les 3 filières)** : chaque filière garde ses propres règles de scoring, son double périmètre géographique (`zones` pour Stage/Alternance, `job_zones` pour Job étudiant) et ses filtres dédiés dans **Offres**.
 
 ### Journée type (15 min / jour)
 
-1. **Collecte automatique ou manuelle** : cliquez sur *Lancer une découverte* (ou planifiez `career-copilot daemon`), collez une annonce trouvée ailleurs via *Importer une offre*, ou prospectez des entreprises actives via *Prospection SIRENE*.
-2. **Tri par filière** : filtrez par `Stage`, `Alternance` ou `Job étudiant` et ouvrez les offres au meilleur score dans le tiroir latéral.
+1. **Collecte automatique ou manuelle** : clique sur *Trouver des offres* dans le **Tableau de bord** (ou active la veille locale / `career-copilot daemon`), importe une annonce trouvée ailleurs via *Importer*, ou prospecte des entreprises actives dans **Prospection PME**.
+2. **Tri par filière** : filtre par `Stage`, `Alternance` ou `Job étudiant` dans **Offres** et ouvre les meilleures annonces dans le panneau latéral.
 3. **Préparation du dossier** : ton CV PDF est associé automatiquement selon la filière ; tu peux copier l'offre + prompt en 1 clic vers ton IA habituelle ou générer/éditer une lettre PDF 1 page locale puis télécharger `CV PDF` + `Lettre PDF`.
-4. **Envoi & suivi J+7** : postulez sur le portail recruteur, cliquez sur *Déclarer envoyée (Suivi J+7)* dans le tiroir, puis suivez vos réponses, entretiens (avec brief dédié) et relances dans **Suivi & Relances**.
+4. **Envoi & suivi J+7** : postule sur le portail recruteur (manuellement ou avec l'extension Co-pilot), clique sur *Déclarer envoyée*, puis suis tes réponses, entretiens (avec brief dédié) et relances dans **Suivi & Relances**.
 
 ## Documentation
 
@@ -114,5 +114,5 @@ python3 scripts/verify_oss_export.py --source .
 - [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — code de conduite de la communauté.
 - [NOTICE](NOTICE) & [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — licence AGPL-3.0, double licence et attributions tierces (OFL / Etalab 2.0).
 - [extension/README.md](extension/README.md) — installation locale de l'extension navigateur Co-pilot ATS (Chrome / Firefox).
-- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v5.4.0`).
+- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v5.5.0`).
 - [AGENTS.md](AGENTS.md) — règles d'ingénierie et garde-fous pour les agents.

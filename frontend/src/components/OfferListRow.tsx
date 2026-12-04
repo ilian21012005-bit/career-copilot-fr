@@ -4,12 +4,13 @@ import { formatRelativeAge, formatShortContract } from "./offerFormat";
 import { Button } from "./UiPrimitives";
 
 function rowSignal(offer: OfferSummary): { text: string; toneClass: string } | null {
-  if (offer.has_kit) return { text: "Kit PDF", toneClass: "text-ok font-medium" };
+  if (offer.has_kit) return { text: "Dossier prêt", toneClass: "text-ok font-medium" };
   if (offer.status === "shortlist") return { text: "★ Retenue", toneClass: "text-editorial font-medium" };
   if (offer.status === "interview") return { text: "Entretien", toneClass: "text-ok font-medium" };
   if (offer.status === "replied") return { text: "Réponse", toneClass: "text-ok font-medium" };
   if (offer.status === "applied") return { text: "Envoyée", toneClass: "text-editorial" };
-  if (offer.status === "ignored") return { text: "Archivée", toneClass: "text-ink-muted" };
+  if (offer.status === "rejected") return { text: "Refusée", toneClass: "text-err" };
+  if (offer.status === "ignored") return { text: "Écartée", toneClass: "text-ink-muted" };
   const age = formatRelativeAge(offer.first_seen);
   return age ? { text: age, toneClass: "text-ink-muted tabular-nums" } : null;
 }
@@ -120,12 +121,12 @@ export function OfferListFooter({
           </div>
         </div>
       ) : null}
-      <div className="flex items-center justify-between gap-2 text-[11px] text-ink-muted">
-        <span className="hidden lg:inline">↑↓ naviguer · r retenir · x passer · o ouvrir</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-muted">
+        <span className="hidden xl:inline whitespace-nowrap">↑↓ naviguer · r retenir · x écarter</span>
         <button
           type="button"
           onClick={onOpenProspecting}
-          className="font-medium text-editorial hover:underline cursor-pointer"
+          className="ml-auto whitespace-nowrap font-medium text-editorial hover:underline cursor-pointer"
         >
           Explorer les PME locales →
         </button>

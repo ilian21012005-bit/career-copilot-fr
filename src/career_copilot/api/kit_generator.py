@@ -303,4 +303,59 @@ def generate_offer_kit(
     )
 
 
-__all__ = ["_row_to_offer_obj", "generate_offer_kit", "render_letter_pdf_for_offer"]
+def sync_kit_after_letter_update(
+    handle: DatabaseHandle,
+    data_dir: Path,
+    cfg: Any,
+    row: Any,
+    *,
+    offer_id: str,
+    lkey: str,
+    subject: str,
+    letter_text: str,
+    stored_letter: Path,
+    dossier_path: Path,
+    existing_dossier: dict[str, Any],
+) -> None:
+    """Ensure a kit row and dossier.json exist and stay synced after a letter save."""
+    kit = kits_store.kit_for(handle, offer_id)
+    cv_p = Path(str(kit["cv_path"])) if (kit and kit.get("cv_path")) else None
+    if not (cv_p and cv_p.is_file() and not cv_p.is_symlink()):
+        resolved_cv = resolve_cv_for_offer(data_dir, _row_to_offer_obj(row))
+        cv_p = resolved_cv[1] if resolved_cv else None
+    existing_dossier.update(
+        {
+            "offer_id": offer_id,
+            "url_key": lkey,
+            "subject": subject,
+            "letter_text_sha256": hashlib.sha256(letter_text.encode("utf-8")).hexdigest(),
+            "files": {"letter": str(stored_letter), "cv": str(cv_p or "")},
+            "prepared_at": now_iso(),
+        }
+    )
+    write_private_text(
+        dossier_path,
+        json.dumps(existing_dossier, ensure_ascii=False, indent=2),
+        trusted_root=data_dir,
+    )
+    kits_store.save_kit(
+        handle,
+        offer_id,
+        subject,
+        stored_letter,
+        cv_p if cv_p and cv_p.is_file() else None,
+        dossier_path,
+        profile_fp_fn=lambda: _profile_fp(cfg),
+    )
+    if kit is None:
+        offers_store.set_status(
+            handle, offer_id, "prepared", expected_statuses=("new", "shortlist")
+        )
+
+
+__all__ = [
+    "_row_to_offer_obj",
+    "generate_offer_kit",
+    "render_letter_pdf_for_offer",
+    "sync_kit_after_letter_update",
+]

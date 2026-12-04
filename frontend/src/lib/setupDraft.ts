@@ -210,21 +210,22 @@ export const DEFAULT_SETUP_FORM_DRAFT: SetupFormDraft = {
 };
 
 export function hydrateSetupFormDraft(sRes: SetupStatusResponse): SetupFormDraft {
+  const isFresh = !sRes.configured;
   return {
     cand: hydrateCandidateDraft(sRes),
-    ownedSkills: sRes.owned_skills || [],
-    facts: sRes.facts || [],
-    preset: sRes.preset,
+    ownedSkills: isFresh ? [] : sRes.owned_skills || [],
+    facts: isFresh ? [] : sRes.facts || [],
+    preset: isFresh ? "" : sRes.preset,
     contracts: sRes.contracts,
-    minScore: sRes.min_score,
+    minScore: isFresh ? 45 : sRes.min_score,
     dailyTarget: sRes.daily_target,
     customExcludes: sRes.custom_exclude_keywords || [],
-    zones: sRes.zones,
-    jobZones: sRes.job_zones || [],
+    zones: isFresh ? [] : sRes.zones,
+    jobZones: isFresh ? [] : sRes.job_zones || [],
     jobRadiusKm: Number(sRes.job_radius_km || 15),
-    experiences: sRes.experiences || [],
-    projects: sRes.projects || [],
-    educations: sRes.educations || [],
+    experiences: isFresh ? [] : sRes.experiences || [],
+    projects: isFresh ? [] : sRes.projects || [],
+    educations: isFresh ? [] : sRes.educations || [],
     docPrefs: hydrateDocumentPrefs(sRes),
     jobProfile: hydrateJobProfile(sRes),
     jobAvail: hydrateJobAvailability(sRes),

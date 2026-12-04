@@ -119,7 +119,7 @@ def _extract_experience_highlights(
             else (role or company or "Expérience professionnelle")
         )
         if bullets:
-            faits = " ; ".join(bullets)
+            faits = " ; ".join(b.rstrip(". ") for b in bullets) + "."
         elif tags:
             faits = f"Compétences mobilisées : {', '.join(tags)}."
         elif dates:
@@ -213,6 +213,7 @@ def build_pitch_2min(
     company: str,
     title: str,
     is_job_offer: bool,
+    is_alternance: bool = False,
 ) -> str:
     """Build a contextualized 2-minute opening interview pitch."""
     name = str(ctx.get("name") or "le candidat")
@@ -227,8 +228,9 @@ def build_pitch_2min(
     first_highlight = ""
     if projets:
         p0 = projets[0]
+        p0_faits = str(p0["faits"]).rstrip(". ")
         first_highlight = (
-            f" J'ai notamment développé mes compétences à travers « {p0['nom']} » ({p0['faits']})."
+            f" J'ai notamment développé mes compétences à travers « {p0['nom']} » ({p0_faits})."
         )
     second_highlight = ""
     if len(projets) > 1:
@@ -245,6 +247,13 @@ def build_pitch_2min(
         closing = (
             " Disponible selon un planning compatible avec mes études, je souhaite mettre cette rigueur "
             f"et mon sens du service à profit chez {company} sur le poste « {title} »."
+        )
+    elif is_alternance:
+        rhythm = str((cfg.candidate or {}).get("alternance_rhythm") or "").strip()
+        suffix = f" ({rhythm})" if rhythm else " en alternance"
+        closing = (
+            f" C'est cette démarche opérationnelle que je souhaite apporter à l'équipe de {company} "
+            f"pour la mission « {title} »{suffix}."
         )
     else:
         closing = (

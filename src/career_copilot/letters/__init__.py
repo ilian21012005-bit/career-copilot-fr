@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .bodies import LetterRenderContext, job_body, stage_body
+from .bodies import job_body, stage_body
 from .extraction import (
     bad_mission,
     bad_sentence,
@@ -83,7 +83,6 @@ __all__ = [
     "FACT_STOPWORDS",
     "LOG",
     "LetterDeps",
-    "LetterRenderContext",
     "MONTHS",
     "NOISE",
     "PROFILE_UNREAD",

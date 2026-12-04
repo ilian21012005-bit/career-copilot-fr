@@ -5,11 +5,11 @@ import type { DiscoveredAtsEmployer, DiscoveredAtsResponse } from "../lib/types"
 import { Badge, Button } from "./UiPrimitives";
 
 const ATS_PROVIDERS: { key: string; label: string }[] = [
-  { key: "smartrecruiters", label: "SmartRecruiters (APIs France)" },
+  { key: "smartrecruiters", label: "SmartRecruiters" },
   { key: "greenhouse", label: "Greenhouse" },
   { key: "ashby", label: "Ashby" },
   { key: "lever", label: "Lever" },
-  { key: "teamtailor", label: "Teamtailor (RSS)" },
+  { key: "teamtailor", label: "Teamtailor" },
   { key: "recruitee", label: "Recruitee" },
 ];
 
@@ -127,14 +127,14 @@ export function AtsBoardsCard({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
         <div>
           <h2 className="font-editorial text-xl font-medium text-ink">
-            Sources directes ATS &amp; Co-pilot navigateur
+            Portails carrières directs &amp; Extension navigateur
           </h2>
           <p className="text-xs text-ink-secondary">
-            Interroge directement SmartRecruiters, Greenhouse, Ashby, Lever, Teamtailor et Recruitee
-            à la source (format <code className="font-mono">slug:Nom, slug2:Nom2</code> — vide = défauts FR vérifiés).
+            Collecte gratuite directement sur les sites carrières (SmartRecruiters, Greenhouse,
+            Ashby, Lever, Teamtailor, Recruitee). Laisse vide pour utiliser la liste FR vérifiée.
           </p>
         </div>
-        <Badge tone="ok">APIs publiques</Badge>
+        <Badge tone="ok">Accès direct gratuit</Badge>
       </div>
 
       {discovered && discovered.total_offers_scanned > 0 ? (
@@ -150,7 +150,7 @@ export function AtsBoardsCard({
             <div className="flex flex-wrap gap-1.5">
               {hostEntries.map(([host, count]) => (
                 <Badge key={host} mono>
-                  {host} ({count})
+                  {host === "manual.local" ? "Import manuel" : host} ({count})
                 </Badge>
               ))}
             </div>
@@ -207,7 +207,7 @@ export function AtsBoardsCard({
           </Button>
           <Button type="submit" variant="secondary" size="sm" disabled={saving}>
             <Save className="h-3.5 w-3.5" />
-            {saving ? "Enregistrement…" : "Enregistrer sources ATS"}
+            {saving ? "Enregistrement…" : "Enregistrer la liste d'entreprises"}
           </Button>
         </div>
       </form>

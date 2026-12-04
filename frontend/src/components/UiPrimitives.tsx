@@ -70,11 +70,13 @@ export function Badge({
 
 const STATUS_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   new: { label: "Nouvelle", tone: "neutral" },
-  shortlist: { label: "Présélection", tone: "accent" },
+  shortlist: { label: "Retenue", tone: "accent" },
   prepared: { label: "Dossier prêt", tone: "ok" },
   applied: { label: "Envoyée", tone: "accent" },
   sent: { label: "Envoyée", tone: "accent" },
   to_finish: { label: "À finaliser", tone: "warn" },
+  submission_pending: { label: "En cours", tone: "warn" },
+  submission_unknown: { label: "À confirmer", tone: "warn" },
   replied: { label: "Réponse", tone: "ok" },
   interview: { label: "Entretien", tone: "ok" },
   rejected: { label: "Refusée", tone: "err" },

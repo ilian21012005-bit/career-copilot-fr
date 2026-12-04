@@ -5,7 +5,7 @@ import { Badge, Button, StatusBadge } from "./UiPrimitives";
 
 const STATUS_OPTIONS: { value: OfferStatus; label: string }[] = [
   { value: "new", label: "Nouvelle" },
-  { value: "shortlist", label: "Présélection" },
+  { value: "shortlist", label: "Retenue" },
   { value: "prepared", label: "Dossier prêt" },
   { value: "applied", label: "Envoyée" },
   { value: "replied", label: "Réponse reçue" },
@@ -87,13 +87,13 @@ export function OfferDetailHeader({
       </div>
 
       {offer ? (
-        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
           {extUrl && srcMeta ? (
             <a
               href={extUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-md border border-editorial bg-editorial px-3 py-1.5 text-xs font-medium text-on-accent hover:opacity-90"
+              className="inline-flex items-center gap-1.5 rounded-md border border-editorial bg-editorial px-2.5 py-1.5 text-xs font-medium text-on-accent hover:opacity-90"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               Postuler sur {srcMeta.label}
@@ -101,7 +101,7 @@ export function OfferDetailHeader({
           ) : (
             <Button variant="primary" size="sm" onClick={onGoLetter}>
               <Sparkles className="h-3.5 w-3.5" />
-              Préparer CV &amp; Lettre
+              Préparer la lettre
             </Button>
           )}
           <Button
@@ -121,7 +121,7 @@ export function OfferDetailHeader({
               onClick={() => onStatusChange("ignored")}
             >
               <X className="h-3.5 w-3.5" />
-              Passer
+              Écarter
             </Button>
           ) : null}
           {!["applied", "replied", "interview"].includes(offer.status) ? (
@@ -140,7 +140,7 @@ export function OfferDetailHeader({
             value={offer.status}
             disabled={busyAction}
             onChange={(e) => onStatusChange(e.target.value as OfferStatus)}
-            className="ml-auto rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
+            className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
           >
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>

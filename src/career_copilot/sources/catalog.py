@@ -102,34 +102,34 @@ def build_builtin_plugins(
     return (
         SourcePlugin(
             id="url_import",
-            label="Import URL / texte / bookmarklet 1-clic (Human-in-the-loop)",
+            label="Import manuel (URL, texte ou favori navigateur)",
             commercial_safe=True,
             contracts=("stage", "alternance", "job"),
             requires_credentials=False,
-            legal_notice="Saisie explicite par l'utilisateur — 100 % conforme CGU & RGPD.",
+            legal_notice="Saisie directe par l'utilisateur — 100 % conforme CGU & RGPD.",
             is_enabled=lambda _env: True,
             fetch_offers=lambda _env, _c: [],
         ),
         SourcePlugin(
             id="sirene",
-            label="API Recherche d'entreprises (DINUM / SIRENE Etalab 2.0)",
+            label="Annuaire des entreprises (SIRENE officiel)",
             commercial_safe=True,
             contracts=("stage", "alternance", "job"),
             requires_credentials=False,
             legal_notice=(
-                "Licence Ouverte Etalab 2.0 — personnes morales actives et diffusibles uniquement "
-                "(Entrepreneurs Individuels exclus)."
+                "Données publiques Etalab 2.0 — sociétés actives uniquement "
+                "(entrepreneurs individuels exclus)."
             ),
             is_enabled=lambda _env: True,
             fetch_offers=lambda _env, _c: [],
         ),
         SourcePlugin(
             id="csp",
-            label="Choisir le Service Public (Open Data Etalab 2.0)",
+            label="Choisir le Service Public",
             commercial_safe=True,
             contracts=("stage", "alternance"),
             requires_credentials=False,
-            legal_notice="Licence Ouverte Etalab 2.0 (lov2) — flux RSS officiels lecture seule.",
+            legal_notice="Offres officielles de la fonction publique (flux ouverts en lecture seule).",
             is_enabled=csp.enabled,
             fetch_offers=lambda env, camp: csp.search(
                 env, camp, cfg, cache=csp_cache, cache_lock=cache_lock
@@ -137,11 +137,11 @@ def build_builtin_plugins(
         ),
         SourcePlugin(
             id="ats_public",
-            label="API publiques carrières (Greenhouse / Lever / Ashby / SmartRecruiters / Teamtailor / Recruitee)",
+            label="Portails carrières directs (entreprises FR)",
             commercial_safe=True,
             contracts=("stage", "alternance", "job"),
             requires_credentials=False,
-            legal_notice="Endpoints JSON/RSS carrières officiellement documentés, lecture seule.",
+            legal_notice="Pages carrières officielles (Greenhouse, Lever, Ashby, SmartRecruiters, Teamtailor, Recruitee).",
             is_enabled=ats_public.enabled,
             fetch_offers=lambda env, camp: ats_public.search(
                 env, camp, cfg, cache=ats_cache, cache_lock=cache_lock
@@ -149,25 +149,25 @@ def build_builtin_plugins(
         ),
         SourcePlugin(
             id="francetravail",
-            label="France Travail Offres v2 (BYO-Key partenaire)",
+            label="France Travail Offres v2",
             commercial_safe=True,
             contracts=("stage", "alternance", "job"),
             requires_credentials=True,
             legal_notice=(
-                "Licence partenaire France Travail — requiert identifiants OAuth2 utilisateur et mention de la source."
+                "Nécessite tes identifiants partenaires France Travail dans le bloc juste à côté."
             ),
             is_enabled=francetravail.enabled,
             fetch_offers=lambda env, camp: francetravail.search(env, camp, cfg),
         ),
         SourcePlugin(
             id="lba",
-            label="La Bonne Alternance (DGEFP / beta.gouv.fr — OSS non lucratif)",
+            label="La Bonne Alternance (État)",
             commercial_safe=False,
             contracts=("alternance",),
             requires_credentials=True,
             legal_notice=(
-                "API Apprentissage v3 (api.apprentissage.beta.gouv.fr) — requiert LBA_API_KEY "
-                "gratuite et reste réservé aux usages non lucratifs (désactivé en mode commercial)."
+                "Usage personnel/non lucratif — nécessite une clé gratuite LBA_API_KEY "
+                "(api.apprentissage.beta.gouv.fr)."
             ),
             is_enabled=lambda env: lba_nonprofit.enabled(env, cfg.contracts),
             fetch_offers=lambda env, camp: lba_nonprofit.search(env, camp, cfg),

@@ -48,8 +48,20 @@ function QuestionList({
   );
 }
 
-export function OfferInterviewTab({ interview }: { interview: InterviewPrepBrief | null }) {
+export function OfferInterviewTab({
+  interview,
+  loading = false,
+}: {
+  interview: InterviewPrepBrief | null;
+  loading?: boolean;
+}) {
   const [copiedPitch, setCopiedPitch] = useState(false);
+
+  if (loading) {
+    return (
+      <p className="text-sm text-ink-secondary">Préparation du brief entretien…</p>
+    );
+  }
 
   if (!interview) {
     return (
@@ -94,17 +106,30 @@ export function OfferInterviewTab({ interview }: { interview: InterviewPrepBrief
         </div>
       ) : null}
 
-      <div className="rounded-md border border-hairline bg-canvas p-4">
-        <div className="flex items-center gap-2 font-semibold text-ink">
-          <MessageSquare className="h-4 w-4 text-editorial" />
-          Faits du profil à mettre en avant
+      {interview.matched_facts.length > 0 ? (
+        <div className="rounded-md border border-hairline bg-canvas p-4">
+          <div className="flex items-center gap-2 font-semibold text-ink">
+            <MessageSquare className="h-4 w-4 text-editorial" />
+            Faits du profil à mettre en avant
+          </div>
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-ink-secondary">
+            {interview.matched_facts.map((f, idx) => (
+              <li key={idx}>{f}</li>
+            ))}
+          </ul>
         </div>
-        <ul className="mt-2 list-disc space-y-1 pl-4 text-ink-secondary">
-          {interview.matched_facts.map((f, idx) => (
-            <li key={idx}>{f}</li>
-          ))}
-        </ul>
-      </div>
+      ) : null}
+
+      {interview.gaps_to_address.length > 0 ? (
+        <div className="rounded-md border border-hairline bg-canvas p-4">
+          <h3 className="font-semibold text-warn">Points à anticiper</h3>
+          <ul className="mt-2 list-disc space-y-1 pl-4 text-ink-secondary">
+            {interview.gaps_to_address.map((g, idx) => (
+              <li key={idx}>{g}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       <QuestionList
         title="Questions techniques ciblées"

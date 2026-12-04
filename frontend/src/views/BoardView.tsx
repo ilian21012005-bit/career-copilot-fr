@@ -210,7 +210,7 @@ export function BoardView({
             <span className="font-mono font-semibold text-ok tabular-nums">
               {analytics.kpis.reply_total} (
               {analytics.kpis.applications_total > 0
-                ? `${Math.round((analytics.kpis.reply_total / analytics.kpis.applications_total) * 100)} %`
+                ? `${Math.min(100, Math.round((analytics.kpis.reply_total / analytics.kpis.applications_total) * 100))} %`
                 : "0 %"}
               )
             </span>

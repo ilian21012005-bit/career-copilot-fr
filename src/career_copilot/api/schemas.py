@@ -233,7 +233,7 @@ class ManualApplicationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     offer_id: str | None = Field(default=None, max_length=160)
-    url: str | None = Field(default=None, max_length=500)
+    url: str | None = Field(default=None, max_length=2048)
     channel: str = Field(default="candidature-manuelle", min_length=1, max_length=80)
     note: str = Field(default="", max_length=500)
 

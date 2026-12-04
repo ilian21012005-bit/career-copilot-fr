@@ -101,7 +101,7 @@ def detect_preset_and_skills(
     best_preset_id = (
         preset_hint if preset_hint in presets_mod.CAREER_PRESETS else presets_mod.DEFAULT_PRESET_ID
     )
-    best_hits = -1
+    best_hits = 0
     matched_skills_by_preset: dict[str, list[str]] = {}
     for pid, preset_obj in presets_mod.CAREER_PRESETS.items():
         hits: list[str] = []

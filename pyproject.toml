@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "career-copilot-fr"
-version = "5.4.0"
+version = "5.5.0"
 description = "Copilote universel français de recherche de stages, alternances et jobs étudiants (FastAPI, SQLite WAL, zero-PII)."
 readme = "README.md"
 requires-python = ">=3.12"

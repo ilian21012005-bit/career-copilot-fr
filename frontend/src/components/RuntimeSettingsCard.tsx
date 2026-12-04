@@ -235,7 +235,7 @@ export function RuntimeSettingsCard({
           </p>
         </div>
         <Badge tone={radarEnabled ? "ok" : "neutral"}>
-          {radarEnabled ? `Radar ${radarInterval} min` : "Radar manuel"}
+          {radarEnabled ? `Veille · ${radarInterval} min` : "Veille manuelle"}
         </Badge>
       </div>
 
@@ -243,7 +243,7 @@ export function RuntimeSettingsCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-sm font-medium text-ink">
             <Radar className="h-4 w-4 text-editorial" />
-            Radar continu 24/7
+            Veille automatique locale
           </span>
           <Button type="button" variant="secondary" size="sm" disabled={ticking} onClick={() => void handleTickNow()}>
             <Play className="h-3.5 w-3.5" />
@@ -292,7 +292,13 @@ export function RuntimeSettingsCard({
               ? "En attente"
               : radarStatus.last_status === "running"
                 ? "Scan en cours"
-                : radarStatus.last_status}
+                : radarStatus.last_status === "waiting_profile"
+                  ? "En attente du profil"
+                  : radarStatus.last_status === "run_already_active"
+                    ? "Collecte déjà en cours"
+                    : radarStatus.last_status === "ok" || radarStatus.last_status === "completed"
+                      ? "Dernier scan terminé"
+                      : "Prêt"}
             {radarStatus.last_tick_at ? ` · Dernier scan ${radarStatus.last_tick_at}` : ""}
           </p>
         ) : null}

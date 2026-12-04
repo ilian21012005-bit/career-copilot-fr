@@ -95,7 +95,7 @@ class ContinuousRadar:
             return {
                 "triggered": False,
                 "run_id": None,
-                "detail": "Configurez votre profil avant de lancer le radar.",
+                "detail": "Configure ton profil avant de lancer la veille automatique.",
                 "status": self.status(),
             }
         try:

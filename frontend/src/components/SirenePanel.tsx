@@ -4,24 +4,69 @@ import { api } from "../lib/api";
 import type { CitySuggestion, SpontaneousCompany } from "../lib/types";
 import { Badge, Button, EmptyState, ErrorBanner } from "./UiPrimitives";
 
-const QUICK_PROSPECT_PRESETS = [
-  { label: "Informatique & Cyber", query: "informatique" },
-  { label: "Réseaux & Support", query: "support informatique" },
-  { label: "Commerce & Retail", query: "commerce vente" },
-];
+const PRESET_PROSPECT_DEFAULTS: Record<
+  string,
+  { initial: string; chips: { label: string; query: string }[] }
+> = {
+  business_marketing: {
+    initial: "marketing communication",
+    chips: [
+      { label: "Marketing & Com", query: "marketing communication" },
+      { label: "Commerce & Vente", query: "commerce vente" },
+      { label: "Conseil & Gestion", query: "conseil gestion finance" },
+    ],
+  },
+  engineering_industry: {
+    initial: "ingénierie industrie",
+    chips: [
+      { label: "Ingénierie & R&D", query: "ingénierie industrie" },
+      { label: "Électronique & Embarqué", query: "électronique automatisme" },
+      { label: "Logistique & Supply", query: "logistique supply chain" },
+    ],
+  },
+  student_job_only: {
+    initial: "commerce accueil",
+    chips: [
+      { label: "Commerce & Retail", query: "commerce vente" },
+      { label: "Librairie & Culture", query: "librairie culture" },
+      { label: "Restauration & Accueil", query: "restauration accueil" },
+    ],
+  },
+  software_data: {
+    initial: "développement logiciel",
+    chips: [
+      { label: "Développement & Web", query: "développement logiciel" },
+      { label: "Data & IA", query: "data intelligence artificielle" },
+      { label: "Informatique & Cloud", query: "informatique" },
+    ],
+  },
+  it_infra_cyber: {
+    initial: "informatique",
+    chips: [
+      { label: "Informatique & Cyber", query: "informatique" },
+      { label: "Réseaux & Support", query: "support informatique" },
+      { label: "Commerce & Retail", query: "commerce vente" },
+    ],
+  },
+};
 
 export function SirenePanel({
   defaultCity = "Paris",
   defaultContract = "stage",
+  defaultPreset = "it_infra_cyber",
   onCreatedOffer,
   notify,
 }: {
   defaultCity?: string;
   defaultContract?: string;
+  defaultPreset?: string;
   onCreatedOffer?: (offerId: string) => void;
   notify?: (text: string, tone?: "info" | "success" | "error") => void;
 }) {
-  const [query, setQuery] = useState("informatique");
+  const presetSpec =
+    PRESET_PROSPECT_DEFAULTS[defaultPreset] || PRESET_PROSPECT_DEFAULTS.it_infra_cyber;
+  const [query, setQuery] = useState(presetSpec.initial);
+  const [queryTouched, setQueryTouched] = useState(false);
   const [city, setCity] = useState(defaultCity);
   const [cityTouched, setCityTouched] = useState(false);
   const [targetContract, setTargetContract] = useState(defaultContract);
@@ -32,6 +77,14 @@ export function SirenePanel({
   const [companies, setCompanies] = useState<SpontaneousCompany[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!queryTouched) {
+      const next =
+        PRESET_PROSPECT_DEFAULTS[defaultPreset] || PRESET_PROSPECT_DEFAULTS.it_infra_cyber;
+      setQuery(next.initial);
+    }
+  }, [defaultPreset, queryTouched]);
 
   useEffect(() => {
     if (!cityTouched && defaultCity) {
@@ -145,12 +198,13 @@ export function SirenePanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs font-medium text-ink-secondary">Recherches rapides :</span>
-        {QUICK_PROSPECT_PRESETS.map((preset) => (
+        {presetSpec.chips.map((preset) => (
           <Button
             key={preset.query}
             variant="secondary"
             size="sm"
             onClick={() => {
+              setQueryTouched(true);
               setQuery(preset.query);
               void runSearch(preset.query);
             }}
@@ -164,7 +218,7 @@ export function SirenePanel({
         onSubmit={handleSearch}
         className="space-y-3 rounded-md border border-hairline bg-surface p-4"
       >
-        <div className="grid gap-3 sm:grid-cols-4">
+        <div className="grid items-end gap-3 sm:grid-cols-4">
           <div>
             <label htmlFor="sirene-q" className="block text-xs font-medium text-ink-secondary">
               Activité ou mot-clé
@@ -173,14 +227,17 @@ export function SirenePanel({
               id="sirene-q"
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQueryTouched(true);
+                setQuery(e.target.value);
+              }}
               placeholder="ex : cybersécurité, devops, librairie"
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             />
           </div>
           <div className="relative">
             <label htmlFor="sirene-city" className="block text-xs font-medium text-ink-secondary">
-              Commune française (autocomplétion locale)
+              Ville (France)
             </label>
             <input
               id="sirene-city"
@@ -241,24 +298,27 @@ export function SirenePanel({
               onChange={(e) => setPmeOnly(e.target.checked)}
             />
             <span>
-              <strong>PME &lt; 250 salariés uniquement</strong> (éligibles aides alternance)
+              <strong>PME &lt; 250 salariés uniquement</strong>
+              {targetContract === "alternance" ? " (éligibles aides alternance)" : ""}
             </span>
           </label>
-          <div className="flex items-center gap-2">
-            <label htmlFor="sirene-degree" className="text-ink-secondary">
-              Niveau :
-            </label>
-            <select
-              id="sirene-degree"
-              value={degreeLevel}
-              onChange={(e) => setDegreeLevel(e.target.value as "bac3_5" | "bac2" | "cap_bac")}
-              className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
-            >
-              <option value="bac3_5">Bac+3 à Bac+5</option>
-              <option value="bac2">Bac+2</option>
-              <option value="cap_bac">CAP / Bac</option>
-            </select>
-          </div>
+          {targetContract === "alternance" ? (
+            <div className="flex items-center gap-2">
+              <label htmlFor="sirene-degree" className="text-ink-secondary">
+                Niveau :
+              </label>
+              <select
+                id="sirene-degree"
+                value={degreeLevel}
+                onChange={(e) => setDegreeLevel(e.target.value as "bac3_5" | "bac2" | "cap_bac")}
+                className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
+              >
+                <option value="bac3_5">Bac+3 à Bac+5</option>
+                <option value="bac2">Bac+2</option>
+                <option value="cap_bac">CAP / Bac</option>
+              </select>
+            </div>
+          ) : null}
         </div>
       </form>
 
@@ -282,10 +342,10 @@ export function SirenePanel({
                       href={c.annuaire_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-medium text-ink hover:text-editorial hover:underline"
+                      className="font-medium text-ink hover:text-editorial hover:underline"
                     >
-                      <span>{c.name}</span>
-                      <ExternalLink className="h-3 w-3 shrink-0" />
+                      {c.name}
+                      <ExternalLink className="ml-1 inline h-3 w-3 align-text-top text-ink-muted" />
                     </a>
                   ) : (
                     <h3 className="font-medium text-ink">{c.name}</h3>
@@ -302,17 +362,19 @@ export function SirenePanel({
                     </Badge>
                   ) : null}
                   {c.is_pme !== undefined ? (
-                    <Badge tone={c.is_pme ? "ok" : "warn"}>
+                    <Badge tone={c.is_pme ? "ok" : "neutral"}>
                       {c.is_pme
-                        ? `PME · jusqu'à ${c.aid_amount_eur ?? c.net_aid_eur ?? 2000} € d'aide`
+                        ? targetContract === "alternance"
+                          ? `PME · jusqu'à ${c.aid_amount_eur ?? c.net_aid_eur ?? 2000} € d'aide`
+                          : "PME (< 250 sal.)"
                         : c.aid_amount_eur && c.aid_amount_eur > 0
-                          ? "Grande ent. (≥ 250)"
-                          : "Effectif n/c"}
+                          ? "Grande entreprise"
+                          : "Effectif non communiqué"}
                     </Badge>
                   ) : null}
                 </div>
               </div>
-              {c.naf ? <p className="text-[11px] text-ink-muted">Secteur NAF {c.naf}</p> : null}
+              {c.naf ? <p className="text-[11px] text-ink-muted">Code activité : {c.naf}</p> : null}
               {targetContract === "alternance" && c.alternance_pitch ? (
                 <p className="rounded border border-hairline bg-canvas px-2.5 py-2 text-xs text-editorial">
                   {c.alternance_pitch}
@@ -328,7 +390,7 @@ export function SirenePanel({
                       className="inline-flex items-center gap-1 rounded border border-hairline bg-canvas px-2 py-1 text-ink-secondary hover:text-ink"
                     >
                       <ExternalLink className="h-3 w-3" />
-                      Fiche DINUM
+                      Fiche entreprise
                     </a>
                   ) : null}
                   {c.website_search_url ? (
@@ -353,7 +415,7 @@ export function SirenePanel({
                   ) : null}
                   <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyScript(c)}>
                     <Copy className="h-3 w-3" />
-                    Script
+                    Accroche
                   </Button>
                 </div>
                 <Button

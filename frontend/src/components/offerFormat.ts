@@ -55,8 +55,11 @@ export function formatSourceLabel(url: string, applyMode?: string): SourceMeta {
   if (host.includes("datadoghq.com") || host.includes("almond.eu") || host.includes("indy.fr")) {
     return { label: "Site carrière", isDirect: true, isAggregator: false };
   }
+  if (!host || host === "manual.local" || mode === "manual") {
+    return { label: "Import manuel", isDirect: false, isAggregator: false };
+  }
   return {
-    label: host || (mode === "manual" ? "Import manuel" : "Annonce directe"),
+    label: host || "Annonce directe",
     isDirect: Boolean(host),
     isAggregator: false,
   };

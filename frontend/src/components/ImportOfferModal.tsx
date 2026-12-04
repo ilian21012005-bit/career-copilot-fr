@@ -30,7 +30,17 @@ export function ImportOfferModal({
   const [bookmarkletBusy, setBookmarkletBusy] = useState(false);
 
   useEffect(() => {
-    if (!open || !initialDraft) return;
+    if (!open) {
+      setUrl("");
+      setTitle("");
+      setCompany("");
+      setCity("");
+      setContract("stage");
+      setText("");
+      setShowBookmarklet(false);
+      return;
+    }
+    if (!initialDraft) return;
     if (initialDraft.url !== undefined) setUrl(initialDraft.url);
     if (initialDraft.title !== undefined) setTitle(initialDraft.title);
     if (initialDraft.text !== undefined) setText(initialDraft.text);
@@ -55,9 +65,9 @@ export function ImportOfferModal({
     if (!bookmarkletCode) return;
     try {
       await navigator.clipboard.writeText(bookmarkletCode);
-      notify("Bookmarklet copié — créez un favori et collez-le comme URL.", "success");
+      notify("Favori copié — crée un nouveau favori et colle-le comme URL.", "success");
     } catch {
-      notify("Copie presse-papiers refusée — copiez le code manuellement.", "error");
+      notify("Copie presse-papiers refusée — copie le code manuellement.", "error");
     }
   };
 
@@ -109,7 +119,7 @@ export function ImportOfferModal({
         {showBookmarklet ? (
           <div className="rounded border border-hairline bg-subtle/50 p-3 space-y-2 text-xs">
             <p className="text-ink-secondary">
-              Copiez ce code et collez-le dans l&apos;URL d&apos;un nouveau favori navigateur : sur
+              Copie ce code et colle-le dans l&apos;URL d&apos;un nouveau favori navigateur : sur
               n&apos;importe quelle annonce, un clic ouvrira cet écran pré-rempli.
             </p>
             <div className="flex items-center gap-2">
@@ -212,7 +222,7 @@ export function ImportOfferModal({
             rows={4}
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder="Collez la description de l'offre pour le scoring exact et la lettre…"
+            placeholder="Colle la description de l'offre pour le scoring exact et la lettre…"
             className="mt-1 w-full rounded-md border border-hairline bg-canvas p-2.5 text-sm text-ink"
           />
         </div>
@@ -220,7 +230,11 @@ export function ImportOfferModal({
           <Button variant="ghost" onClick={onClose}>
             Annuler
           </Button>
-          <Button type="submit" variant="primary" disabled={busy}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || (!title.trim() && !text.trim() && !url.trim())}
+          >
             {busy ? "Import…" : "Importer & Scorer"}
           </Button>
         </div>

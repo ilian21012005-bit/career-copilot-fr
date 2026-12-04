@@ -125,7 +125,7 @@ async function handleMessage(msg) {
     const status = await apiJson("/api/v1/status");
     return {
       ok: true,
-      version: status.version || "5.4.0",
+      version: status.version || "5.5.0",
       workspace: status.workspace_label || "local",
       candidate: status.candidate_name || "",
       profileConfigured: Boolean(status.profile_configured),
@@ -172,7 +172,20 @@ async function handleMessage(msg) {
       if (!chosenCat || chosenCat === "auto") {
         const cvs = await apiJson("/api/v1/cvs").catch(() => ({ items: [] }));
         const uploaded = Array.isArray(cvs.items) ? cvs.items.filter((it) => it && it.uploaded) : [];
-        if (uploaded.length > 0) chosenCat = String(uploaded[0].category || "");
+        const byCat = new Map(uploaded.map((it) => [String(it.category || ""), it]));
+        const hint = `${String(msg.tabTitle || "")} ${String(msg.tabUrl || "")}`.toLowerCase();
+        let inferred = "";
+        if (/(alternan|apprenti|contrat\s+pro)/i.test(hint)) inferred = "alternance";
+        else if (/(job\s+[eé]tudiant|temps\s+partiel|week-?end|caissier|vendeur)/i.test(hint)) {
+          inferred = "job";
+        } else if (/(stage|intern)/i.test(hint)) {
+          inferred = "stage";
+        }
+        if (inferred && byCat.has(inferred)) {
+          chosenCat = inferred;
+        } else if (uploaded.length > 0) {
+          chosenCat = String(uploaded[0].category || "");
+        }
       }
       if (chosenCat && ["stage", "alternance", "job"].includes(chosenCat)) {
         const safeName = (profile.full_name || "Candidat").replace(/[^A-Za-z0-9_-]+/g, "-");
@@ -274,10 +287,12 @@ async function handleMessage(msg) {
       letterFilename,
     };
     if (typeof msg.tabId === "number") {
-      const sendOpts = typeof msg.frameId === "number" ? { frameId: msg.frameId } : undefined;
-      const fillRes = sendOpts
-        ? await ext.tabs.sendMessage(msg.tabId, { type: "FILL_FORM", payload }, sendOpts)
-        : await ext.tabs.sendMessage(msg.tabId, { type: "FILL_FORM", payload });
+      const targetFrameId = typeof msg.frameId === "number" ? msg.frameId : 0;
+      const fillRes = await ext.tabs.sendMessage(
+        msg.tabId,
+        { type: "FILL_FORM", payload },
+        { frameId: targetFrameId },
+      );
       return {
         ok: true,
         offerId,
@@ -306,15 +321,43 @@ async function handleMessage(msg) {
       const byUrl = store.lastOfferByUrl || {};
       offerId = byUrl[rawUrl] || byUrl[normUrl] || "";
     }
-    await apiJson("/api/v1/applications/manual", {
-      method: "POST",
-      body: {
-        offer_id: offerId || undefined,
-        url: rawUrl ? rawUrl.slice(0, 500) : undefined,
-        channel: msg.platform ? `copilot-${msg.platform}` : "copilot-ats",
-        note: "Candidature préparée via extension Co-pilot (validation humaine)",
-      },
-    });
+    const channel = msg.platform ? `copilot-${msg.platform}` : "copilot-ats";
+    const note = "Candidature préparée via extension Co-pilot (validation humaine)";
+    try {
+      await apiJson("/api/v1/applications/manual", {
+        method: "POST",
+        body: {
+          offer_id: offerId || undefined,
+          url: rawUrl ? rawUrl.slice(0, 2000) : undefined,
+          channel,
+          note,
+        },
+      });
+    } catch (firstErr) {
+      const msgTxt = firstErr instanceof Error ? firstErr.message.toLowerCase() : "";
+      if (!rawUrl || (!msgTxt.includes("introuvable") && !msgTxt.includes("404"))) {
+        throw firstErr;
+      }
+      const imported = await apiJson("/api/v1/offers/import", {
+        method: "POST",
+        body: {
+          url: rawUrl.slice(0, 2000),
+          title: String(msg.title || "").trim().slice(0, 200) || undefined,
+          company: String(msg.company || "").trim().slice(0, 120) || undefined,
+          fetch_remote: false,
+        },
+      });
+      const newId = imported && imported.offer && imported.offer.id ? String(imported.offer.id) : "";
+      await apiJson("/api/v1/applications/manual", {
+        method: "POST",
+        body: {
+          offer_id: newId || undefined,
+          url: rawUrl.slice(0, 2000),
+          channel,
+          note,
+        },
+      });
+    }
     return { ok: true };
   }
 

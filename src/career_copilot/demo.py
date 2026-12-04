@@ -239,8 +239,15 @@ def seed_demo_workspace(data_dir: Path) -> dict[str, Any]:
             "track": "Cybersécurité, Systèmes & Cloud",
             "period": "2026 – 2027",
             "weeks": 16,
+            "alternance_rhythm": "3 semaines entreprise / 1 semaine école",
         }
     )
+    profile_payload["facts"] = [
+        "Étudiant en Master 1 Cybersécurité, Systèmes & Cloud à Lyon.",
+        "Mobile sur les bassins Lyon et Paris.",
+        "Approche rigoureuse, documentation claire et autonomie opérationnelle.",
+    ]
+    profile_payload["min_score"] = 45
     profile_payload["experiences"] = list(_DEMO_EXPERIENCES)
     profile_payload["projects"] = list(_DEMO_PROJECTS)
     save_profile_payload(profile_payload, path=profile_path)

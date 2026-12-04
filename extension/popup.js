@@ -24,6 +24,8 @@ const statusEl = document.getElementById("status-msg");
 
 let currentTabId = null;
 let currentTabUrl = "";
+let currentTabTitle = "";
+let targetFrameId = 0;
 let currentOffer = null;
 let lastOfferId = "";
 let isGenericPage = false;
@@ -36,13 +38,18 @@ function setStatus(text, tone = "") {
 
 function showIframeBanner(url) {
   const clean = String(url || "").trim();
-  if (clean.startsWith("https://")) {
-    detectedIframeUrl = clean;
-    iframeBox.hidden = false;
-  } else {
-    detectedIframeUrl = "";
-    iframeBox.hidden = true;
+  try {
+    const parsed = new URL(clean);
+    if (parsed.protocol === "https:") {
+      detectedIframeUrl = parsed.href;
+      iframeBox.hidden = false;
+      return;
+    }
+  } catch {
+    // invalid URL
   }
+  detectedIframeUrl = "";
+  iframeBox.hidden = true;
 }
 
 function showMissingRequired(count, labels) {
@@ -170,6 +177,47 @@ async function ensureContentScriptInjected(tabId) {
   });
 }
 
+async function detectLoadedAtsFrame(tabId) {
+  // Prefer top frame (frameId 0) to prevent cross-frame PII broadcast.
+  try {
+    const topInfo = await ext.tabs.sendMessage(tabId, { type: "EXTRACT_OFFER" }, { frameId: 0 });
+    if (topInfo && topInfo.supported) {
+      return { frameId: 0, info: topInfo };
+    }
+  } catch {
+    // Top frame has no ATS content script; probe embedded ATS subframes via executeScript.
+  }
+  if (!ext.scripting || typeof ext.scripting.executeScript !== "function") {
+    return null;
+  }
+  try {
+    const probes = await ext.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => Boolean(globalThis.__careerCopilotContentLoaded),
+    });
+    for (const entry of probes || []) {
+      if (!entry || !entry.result || typeof entry.frameId !== "number" || entry.frameId === 0) {
+        continue;
+      }
+      try {
+        const subInfo = await ext.tabs.sendMessage(
+          tabId,
+          { type: "EXTRACT_OFFER" },
+          { frameId: entry.frameId },
+        );
+        if (subInfo && subInfo.supported) {
+          return { frameId: entry.frameId, info: subInfo };
+        }
+      } catch {
+        // ignore subframe
+      }
+    }
+  } catch {
+    // host permission absent for subframe probing
+  }
+  return null;
+}
+
 async function initPopup() {
   const stored = await ext.storage.local.get([
     "apiBaseUrl",
@@ -194,42 +242,43 @@ async function initPopup() {
   }
   currentTabId = tab.id;
   currentTabUrl = String(tab.url || "");
-  try {
-    const info = await ext.tabs.sendMessage(tab.id, { type: "EXTRACT_OFFER" });
-    if (info && info.supported) {
-      currentOffer = info;
-      isGenericPage = false;
-      lastOfferId = (stored.lastOfferByUrl && info.url && stored.lastOfferByUrl[info.url]) || "";
-      if (stored.apiToken) void loadQuickCopy(lastOfferId);
-      if (info.externalFormUrl) showIframeBanner(info.externalFormUrl);
-      badgeEl.textContent = `${info.platform} détecté`;
-      badgeEl.classList.add("active");
-      letterOptWrap.hidden = false;
-      prepareFillBtn.hidden = false;
-      prepareFillBtn.disabled = false;
-      profileFillBtn.className = "btn btn-secondary";
-      profileFillBtn.textContent = "Pré-remplir profil + CV seul";
-      profileFillBtn.disabled = false;
-      declareBtn.hidden = false;
-      declareBtn.disabled = false;
-      return;
-    }
-  } catch {
-    // Non-ATS page or content script not yet injected
+  currentTabTitle = String(tab.title || "").trim();
+  const detected = await detectLoadedAtsFrame(tab.id);
+  if (detected && detected.info) {
+    const info = detected.info;
+    targetFrameId = detected.frameId;
+    currentOffer = info;
+    isGenericPage = false;
+    lastOfferId = (stored.lastOfferByUrl && info.url && stored.lastOfferByUrl[info.url]) || "";
+    if (stored.apiToken) void loadQuickCopy(lastOfferId);
+    if (info.externalFormUrl) showIframeBanner(info.externalFormUrl);
+    badgeEl.textContent = `${info.platform} détecté`;
+    badgeEl.classList.add("active");
+    letterOptWrap.hidden = false;
+    prepareFillBtn.hidden = false;
+    prepareFillBtn.disabled = false;
+    profileFillBtn.className = "btn btn-secondary";
+    profileFillBtn.textContent = "Pré-remplir profil + CV seul";
+    profileFillBtn.disabled = false;
+    declareBtn.hidden = false;
+    declareBtn.disabled = false;
+    return;
   }
 
   if (stored.apiToken) void loadQuickCopy("");
 
   if (isHttpWebUrl(currentTabUrl)) {
     isGenericPage = true;
-    badgeEl.textContent = "À la demande";
+    targetFrameId = 0;
+    badgeEl.textContent = "Page carrière";
     badgeEl.classList.add("active");
     prepareFillBtn.hidden = true;
     letterOptWrap.hidden = true;
     profileFillBtn.className = "btn btn-primary";
     profileFillBtn.textContent = "Pré-remplir cette page (Profil + CV)";
     profileFillBtn.disabled = false;
-    declareBtn.hidden = true;
+    declareBtn.hidden = false;
+    declareBtn.disabled = false;
     setStatus("Clique pour pré-remplir ce formulaire carrière, ou utilise Copie express ci-dessous.");
     return;
   }
@@ -254,9 +303,11 @@ openIframeBtn.addEventListener("click", () => {
 missingBtn.addEventListener("click", async () => {
   if (!currentTabId) return;
   try {
-    const res = isGenericPage
-      ? await ext.tabs.sendMessage(currentTabId, { type: "FOCUS_NEXT_MISSING" }, { frameId: 0 })
-      : await ext.tabs.sendMessage(currentTabId, { type: "FOCUS_NEXT_MISSING" });
+    const res = await ext.tabs.sendMessage(
+      currentTabId,
+      { type: "FOCUS_NEXT_MISSING" },
+      { frameId: targetFrameId },
+    );
     if (res && !res.found) {
       missingBtn.hidden = true;
       setStatus("Tous les champs obligatoires visibles sont complétés.", "ok");
@@ -292,6 +343,10 @@ saveBtn.addEventListener("click", async () => {
     return;
   }
   try {
+    const prevStored = await ext.storage.local.get(["apiBaseUrl"]);
+    if (prevStored.apiBaseUrl && prevStored.apiBaseUrl !== apiBaseUrl) {
+      lastOfferId = "";
+    }
     await ext.storage.local.set({ apiBaseUrl, apiToken });
     setStatus("Test de connexion…");
     const res = await ext.runtime.sendMessage({ type: "TEST_CONNECTION" });
@@ -325,6 +380,7 @@ prepareFillBtn.addEventListener("click", async () => {
       type: "COPILOT_PREPARE_AND_FETCH",
       offer: currentOffer,
       tabId: currentTabId,
+      frameId: targetFrameId,
       cvCategory,
       attachValidatedLetter: attachLetterChk.checked,
     });
@@ -335,10 +391,11 @@ prepareFillBtn.addEventListener("click", async () => {
     void loadQuickCopy(lastOfferId);
     const fillRes =
       prep.fillRes ||
-      (await ext.tabs.sendMessage(currentTabId, {
-        type: "FILL_FORM",
-        payload: prep,
-      }));
+      (await ext.tabs.sendMessage(
+        currentTabId,
+        { type: "FILL_FORM", payload: prep },
+        { frameId: targetFrameId },
+      ));
     if (fillRes && fillRes.externalFormUrl) showIframeBanner(fillRes.externalFormUrl);
     showMissingRequired(
       fillRes && fillRes.missingRequiredCount,
@@ -352,8 +409,9 @@ prepareFillBtn.addEventListener("click", async () => {
     const attachedLetter = Boolean(fillRes && fillRes.attachedLetter);
     const scanned = (fillRes && fillRes.scannedInputs) || 0;
     if (fillRes && fillRes.profileConfigured === false) {
+      const targetUrl = (apiUrlInput.value || DEFAULT_BASE_URL).trim();
       setStatus(
-        "Profil non configuré sur ce serveur. Vérifie l'URL locale (8765) ou enregistre ton profil.",
+        `Profil non configuré sur ${targetUrl}. Enregistre ton profil ou vérifie le port local.`,
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv && !attachedLetter) {
@@ -393,6 +451,8 @@ profileFillBtn.addEventListener("click", async () => {
       type: "COPILOT_PROFILE_ONLY",
       includeCv: true,
       cvCategory,
+      tabTitle: currentTabTitle,
+      tabUrl: currentTabUrl,
     });
     if (!res || !res.ok) {
       throw new Error((res && res.error) || "Impossible de lire le profil.");
@@ -403,9 +463,11 @@ profileFillBtn.addEventListener("click", async () => {
       cvPdfBase64: res.cvPdfBase64 || "",
       cvFilename: res.cvFilename || "",
     };
-    const fillRes = isGenericPage
-      ? await ext.tabs.sendMessage(currentTabId, { type: "FILL_FORM", payload: fillPayload }, { frameId: 0 })
-      : await ext.tabs.sendMessage(currentTabId, { type: "FILL_FORM", payload: fillPayload });
+    const fillRes = await ext.tabs.sendMessage(
+      currentTabId,
+      { type: "FILL_FORM", payload: fillPayload },
+      { frameId: targetFrameId },
+    );
     if (fillRes && fillRes.externalFormUrl) showIframeBanner(fillRes.externalFormUrl);
     showMissingRequired(
       fillRes && fillRes.missingRequiredCount,
@@ -418,8 +480,9 @@ profileFillBtn.addEventListener("click", async () => {
     const attachedCv = Boolean(fillRes && fillRes.attachedCv);
     const scanned = (fillRes && fillRes.scannedInputs) || 0;
     if (fillRes && fillRes.profileConfigured === false) {
+      const targetUrl = (apiUrlInput.value || DEFAULT_BASE_URL).trim();
       setStatus(
-        "Profil non configuré sur ce serveur. Vérifie l'URL locale (8765) ou enregistre ton profil.",
+        `Profil non configuré sur ${targetUrl}. Enregistre ton profil ou vérifie le port local.`,
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv) {
@@ -442,15 +505,18 @@ profileFillBtn.addEventListener("click", async () => {
 });
 
 declareBtn.addEventListener("click", async () => {
-  if (!currentOffer) return;
+  const urlToDeclare = (currentOffer && currentOffer.url) || currentTabUrl;
+  if (!urlToDeclare) return;
   declareBtn.disabled = true;
   setStatus("Enregistrement dans Suivi & Relances…");
   try {
     const res = await ext.runtime.sendMessage({
       type: "COPILOT_DECLARE_APPLIED",
       offerId: lastOfferId,
-      url: currentOffer.url,
-      platform: currentOffer.platform,
+      url: urlToDeclare,
+      title: (currentOffer && currentOffer.title) || currentTabTitle,
+      company: (currentOffer && currentOffer.company) || "",
+      platform: (currentOffer && currentOffer.platform) || "web",
     });
     if (!res || !res.ok) {
       throw new Error((res && res.error) || "Enregistrement refusé.");

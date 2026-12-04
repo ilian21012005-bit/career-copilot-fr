@@ -297,7 +297,22 @@ class CareerApiService:
 
     def update_offer_status(self, offer_id: str, payload: OfferStatusUpdate) -> OfferDetail | None:
         updated = offers_store.set_status(self.handle, offer_id, payload.status, payload.note)
-        return self.get_offer(offer_id) if updated else None
+        if not updated:
+            return None
+        if payload.status in ("applied", "replied", "interview") and not apps_store.has_application(
+            self.handle, offer_id
+        ):
+            row = offers_store.get(self.handle, offer_id)
+            if row is not None:
+                apps_store.add_application(
+                    self.handle,
+                    offer_id,
+                    str(row["company"] or ""),
+                    str(row["title"] or ""),
+                    channel="candidature-manuelle",
+                    evidence=payload.note or "Statut mis à jour depuis la fiche offre",
+                )
+        return self.get_offer(offer_id)
 
     def get_offer_letter(self, offer_id: str) -> OfferLetterResponse:
         return get_offer_letter(self.handle, self.data_dir, offer_id)

@@ -218,3 +218,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 __all__ = ["TOOLS_SPEC", "handle_rpc_message", "main"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

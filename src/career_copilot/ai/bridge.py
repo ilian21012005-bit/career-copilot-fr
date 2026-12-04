@@ -21,13 +21,15 @@ _CHAT_PREAMBLE_RE = re.compile(
     re.IGNORECASE,
 )
 _CHAT_OUTRO_RE = re.compile(
-    r"(?:\n{2,}(?:n['’]hésitez pas à me (?:dire|demander|indiquer|préciser)|souhaitez-vous|voulez-vous que je|vous pouvez adapter|si vous souhaitez que je|bonne chance(?:\s+pour|\s+dans|\s*!))[\s\S]*)$",
+    r"(?:(?<!\n)\n{2,}(?:n['’]hésitez pas à me (?:dire|demander|indiquer|préciser)|souhaitez-vous|voulez-vous que je|vous pouvez adapter|si vous souhaitez que je|bonne chance(?:\s+pour|\s+dans|\s*!))[\s\S]*)$",
     re.IGNORECASE,
 )
-_CODE_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*|\s*```$", re.MULTILINE)
+_CODE_FENCE_RE = re.compile(r"^```[a-zA-Z0-9_-]*\s*|(?<![ \t])[ \t]*```$", re.MULTILINE)
 _OBJECT_LINE_RE = re.compile(r"^objet\s*:[^\n]*\n+", re.IGNORECASE)
 _RAW_URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
-_RAW_EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+_RAW_EMAIL_RE = re.compile(
+    r"(?<![a-z0-9._%+-])[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE
+)
 
 CONTRASTIVE_STYLE_PAIR_FR = (
     "❌ À bannir : « C'est avec un vif intérêt que je vous soumets ma candidature pour "
@@ -231,7 +233,7 @@ def clean_and_verify_bridge_reply(raw_reply: str, cfg: Any) -> tuple[str, list[s
 
     rehydrated = rehydrate_text(text, pmap).strip()
     if len(rehydrated) < 100:
-        raise ValueError("Réponse trop courte (< 100 caractères). Collez la lettre complète.")
+        raise ValueError("Réponse trop courte (< 100 caractères). Colle la lettre complète.")
     if len(rehydrated) > 3200:
         rehydrated = rehydrated[:3200].rsplit("\n", 1)[0].strip()
 
