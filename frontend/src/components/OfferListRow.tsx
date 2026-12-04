@@ -10,7 +10,7 @@ function rowSignal(offer: OfferSummary): { text: string; toneClass: string } | n
   if (offer.status === "interview") return { text: "Entretien", toneClass: "text-ok font-medium" };
   if (offer.status === "replied") return { text: "Réponse", toneClass: "text-ok font-medium" };
   if (offer.status === "applied") return { text: "Envoyée", toneClass: "text-editorial" };
-  if (offer.status === "rejected") return { text: "Refusée", toneClass: "text-err" };
+  if (offer.status === "rejected") return { text: "Refusée", toneClass: "text-ink-muted" };
   if (offer.status === "ignored") return { text: "Écartée", toneClass: "text-ink-muted" };
   const age = formatRelativeAge(offer.first_seen);
   return age ? { text: age, toneClass: "text-ink-muted tabular-nums" } : null;

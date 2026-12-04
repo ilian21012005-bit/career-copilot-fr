@@ -79,7 +79,7 @@ const STATUS_LABELS: Record<string, { label: string; tone: BadgeTone }> = {
   submission_unknown: { label: "À confirmer", tone: "warn" },
   replied: { label: "Réponse", tone: "ok" },
   interview: { label: "Entretien", tone: "ok" },
-  rejected: { label: "Refusée", tone: "err" },
+  rejected: { label: "Refusée", tone: "neutral" },
   ignored: { label: "Écartée", tone: "neutral" },
   withdrawn: { label: "Retirée", tone: "neutral" },
 };

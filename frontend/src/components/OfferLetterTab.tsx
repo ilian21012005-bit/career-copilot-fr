@@ -20,6 +20,7 @@ import type {
 } from "../lib/types";
 import { OfferCvSection } from "./OfferCvSection";
 import { OfferPreviewLightbox } from "./OfferPreviewLightbox";
+import { buildShortEmailMessage } from "./offerFormat";
 import { Badge, Button } from "./UiPrimitives";
 
 function countLetterWords(text: string): number {
@@ -28,21 +29,10 @@ function countLetterWords(text: string): number {
   return cleaned.split(/\s+/).filter(Boolean).length;
 }
 
-function buildShortEmailMessage(offer: OfferDetail): string {
-  const company = offer.company || "votre équipe";
-  return [
-    "Bonjour,",
-    "",
-    `Je vous adresse ma candidature pour le poste « ${offer.title} » chez ${company}.`,
-    "Vous trouverez ci-joint mon CV ainsi que ma lettre de motivation au format PDF.",
-    "Je reste disponible pour échanger lors d'un entretien.",
-    "",
-    "Bien cordialement,",
-  ].join("\n");
-}
-
 export function OfferLetterTab({
   offer,
+  candidateName = "",
+  isLetterDirty = false,
   previewRefreshKey = 0,
   letterText,
   onLetterChange,
@@ -62,6 +52,8 @@ export function OfferLetterTab({
   onNotify,
 }: {
   offer: OfferDetail;
+  candidateName?: string;
+  isLetterDirty?: boolean;
   previewRefreshKey?: number;
   letterText: string;
   onLetterChange: (val: string) => void;
@@ -71,7 +63,7 @@ export function OfferLetterTab({
   aiWarnings: string[];
   onGenerateDraft: () => void;
   onEnhanceDirect: () => void;
-  onSaveLetter: () => void;
+  onSaveLetter: () => Promise<boolean>;
   onCleanBridgeLetter: (raw: string) => void;
   onOpenCvPdf: (category?: string) => void;
   onDownloadCvPdf: (category?: string, filename?: string) => void;
@@ -179,10 +171,38 @@ export function OfferLetterTab({
 
   const handleCopyShortEmail = async () => {
     try {
-      await navigator.clipboard.writeText(buildShortEmailMessage(offer));
-      onNotify("Message court Email copié (pense à joindre CV + Lettre PDF).", "success");
+      const hasLetter = Boolean(offer.has_kit || (isLetterDirty && letterText.trim().length >= 20));
+      await navigator.clipboard.writeText(buildShortEmailMessage(offer, hasLetter, candidateName));
+      onNotify(
+        hasLetter
+          ? "Message Email copié (pense à joindre CV + Lettre PDF)."
+          : "Message Email copié (pense à joindre ton CV PDF).",
+        "success",
+      );
     } catch {
       onNotify("Copie impossible sur ce navigateur.", "error");
+    }
+  };
+
+  const handleOpenPreviewLetter = async () => {
+    if (isLetterDirty) {
+      if (letterText.trim().length < 20) {
+        onNotify("Écris au moins 20 caractères avant de prévisualiser le PDF.", "error");
+        return;
+      }
+      const ok = await onSaveLetter();
+      if (!ok) return;
+    }
+    setPreviewKind("letter");
+  };
+
+  const handleMailtoClick = () => {
+    if (letterText.trim().length > 1600) {
+      void navigator.clipboard.writeText(letterText.trim()).catch(() => {});
+      onNotify(
+        "Lettre longue : texte complet aussi copié dans le presse-papiers si ton logiciel mail le tronque.",
+        "info",
+      );
     }
   };
 
@@ -299,32 +319,12 @@ export function OfferLetterTab({
               <Sparkles className="h-3.5 w-3.5" />
               Brouillon auto
             </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setPreviewKind("letter")}
-            >
-              <Eye className="h-3.5 w-3.5" />
-              Aperçu Lettre
-            </Button>
-            {offer.has_kit ? (
-              <>
-                <Button variant="secondary" size="sm" onClick={onDownloadLetterPdf}>
-                  <Download className="h-3.5 w-3.5" />
-                  Télécharger PDF
-                </Button>
-                <Button variant="secondary" size="sm" onClick={onOpenLetterPdf}>
-                  <FileText className="h-3.5 w-3.5" />
-                  Ouvrir PDF
-                </Button>
-              </>
-            ) : null}
           </div>
         </div>
         {aiEnabled && activeSlot && !activeSlot.text_readable ? (
           <p className="rounded border border-warn/40 bg-surface px-2.5 py-1.5 text-xs text-warn">
-            CV scanné (image seule, sans texte lisible) : la rédaction IA s&apos;appuiera uniquement
-            sur les informations de ton profil.
+            CV image (sans texte lisible) : la rédaction IA s&apos;appuiera uniquement sur les
+            informations de ton profil.
           </p>
         ) : null}
 
@@ -349,44 +349,69 @@ export function OfferLetterTab({
             <Badge tone={wordTone} mono>
               {wordCount} mots · {wordTargetLabel}
             </Badge>
+            {isLetterDirty ? <Badge tone="warn">Modifications non compilées</Badge> : null}
             {previewData && previewData.kind === "letter" && previewData.pages > 0 ? (
               <Badge tone={previewData.pages === 1 ? "ok" : "warn"} mono>
                 {previewData.pages === 1 ? "1 page A4" : `${previewData.pages} pages`}
               </Badge>
             ) : null}
           </div>
-          <Button variant="ghost" size="sm" onClick={() => void handleCopyShortEmail()}>
-            <Mail className="h-3.5 w-3.5" />
-            Copier message court Email
-          </Button>
-        </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap gap-2">
-            {letterText.trim() ? (
-              <>
-                <Button variant="secondary" size="sm" onClick={onCopyLetter}>
-                  <Copy className="h-3.5 w-3.5" />
-                  Copier la lettre
-                </Button>
-                <a
-                  href={mailtoHref}
-                  className="inline-flex items-center gap-1 rounded-md border border-hairline bg-surface px-2.5 py-1.5 text-xs font-medium text-ink-secondary hover:bg-subtle"
-                >
-                  <Mail className="h-3.5 w-3.5" />
-                  Ouvrir dans Mail
-                </a>
-              </>
-            ) : null}
-          </div>
           <Button
             variant="primary"
             size="sm"
             disabled={busy || letterText.trim().length < 20}
-            onClick={onSaveLetter}
+            onClick={() => void onSaveLetter()}
           >
-            Enregistrer &amp; Compiler Lettre PDF
+            Enregistrer &amp; Compiler PDF
           </Button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-2.5">
+          <div className="flex flex-wrap gap-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={busy || (isLetterDirty && letterText.trim().length < 20)}
+              onClick={() => void handleOpenPreviewLetter()}
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Aperçu PDF
+            </Button>
+            {offer.has_kit || (isLetterDirty && letterText.trim().length >= 20) ? (
+              <>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={onDownloadLetterPdf}>
+                  <Download className="h-3.5 w-3.5" />
+                  Télécharger PDF
+                </Button>
+                <Button variant="secondary" size="sm" disabled={busy} onClick={onOpenLetterPdf}>
+                  <FileText className="h-3.5 w-3.5" />
+                  Ouvrir PDF
+                </Button>
+              </>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button variant="ghost" size="sm" onClick={() => void handleCopyShortEmail()}>
+              <Mail className="h-3.5 w-3.5" />
+              Message Email
+            </Button>
+            {letterText.trim() ? (
+              <>
+                <Button variant="ghost" size="sm" onClick={onCopyLetter}>
+                  <Copy className="h-3.5 w-3.5" />
+                  Copier texte
+                </Button>
+                <a
+                  href={mailtoHref}
+                  onClick={handleMailtoClick}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium text-ink-secondary hover:bg-subtle hover:text-ink"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                  Ouvrir Mail
+                </a>
+              </>
+            ) : null}
+          </div>
         </div>
       </section>
 

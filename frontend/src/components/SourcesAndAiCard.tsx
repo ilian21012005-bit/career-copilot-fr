@@ -14,7 +14,7 @@ function inactiveCredentialsHint(src: SourcePluginStatus): string {
     return "Configure tes identifiants dans la carte « Clés France Travail » juste à côté.";
   }
   if (src.id === "lba") {
-    return "Optionnel : nécessite une clé gratuite sur api.apprentissage.beta.gouv.fr.";
+    return "Optionnel (variable LBA_API_KEY dans .env) : clé gratuite sur api.apprentissage.beta.gouv.fr.";
   }
   return src.legal_notice;
 }

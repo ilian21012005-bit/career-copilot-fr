@@ -142,8 +142,8 @@ export function AtsBoardsCard({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-semibold text-ink">Origine des offres en base</span>
             <span className="font-mono text-[11px] text-ink-secondary">
-              {discovered.direct_ats_offers} ATS direct(s) · {discovered.aggregator_offers}{" "}
-              agrégateur(s) / {discovered.total_offers_scanned} total
+              {discovered.direct_ats_offers} portail(s) direct(s) · {discovered.aggregator_offers}{" "}
+              site(s) d&apos;annonces / {discovered.total_offers_scanned} total
             </span>
           </div>
           {hostEntries.length > 0 ? (
@@ -158,8 +158,8 @@ export function AtsBoardsCard({
           {newDetected.length > 0 ? (
             <div className="border-t border-hairline pt-2 space-y-1.5">
               <p className="text-[11px] text-ink-secondary">
-                Nouveaux recruteurs ATS détectés dans tes offres (cliquables pour passer en veille
-                directe) :
+                Nouveaux portails recruteurs détectés dans tes offres (cliquables pour passer en
+                veille directe) :
               </p>
               <div className="flex flex-wrap gap-1.5">
                 {newDetected.map((item) => (
@@ -194,7 +194,7 @@ export function AtsBoardsCard({
                 type="text"
                 value={boards[key] || ""}
                 onChange={(e) => setBoards((prev) => ({ ...prev, [key]: e.target.value }))}
-                placeholder={defaults[key] || "slug:Entreprise, ..."}
+                placeholder={defaults[key] || "identifiant:Entreprise, ..."}
                 className="mt-1 w-full rounded border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
               />
             </div>
@@ -242,7 +242,7 @@ export function AtsBoardsCard({
           (ou charge le dossier <code className="font-mono">extension/</code> en mode développeur
           dans <code className="font-mono">chrome://extensions</code> /{" "}
           <code className="font-mono">about:debugging</code>) : pré-remplissage + CV PDF sur les
-          ATS supportés et à la demande sur tous les sites carrières, avec Copie express 1 clic.
+          portails carrières supportés et à la demande sur tous les sites, avec Copie express 1 clic.
         </p>
       </div>
     </section>

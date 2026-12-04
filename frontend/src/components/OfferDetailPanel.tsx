@@ -10,6 +10,7 @@ import { ErrorBanner, LoadingSkeleton } from "./UiPrimitives";
 
 export function OfferDetailPanel({
   offerId,
+  candidateName = "",
   onClose,
   onChanged,
   onQuickDismiss,
@@ -17,6 +18,7 @@ export function OfferDetailPanel({
   notify,
 }: {
   offerId: string | null;
+  candidateName?: string;
   onClose?: () => void;
   onChanged: () => void;
   onQuickDismiss?: (offer: OfferDetail) => void;
@@ -109,6 +111,13 @@ export function OfferDetailPanel({
 
   const handleStatusChange = async (status: OfferStatus) => {
     if (!offer) return;
+    if (
+      status === "ignored" &&
+      letterText !== savedLetter &&
+      !window.confirm("Des modifications de lettre ne sont pas enregistrées. Écarter cette offre quand même ?")
+    ) {
+      return;
+    }
     setBusyAction(true);
     try {
       const updated = await api.updateOfferStatus(offer.id, status);
@@ -153,8 +162,8 @@ export function OfferDetailPanel({
     }
   };
 
-  const handleSaveLetter = async () => {
-    if (!offer || letterText.trim().length < 20) return;
+  const handleSaveLetter = async (): Promise<boolean> => {
+    if (!offer || letterText.trim().length < 20) return false;
     setBusyAction(true);
     try {
       await api.updateOfferLetter(offer.id, null, letterText);
@@ -164,8 +173,10 @@ export function OfferDetailPanel({
       setPreviewRefreshKey((k) => k + 1);
       notify("Lettre sauvegardée et PDF compilé.", "success");
       onChanged();
+      return true;
     } catch (err) {
       notify(err instanceof Error ? err.message : "Échec d'enregistrement.", "error");
+      return false;
     } finally {
       setBusyAction(false);
     }
@@ -196,6 +207,7 @@ export function OfferDetailPanel({
 
   const openLetterPdf = async () => {
     if (!offer) return;
+    if (letterText !== savedLetter && !(await handleSaveLetter())) return;
     try {
       await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
     } catch (err) {
@@ -205,6 +217,7 @@ export function OfferDetailPanel({
 
   const downloadLetterPdf = async () => {
     if (!offer) return;
+    if (letterText !== savedLetter && !(await handleSaveLetter())) return;
     try {
       await downloadProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
     } catch (err) {
@@ -244,10 +257,11 @@ export function OfferDetailPanel({
     try {
       await api.declareManualApplication({
         offer_id: offer.id,
-        channel: "candidature-manuelle",
+        channel: "Portail recruteur",
         note: "Candidature déclarée depuis le dossier",
       });
-      await loadData(offer.id);
+      const refreshed = await api.getOffer(offer.id).catch(() => null);
+      if (refreshed) setOffer(refreshed);
       notify("Candidature enregistrée dans le suivi (relance J+7 active).", "success");
       onChanged();
     } catch (err) {
@@ -272,6 +286,13 @@ export function OfferDetailPanel({
 
   const handleEnhanceDirect = async () => {
     if (!offer) return;
+    if (
+      letterText.trim() &&
+      letterText !== savedLetter &&
+      !window.confirm("Remplacer tes modifications non enregistrées par une lettre générée par l'IA ?")
+    ) {
+      return;
+    }
     setAiEnhancing(true);
     setAiWarnings([]);
     try {
@@ -283,7 +304,8 @@ export function OfferDetailPanel({
       setLetterText(res.letter);
       setSavedLetter(res.letter);
       setAiWarnings(res.warnings || []);
-      await loadData(offer.id);
+      const refreshed = await api.getOffer(offer.id).catch(() => null);
+      if (refreshed) setOffer(refreshed);
       setPreviewRefreshKey((k) => k + 1);
       onChanged();
       notify(`Lettre générée (${res.model_used || "IA"}) et PDF compilé.`, "success");
@@ -374,6 +396,8 @@ export function OfferDetailPanel({
         {offer && panelTab === "letter" ? (
           <OfferLetterTab
             offer={offer}
+            candidateName={candidateName}
+            isLetterDirty={letterText !== savedLetter}
             previewRefreshKey={previewRefreshKey}
             letterText={letterText}
             onLetterChange={setLetterText}
@@ -383,7 +407,7 @@ export function OfferDetailPanel({
             aiWarnings={aiWarnings}
             onGenerateDraft={() => void handleGenerateDraft()}
             onEnhanceDirect={() => void handleEnhanceDirect()}
-            onSaveLetter={() => void handleSaveLetter()}
+            onSaveLetter={() => handleSaveLetter()}
             onCleanBridgeLetter={(raw) => void handleCleanBridgeLetter(raw)}
             onOpenCvPdf={(cat) => void openCvPdf(cat)}
             onDownloadCvPdf={(cat, fname) => void downloadCvPdf(cat, fname)}

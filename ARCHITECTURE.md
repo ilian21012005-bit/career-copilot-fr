@@ -60,4 +60,4 @@ career-copilot-fr/
    - `GET /api/v1/cvs`, `PUT/DELETE /api/v1/cvs/{category}`, `GET /api/v1/cvs/{category}.pdf`, `GET /api/v1/offers/{offer_id}/copy-prompt`.
    - `GET /api/v1/offers`, `POST /api/v1/offers/import`, `GET /api/v1/offers/{offer_id}`, `PATCH /api/v1/offers/{offer_id}/status`, `PUT /api/v1/offers/{offer_id}/letter`, `POST /api/v1/offers/{offer_id}/kit`.
    - `GET /api/v1/geo/cities`, `POST /api/v1/spontaneous/search`, `GET /api/v1/sources`, `GET /api/v1/ai/status`.
-   - `GET/PUT /api/v1/setup`, `GET/PUT /api/v1/settings/runtime`, `GET/POST /api/v1/applications/manual`, `POST /api/v1/followups/{offer_id}/ack`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`, `GET /api/v1/rgpd/export`, `POST /api/v1/rgpd/purge`.
+   - `GET/PUT /api/v1/setup`, `GET/PUT /api/v1/settings`, `GET /api/v1/applications`, `POST /api/v1/applications/manual`, `DELETE /api/v1/applications/manual/{offer_id}`, `POST /api/v1/followups/{offer_id}/ack`, `POST /api/v1/runs/daily` (sous-processus borné), `GET /api/v1/interview-prep/{offer_id}`, `GET /api/v1/rgpd/export`, `POST /api/v1/rgpd/purge`.

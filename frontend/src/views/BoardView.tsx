@@ -137,14 +137,17 @@ export function BoardView({
   };
 
   const handleCopyFollowup = async (item: FollowupCandidate) => {
-    const text = [
+    const lines = [
       `Bonjour,`,
       ``,
-      `Je me permets de revenir vers vous concernant ma candidature au poste de « ${item.title} » chez ${item.company} envoyée il y a ${item.days_since_application} jours.`,
-      `Toujours très intéressé(e) par ce poste, je reste à votre entière disposition pour un échange.`,
+      `Je me permets de revenir vers vous concernant ma candidature au poste de « ${item.title} » chez ${item.company}, envoyée il y a ${item.days_since_application} jours.`,
+      `Je vous confirme tout mon intérêt pour cette opportunité et reste à votre entière disposition pour un échange.`,
       ``,
       `Cordialement,`,
-    ].join("\n");
+    ];
+    const sig = (status?.candidate_name || "").trim();
+    if (sig) lines.push(sig);
+    const text = lines.join("\n");
     try {
       await navigator.clipboard.writeText(text);
       notify(`Message de relance copié pour ${item.company}.`, "success");

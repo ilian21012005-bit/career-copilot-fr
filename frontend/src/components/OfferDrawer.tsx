@@ -5,13 +5,17 @@ import { useFocusTrap } from "./UiPrimitives";
 
 export function OfferDrawer({
   offerId,
+  candidateName = "",
   onClose,
   onChanged,
+  onQuickDismiss,
   notify,
 }: {
   offerId: string | null;
+  candidateName?: string;
   onClose: () => void;
   onChanged: () => void;
+  onQuickDismiss?: (offer: { id: string; status: import("../lib/types").OfferStatus }) => void;
   notify: NotifyFn;
 }) {
   const [dirtyLetter, setDirtyLetter] = useState(false);
@@ -47,8 +51,10 @@ export function OfferDrawer({
       >
         <OfferDetailPanel
           offerId={offerId}
+          candidateName={candidateName}
           onClose={safeClose}
           onChanged={onChanged}
+          onQuickDismiss={onQuickDismiss}
           onDirtyChange={setDirtyLetter}
           notify={notify}
         />

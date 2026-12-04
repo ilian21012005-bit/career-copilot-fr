@@ -26,7 +26,7 @@ export function OfferCvSection({
             <>
               <Badge tone="ok">{activeSlot.label}</Badge>
               {!activeSlot.text_readable ? (
-                <Badge tone="warn">PDF scanné (peu lisible ATS)</Badge>
+                <Badge tone="warn">PDF image (texte peu lisible)</Badge>
               ) : null}
             </>
           ) : (

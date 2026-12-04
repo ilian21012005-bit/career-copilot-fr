@@ -314,6 +314,32 @@ class V63ReleaseAuditFixesTest(unittest.TestCase):
             self.assertIsNone(radar.status()["last_run_id"])
             self.assertEqual(radar.status()["last_status"], "idle")
 
+    def test_ux_safety_guards_and_release_parity(self) -> None:
+        header_src = (REPO_ROOT / "frontend/src/components/OfferDetailHeader.tsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn('"rejected", "ignored"', header_src)
+
+        vault_src = (REPO_ROOT / "frontend/src/components/CvVaultCard.tsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("window.confirm", vault_src)
+
+        panel_src = (REPO_ROOT / "frontend/src/components/OfferDetailPanel.tsx").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("letterText !== savedLetter && !(await handleSaveLetter())", panel_src)
+
+        lock_data = json.loads(
+            (REPO_ROOT / "frontend/package-lock.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(lock_data["version"], __version__)
+        self.assertEqual(lock_data["packages"][""]["version"], __version__)
+
+        arch_txt = (REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
+        self.assertNotIn("/api/v1/settings/runtime", arch_txt)
+        self.assertIn("/api/v1/settings", arch_txt)
+
 
 if __name__ == "__main__":
     unittest.main()

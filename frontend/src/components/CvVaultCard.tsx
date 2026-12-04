@@ -70,6 +70,13 @@ export function CvVaultCard({
   };
 
   const handleDelete = async (slot: CvVaultSlot) => {
+    if (
+      !window.confirm(
+        `Supprimer définitivement « ${slot.label} » (${slot.filename}) de ton coffre local ?`,
+      )
+    ) {
+      return;
+    }
     setBusyCat(slot.category);
     try {
       await api.deleteCv(slot.category);

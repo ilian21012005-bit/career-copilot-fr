@@ -34,7 +34,7 @@ async function getConfig() {
 async function apiJson(path, options = {}) {
   const { baseUrl, token } = await getConfig();
   if (!token) {
-    throw new Error("Jeton Bearer local manquant dans la configuration.");
+    throw new Error("Configure d'abord ta clé d'accès locale dans l'extension.");
   }
   const headers = {
     Accept: "application/json",
@@ -57,7 +57,7 @@ async function apiJson(path, options = {}) {
     data = { detail: text };
   }
   if (!res.ok) {
-    throw new Error(data.detail || `Erreur API HTTP ${res.status}`);
+    throw new Error(data.detail || `Le serveur local a renvoyé une erreur (code ${res.status})`);
   }
   return data;
 }

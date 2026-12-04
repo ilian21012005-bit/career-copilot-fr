@@ -12,7 +12,6 @@ from typing import Any
 from career_copilot.paths import LEGACY_DB_NAME, PRIMARY_DB_NAME, PROFILE_FILENAME
 from career_copilot.profile import load_profile, reload_profile
 from career_copilot.store import DatabaseHandle
-from career_copilot.store import offers as offers_store
 
 LOG = logging.getLogger("career_copilot.sources.rgpd")
 
@@ -50,10 +49,16 @@ def export_rgpd_archive(
     resolved_profile = profile_path or (handle.data_dir / PROFILE_FILENAME)
     cfg = load_profile(resolved_profile)
     handle.init()
-    offers = [dict(r) for r in offers_store.list_offers(handle, min_score=0, limit=1000)]
+    offers: list[dict[str, Any]] = []
     applications: list[dict[str, Any]] = []
     try:
         with handle.db() as conn:
+            offers = [
+                dict(r)
+                for r in conn.execute(
+                    "SELECT * FROM offers ORDER BY first_seen DESC, score DESC"
+                ).fetchall()
+            ]
             applications = [
                 dict(r)
                 for r in conn.execute(
@@ -61,7 +66,7 @@ def export_rgpd_archive(
                 ).fetchall()
             ]
     except (OSError, sqlite3.Error) as exc:
-        LOG.debug("Lecture applications RGPD ignorée: %s", type(exc).__name__)
+        LOG.debug("Lecture données RGPD ignorée: %s", type(exc).__name__)
     return {
         "ok": True,
         "exported_at": datetime.now().astimezone().isoformat(timespec="seconds"),

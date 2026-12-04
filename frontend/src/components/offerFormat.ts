@@ -52,6 +52,28 @@ export const PRESET_PROSPECT_DEFAULTS: Record<
   },
 };
 
+export function buildShortEmailMessage(
+  offer: { title: string; company?: string },
+  hasLetterPdf: boolean,
+  candidateName: string,
+): string {
+  const company = offer.company || "votre équipe";
+  const attachments = hasLetterPdf
+    ? "Vous trouverez ci-joint mon CV ainsi que ma lettre de motivation au format PDF."
+    : "Vous trouverez ci-joint mon CV au format PDF.";
+  const lines = [
+    "Bonjour,",
+    "",
+    `Je vous adresse ma candidature pour le poste « ${offer.title} » chez ${company}.`,
+    attachments,
+    "Je reste disponible pour échanger lors d'un entretien.",
+    "",
+    "Bien cordialement,",
+  ];
+  if (candidateName.trim()) lines.push(candidateName.trim());
+  return lines.join("\n");
+}
+
 export function buildSpontaneousContactScript(
   company: { name: string; city?: string; is_pme?: boolean; net_aid_eur?: number },
   contract: string,
@@ -150,12 +172,12 @@ export function formatRelativeAge(isoDate: string): string {
 }
 
 export function scoreTier(score: number): {
-  label: "Fort" | "Moyen" | "Faible";
+  label: "Fort" | "Moyen" | "À vérifier";
   tone: "ok" | "warm" | "neutral";
 } {
   if (score >= 70) return { label: "Fort", tone: "ok" };
   if (score >= 50) return { label: "Moyen", tone: "warm" };
-  return { label: "Faible", tone: "neutral" };
+  return { label: "À vérifier", tone: "neutral" };
 }
 
 export function formatShortContract(contract: string): string {

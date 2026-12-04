@@ -115,7 +115,7 @@ export function ImportOfferModal({
             onClick={() => void handleLoadBookmarklet()}
           >
             <Bookmark className="h-3.5 w-3.5" />
-            Bookmarklet 1-clic
+            Raccourci favori (1 clic)
           </Button>
         </div>
 

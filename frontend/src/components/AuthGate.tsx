@@ -33,12 +33,16 @@ export function AuthGate({
           locale.
         </p>
 
-        <div className="mt-4 rounded-md border border-hairline bg-subtle px-3.5 py-2.5 font-mono text-xs text-ink">
+        <div className="mt-4 rounded-md border border-hairline bg-subtle px-3.5 py-2.5 font-mono text-xs text-ink space-y-1.5">
           <div className="flex items-center gap-2 text-ink-muted">
             <Terminal className="h-3.5 w-3.5" />
-            <span>Ouvrir en 1 clic depuis le terminal</span>
+            <span>Ouvrir automatiquement en local</span>
           </div>
-          <p className="mt-1">career-copilot start</p>
+          <p>career-copilot start</p>
+          <p className="font-sans text-[11px] text-ink-muted">
+            En Docker, récupère ta clé avec{" "}
+            <code className="font-mono">docker compose exec career-copilot cat /data/career-copilot-token</code>
+          </p>
         </div>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-3">

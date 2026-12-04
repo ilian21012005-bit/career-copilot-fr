@@ -146,7 +146,7 @@ export function RuntimeAiSettingsSection({
           onChange={(e) => handleSelectChange(e.target.value)}
           className="rounded border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink"
         >
-          <option value="">Désactivée (100 % déterministe)</option>
+          <option value="">Désactivée (100 % locale, sans IA)</option>
           {presets.map((p) => (
             <option
               key={p.id}

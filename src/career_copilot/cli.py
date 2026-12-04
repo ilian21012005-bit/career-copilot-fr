@@ -88,9 +88,11 @@ def _add_runtime_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
 
     daemon_cmd = sub.add_parser("daemon", help="Démarrer le daemon planifié standalone.")
     daemon_cmd.add_argument(
+        "--prepare-kits",
         "--send",
+        dest="send",
         action="store_true",
-        help="Activer le drapeau auto_submit lors des cycles planifiés.",
+        help="Pré-générer les dossiers PDF lors des cycles planifiés (zéro envoi automatique).",
     )
     daemon_cmd.add_argument(
         "--time",

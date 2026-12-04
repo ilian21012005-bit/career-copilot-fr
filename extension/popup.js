@@ -252,22 +252,27 @@ async function initPopup() {
     lastOfferId = (stored.lastOfferByUrl && info.url && stored.lastOfferByUrl[info.url]) || "";
     if (stored.apiToken) void loadQuickCopy(lastOfferId);
     if (info.externalFormUrl) showIframeBanner(info.externalFormUrl);
+    const hasToken = Boolean(stored.apiToken);
     badgeEl.textContent = `${info.platform} détecté`;
     badgeEl.classList.add("active");
     letterOptWrap.hidden = false;
     prepareFillBtn.hidden = false;
-    prepareFillBtn.disabled = false;
+    prepareFillBtn.disabled = !hasToken;
     profileFillBtn.className = "btn btn-secondary";
-    profileFillBtn.textContent = "Pré-remplir profil + CV seul";
-    profileFillBtn.disabled = false;
+    profileFillBtn.textContent = "Pré-remplir seulement (sans importer l'offre)";
+    profileFillBtn.disabled = !hasToken;
     declareBtn.hidden = false;
-    declareBtn.disabled = false;
+    declareBtn.disabled = !hasToken;
+    if (!hasToken) {
+      setStatus("Colle ta clé d'accès locale ci-dessus (Mon profil → Réglages avancés) pour activer le pré-remplissage.");
+    }
     return;
   }
 
   if (stored.apiToken) void loadQuickCopy("");
 
   if (isHttpWebUrl(currentTabUrl)) {
+    const hasToken = Boolean(stored.apiToken);
     isGenericPage = true;
     targetFrameId = 0;
     badgeEl.textContent = "Page carrière";
@@ -276,10 +281,14 @@ async function initPopup() {
     letterOptWrap.hidden = true;
     profileFillBtn.className = "btn btn-primary";
     profileFillBtn.textContent = "Pré-remplir cette page (Profil + CV)";
-    profileFillBtn.disabled = false;
+    profileFillBtn.disabled = !hasToken;
     declareBtn.hidden = false;
-    declareBtn.disabled = false;
-    setStatus("Clique pour pré-remplir ce formulaire carrière, ou utilise Copie express ci-dessous.");
+    declareBtn.disabled = !hasToken;
+    setStatus(
+      hasToken
+        ? "Clique pour pré-remplir ce formulaire carrière, ou utilise Copie express ci-dessous."
+        : "Colle ta clé d'accès locale ci-dessus (Mon profil → Réglages avancés) pour activer le pré-remplissage.",
+    );
     return;
   }
 
@@ -353,12 +362,17 @@ saveBtn.addEventListener("click", async () => {
     if (res && res.ok) {
       if (res.profileConfigured === false) {
         setStatus(
-          `Connecté (${res.workspace} · v${res.version}) mais profil non configuré sur ce port.`,
+          `Connecté (${res.workspace} · v${res.version}) — pense à enregistrer ton profil dans Career Copilot.`,
           "err",
         );
       } else {
         setStatus(`Connecté (${res.workspace} · v${res.version})`, "ok");
         configBox.open = false;
+        if (!prepareFillBtn.hidden) prepareFillBtn.disabled = false;
+        if (isGenericPage || currentOffer) {
+          profileFillBtn.disabled = false;
+          declareBtn.disabled = false;
+        }
         void loadCvSlotSelector(cvSlotSelect.value || "auto");
         void loadQuickCopy(lastOfferId);
       }
@@ -409,16 +423,14 @@ prepareFillBtn.addEventListener("click", async () => {
     const attachedLetter = Boolean(fillRes && fillRes.attachedLetter);
     const scanned = (fillRes && fillRes.scannedInputs) || 0;
     if (fillRes && fillRes.profileConfigured === false) {
-      const targetUrl = (apiUrlInput.value || DEFAULT_BASE_URL).trim();
       setStatus(
-        `Profil non configuré sur ${targetUrl}. Enregistre ton profil ou vérifie le port local.`,
+        "Enregistre d'abord ton profil dans Career Copilot (onglet Mon profil) avant de pré-remplir.",
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv && !attachedLetter) {
       quickCopyBox.open = true;
       setStatus(
-        `0 champ pré-rempli (${scanned} détecté(s)). Utilise Copie express ci-dessous.`,
-        "err",
+        `Aucun champ détecté ici (${scanned} examiné(s)). Ouvre le formulaire « Postuler » ou utilise Copie express ci-dessous.`,
       );
     } else {
       const extras = [];

@@ -65,7 +65,7 @@ export function SirenePanel({
         targetContract === "alternance"
           ? `Candidature spontanée (Alternance) — ${focus}`
           : targetContract === "job_etudiant"
-            ? `Job étudiant Employé polyvalent / Accueil (Candidature spontanée) — ${focus}`
+            ? `Candidature spontanée (Job étudiant) — ${focus}`
             : `Candidature spontanée (Stage) — ${focus}`;
       const res = await api.importOffer({
         title,

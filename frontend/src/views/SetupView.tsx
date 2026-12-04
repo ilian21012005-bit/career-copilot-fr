@@ -103,6 +103,11 @@ export function SetupView({
     }
   }, []);
 
+  const handleCvChanged = useCallback(() => {
+    void loadSetup(false);
+    onRefreshAll();
+  }, [loadSetup, onRefreshAll]);
+
   const forceReloadAll = useCallback(() => {
     setPurgeVersion((v) => v + 1);
     onPurged?.();
@@ -160,6 +165,10 @@ export function SetupView({
   };
 
   const handleRescore = async () => {
+    if (profileDirty) {
+      notify("Enregistre d'abord tes modifications avant de recalculer les scores.", "info");
+      return;
+    }
     setRescoring(true);
     try {
       const res = await api.rescoreOffers();
@@ -237,7 +246,7 @@ export function SetupView({
 
       {setupTab === "profile" ? (
         <div className="space-y-6">
-          <CvVaultCard onChanged={forceReloadAll} notify={notify} />
+          <CvVaultCard onChanged={handleCvChanged} notify={notify} />
 
           <SearchCriteriaSection
             preset={draft.preset}

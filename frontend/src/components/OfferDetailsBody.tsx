@@ -12,7 +12,7 @@ export function OfferDetailsBody({ offer }: { offer: OfferDetail }) {
             <ul className="mt-2 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
               {(offer.reasons.length > 0
                 ? offer.reasons
-                : ["Aucun critère positif fort détecté."]
+                : ["Peu de mots-clés communs détectés sur cette annonce — consulte le descriptif pour juger par toi-même."]
               ).map((r, idx) => (
                 <li key={idx}>{r}</li>
               ))}

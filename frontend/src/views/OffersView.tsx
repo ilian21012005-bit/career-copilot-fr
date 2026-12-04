@@ -386,6 +386,7 @@ export function OffersView({
           <div className="hidden lg:block lg:overflow-hidden">
             <OfferDetailPanel
               offerId={selectedId}
+              candidateName={status?.candidate_name || ""}
               onChanged={onRefreshAll}
               onQuickDismiss={(cur: OfferDetail) => void handleDismissWithUndo(cur, true)}
               onDirtyChange={setDirtyLetter}

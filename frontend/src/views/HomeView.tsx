@@ -59,10 +59,15 @@ export function HomeView({
     setLoading(true);
     setError("");
     try {
+      const setupRes = await api.getSetup().catch(() => null);
+      const minScore =
+        setupRes && typeof setupRes.min_score === "number" && setupRes.min_score > 0
+          ? setupRes.min_score
+          : 45;
       const [offersRes, fupRes, qualRes, radarRes] = await Promise.all([
         api.listOffers({
           eligible: true,
-          minScore: 45,
+          minScore,
           track: priorityTrack || undefined,
           sort: "priority",
           limit: 6,
@@ -107,6 +112,14 @@ export function HomeView({
                 if (pollTimerRef.current !== null) window.clearInterval(pollTimerRef.current);
                 pollTimerRef.current = null;
                 setRunningScan(false);
+                if (r.status === "failed" || r.status === "timed_out") {
+                  notify(
+                    r.summary || "La collecte s'est interrompue — réessaie dans quelques instants.",
+                    "error",
+                  );
+                } else {
+                  notify(r.summary || "Collecte terminée — tes offres sont à jour.", "success");
+                }
                 onRefreshAll();
               }
             })

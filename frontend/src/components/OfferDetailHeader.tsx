@@ -124,7 +124,7 @@ export function OfferDetailHeader({
               Écarter
             </Button>
           ) : null}
-          {!["applied", "replied", "interview"].includes(offer.status) ? (
+          {!["applied", "replied", "interview", "rejected", "ignored"].includes(offer.status) ? (
             <Button
               variant="secondary"
               size="sm"

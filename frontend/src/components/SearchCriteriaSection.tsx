@@ -105,7 +105,7 @@ export function SearchCriteriaSection({
           {wantsAcademic ? (
             <div>
               <label htmlFor="setup-preset" className="block text-xs font-medium text-ink-secondary">
-                Domaine visé
+                Domaine visé <span className="text-sienna">*</span>
               </label>
               <select
                 id="setup-preset"
@@ -127,7 +127,7 @@ export function SearchCriteriaSection({
         <div className="border-t border-hairline pt-4">
           <ZonePickerField
             inputId="setup-zone-input"
-            label={`Villes & rayon (${wantsAcademic ? "Stage / Alternance" : "Communes cibles"})`}
+            label={`Villes & rayon (${wantsAcademic ? "Stage / Alternance" : "Communes cibles"}) *`}
             placeholder="Ajouter une ville (ex : Lyon, Bordeaux, Lille…)"
             zones={zones}
             defaultKm={wantsAcademic ? 30 : jobRadiusKm || 15}

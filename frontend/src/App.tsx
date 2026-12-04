@@ -206,9 +206,9 @@ export function App() {
       setAuthError(
         err instanceof ApiError
           ? err.status === 401
-            ? "Jeton refusé par l'API locale."
-            : `Erreur API (HTTP ${err.status}) : ${err.message}. Vérifiez qu'une ancienne instance n'occupe pas ce port.`
-          : "Impossible de joindre l'API Career Copilot.",
+            ? "Clé d'accès refusée par le serveur local."
+            : `Connexion locale impossible (code ${err.status}) : ${err.message}. Vérifie qu'une ancienne fenêtre du serveur n'est pas déjà ouverte.`
+          : "Impossible de joindre Career Copilot en local.",
       );
     } finally {
       setAuthBusy(false);
@@ -331,8 +331,25 @@ export function App() {
 
       <OfferDrawer
         offerId={drawerOfferId}
+        candidateName={status?.candidate_name || ""}
         onClose={() => setDrawerOfferId(null)}
         onChanged={handleRefreshAll}
+        onQuickDismiss={(cur) => {
+          const prevStatus = cur.status === "ignored" ? "new" : cur.status;
+          setDrawerOfferId(null);
+          notify("Offre archivée.", "info", {
+            label: "Annuler",
+            onClick: () => {
+              void api
+                .updateOfferStatus(cur.id, prevStatus)
+                .then(() => {
+                  handleRefreshAll();
+                  setDrawerOfferId(cur.id);
+                })
+                .catch(() => {});
+            },
+          });
+        }}
         notify={notify}
       />
 
