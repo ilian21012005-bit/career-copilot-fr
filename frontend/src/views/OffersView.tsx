@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { ImportOfferModal } from "../components/ImportOfferModal";
 import { OfferDetailPanel } from "../components/OfferDetailPanel";
 import { OfferListFooter, OfferListRow } from "../components/OfferListRow";
 import { type OfferScopeKey, type OfferSortKey, OffersToolbar } from "../components/OffersToolbar";
-import { defaultContractFor, externalOfferUrl } from "../components/offerFormat";
-import { Button, EmptyState, ErrorBanner, LoadingSkeleton } from "../components/UiPrimitives";
+import { defaultContractFor, externalOfferUrl, isLikelyEsnOffer } from "../components/offerFormat";
+import { Button, ConfirmModal, EmptyState, ErrorBanner, LoadingSkeleton } from "../components/UiPrimitives";
 import { api } from "../lib/api";
 import type { BookmarkletDraft, NavTab, NotifyFn, OfferDetail, OfferStatus, OfferSummary, StatusResponse } from "../lib/types";
 
@@ -44,7 +44,9 @@ export function OffersView({
   const [scope, setScope] = useState<OfferScopeKey>("inbox");
   const [sortBy, setSortBy] = useState<OfferSortKey>("priority");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [zoneFilter, setZoneFilter] = useState("");
+  const [hideEsn, setHideEsn] = useState(false);
   const [offset, setOffset] = useState(0);
   const [minScoreThreshold, setMinScoreThreshold] = useState(50);
 
@@ -55,6 +57,7 @@ export function OffersView({
   const [importOpen, setImportOpen] = useState(false);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pendingSwitchId, setPendingSwitchId] = useState<string | null>(null);
   const [showSecondary, setShowSecondary] = useState(false);
   const [dirtyLetter, setDirtyLetter] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
@@ -87,7 +90,7 @@ export function OffersView({
       try {
         const res = await api.listOffers(
           {
-            q: query.trim() || undefined,
+            q: deferredQuery.trim() || undefined,
             track: trackFilter || undefined,
             zone: zoneFilter || undefined,
             status: SCOPE_STATUS[scope],
@@ -116,7 +119,7 @@ export function OffersView({
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [query, trackFilter, zoneFilter, scope, sortBy, offset],
+    [deferredQuery, trackFilter, zoneFilter, scope, sortBy, offset],
   );
 
   useEffect(() => {
@@ -133,30 +136,35 @@ export function OffersView({
     return () => ctrl.abort();
   }, [fetchOffers, refreshKey]);
 
-  const splitActive = scope === "inbox" && sortBy === "priority" && !query.trim() && !zoneFilter;
+  const filteredOffers = useMemo(
+    () => (hideEsn ? offers.filter((o) => !isLikelyEsnOffer(o)) : offers),
+    [offers, hideEsn],
+  );
+  const splitActive =
+    scope === "inbox" && sortBy === "priority" && !deferredQuery.trim() && !zoneFilter;
   const { priorityOffers, secondaryOffers } = useMemo(() => {
     if (!splitActive) {
-      return { priorityOffers: offers, secondaryOffers: [] as OfferSummary[] };
+      return { priorityOffers: filteredOffers, secondaryOffers: [] as OfferSummary[] };
     }
     const prio: OfferSummary[] = [];
     const rest: OfferSummary[] = [];
-    for (const item of offers) {
+    for (const item of filteredOffers) {
       const isSecondary = item.score < minScoreThreshold || item.location_status === "out_zone";
       if (isSecondary) rest.push(item);
       else prio.push(item);
     }
     return { priorityOffers: prio, secondaryOffers: rest };
-  }, [offers, splitActive, minScoreThreshold]);
+  }, [filteredOffers, splitActive, minScoreThreshold]);
 
   const showAllInline = !splitActive || priorityOffers.length === 0;
   const visibleOffers = useMemo(
     () =>
       showAllInline
-        ? offers
+        ? filteredOffers
         : showSecondary
           ? [...priorityOffers, ...secondaryOffers]
           : priorityOffers,
-    [showAllInline, offers, showSecondary, priorityOffers, secondaryOffers],
+    [showAllInline, filteredOffers, showSecondary, priorityOffers, secondaryOffers],
   );
 
   useEffect(() => {
@@ -175,10 +183,8 @@ export function OffersView({
         if (!isDesktopRef.current) onOpenOffer(nextId);
         return;
       }
-      if (
-        dirtyLetter &&
-        !window.confirm("Des modifications de lettre ne sont pas enregistrées. Changer d'offre ?")
-      ) {
+      if (dirtyLetter) {
+        setPendingSwitchId(nextId);
         return;
       }
       setDirtyLetter(false);
@@ -240,6 +246,8 @@ export function OffersView({
         ev.preventDefault();
         const prev = visibleOffers[Math.max(0, idx - 1)];
         if (prev) guardSelect(prev.id);
+      } else if (ev.key === "Enter" && selectedId && !isDesktopRef.current) {
+        onOpenOffer(selectedId);
       } else if (ev.key === "r" && selectedId) {
         const cur = visibleOffers.find((o) => o.id === selectedId);
         if (!cur) return;
@@ -260,24 +268,16 @@ export function OffersView({
     return () => window.removeEventListener("keydown", onKey);
   }, [importOpen, visibleOffers, selectedId, guardSelect, handleDismissWithUndo, notify, onRefreshAll]);
 
+  const handleResetFilters = () => {
+    setScope("inbox"); setSortBy("priority"); setQuery("");
+    setZoneFilter(""); setHideEsn(false); onTrackFilterChange(""); setOffset(0);
+  };
   const byStatus = status?.counts.offers_by_status || {};
-  const inboxCount =
-    (byStatus.new || 0) + (byStatus.shortlist || 0) + (byStatus.prepared || 0);
+  const inboxCount = (byStatus.new || 0) + (byStatus.shortlist || 0) + (byStatus.prepared || 0);
   const shortlistCount = byStatus.shortlist || 0;
   const totalBase = status?.counts.offers_total ?? total;
-  const zoneOptions = Object.entries(status?.counts.offers_by_zone || {}).sort(
-    (a, b) => b[1] - a[1],
-  );
-  const hasActiveFilter = Boolean(query.trim() || trackFilter || zoneFilter || scope !== "inbox");
-
-  const resetFilters = () => {
-    setScope("inbox");
-    setSortBy("priority");
-    setQuery("");
-    setZoneFilter("");
-    onTrackFilterChange("");
-    setOffset(0);
-  };
+  const zoneOptions = Object.entries(status?.counts.offers_by_zone || {}).sort((a, b) => b[1] - a[1]);
+  const hasActiveFilter = Boolean(query.trim() || trackFilter || zoneFilter || hideEsn || scope !== "inbox");
 
   return (
     <div className="space-y-3">
@@ -293,17 +293,19 @@ export function OffersView({
         zoneFilter={zoneFilter}
         onZoneChange={(z) => { setZoneFilter(z); setOffset(0); }}
         zoneOptions={zoneOptions}
+        hideEsn={hideEsn}
+        onToggleHideEsn={() => setHideEsn((h) => !h)}
         inboxCount={inboxCount}
         shortlistCount={shortlistCount}
         totalBase={totalBase}
         totalFiltered={total}
-        shownCount={offers.length}
+        shownCount={filteredOffers.length}
         offset={offset}
         allowedTracks={status?.contracts}
-        showPriorityHint={splitActive && priorityOffers.length === 0 && offers.length > 0}
+        showPriorityHint={splitActive && priorityOffers.length === 0 && filteredOffers.length > 0}
         minScoreThreshold={minScoreThreshold}
         hasActiveFilter={hasActiveFilter}
-        onResetFilters={resetFilters}
+        onResetFilters={handleResetFilters}
         onOpenImport={() => setImportOpen(true)}
       />
 
@@ -311,23 +313,17 @@ export function OffersView({
 
       {loading && offers.length === 0 ? (
         <LoadingSkeleton rows={5} />
-      ) : offers.length === 0 ? (
+      ) : filteredOffers.length === 0 ? (
         <EmptyState
           title="Aucune offre dans cette vue"
           description="Élargis les filtres, importe une annonce ou explore directement les PME locales."
           action={
             <div className="flex flex-wrap justify-center gap-2">
               {hasActiveFilter ? (
-                <Button variant="secondary" onClick={resetFilters}>
-                  Revenir à « À traiter »
-                </Button>
+                <Button variant="secondary" onClick={handleResetFilters}>Revenir à « À traiter »</Button>
               ) : null}
-              <Button variant="secondary" onClick={() => onNavigate("prospecting")}>
-                Explorer les PME locales →
-              </Button>
-              <Button variant="primary" onClick={() => setImportOpen(true)}>
-                Importer une offre
-              </Button>
+              <Button variant="secondary" onClick={() => onNavigate("prospecting")}>Explorer les PME locales →</Button>
+              <Button variant="primary" onClick={() => setImportOpen(true)}>Importer une offre</Button>
             </div>
           }
         />
@@ -335,7 +331,7 @@ export function OffersView({
         <div className="overflow-hidden rounded-md border border-hairline bg-surface lg:grid lg:h-[calc(100vh-13rem)] lg:min-h-[520px] lg:grid-cols-[minmax(330px,36%)_1fr]">
           <div className="flex flex-col border-hairline lg:overflow-y-auto lg:border-r">
             <ul role="list" className="divide-y divide-hairline">
-              {(showAllInline ? offers : priorityOffers).map((offer) => (
+              {(showAllInline ? filteredOffers : priorityOffers).map((offer) => (
                 <OfferListRow
                   key={offer.id}
                   offer={offer}
@@ -420,6 +416,22 @@ export function OffersView({
           onRefreshAll();
         }}
         notify={notify}
+      />
+      <ConfirmModal
+        open={Boolean(pendingSwitchId)}
+        title="Changer d'offre ?"
+        message="Des modifications de lettre ne sont pas enregistrées. Changer d'offre quand même ?"
+        confirmLabel="Changer d'offre"
+        danger
+        onConfirm={() => {
+          const nextId = pendingSwitchId;
+          setPendingSwitchId(null);
+          if (!nextId) return;
+          setDirtyLetter(false);
+          setSelectedId(nextId);
+          if (!isDesktopRef.current) onOpenOffer(nextId);
+        }}
+        onCancel={() => setPendingSwitchId(null)}
       />
     </div>
   );

@@ -23,6 +23,8 @@ export function OffersToolbar({
   zoneFilter,
   onZoneChange,
   zoneOptions,
+  hideEsn,
+  onToggleHideEsn,
   inboxCount,
   shortlistCount,
   totalBase,
@@ -47,6 +49,8 @@ export function OffersToolbar({
   zoneFilter: string;
   onZoneChange: (z: string) => void;
   zoneOptions: [string, number][];
+  hideEsn: boolean;
+  onToggleHideEsn: () => void;
   inboxCount: number;
   shortlistCount: number;
   totalBase: number;
@@ -167,6 +171,19 @@ export function OffersToolbar({
           <option value="recent">Plus récentes</option>
           <option value="score">Score brut</option>
         </select>
+
+        <button
+          type="button"
+          aria-pressed={hideEsn}
+          onClick={onToggleHideEsn}
+          className={`rounded border px-2.5 py-1 text-xs font-medium cursor-pointer transition-colors ${
+            hideEsn
+              ? "border-editorial bg-editorial text-on-accent"
+              : "border-hairline bg-canvas text-ink-secondary hover:text-ink"
+          }`}
+        >
+          Masquer ESN / cabinets
+        </button>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">

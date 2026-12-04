@@ -136,12 +136,15 @@ export function OfferDetailHeader({
             </Button>
           ) : null}
           <select
-            aria-label="Statut de l'offre"
+            aria-label="Avancement de l'offre"
             value={offer.status}
             disabled={busyAction}
             onChange={(e) => onStatusChange(e.target.value as OfferStatus)}
-            className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
+            className="ml-auto rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink-secondary"
           >
+            <option value="" disabled>
+              Étape…
+            </option>
             {STATUS_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
                 {opt.label}

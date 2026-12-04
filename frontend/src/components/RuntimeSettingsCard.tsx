@@ -334,6 +334,20 @@ export function RuntimeSettingsCard({
             {ftTestResult.detail}
           </p>
         ) : null}
+        <p className="text-[11px] leading-relaxed text-ink-muted">
+          Compte gratuit sur{" "}
+          <a
+            href="https://francetravail.io/"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-editorial underline"
+          >
+            francetravail.io ↗
+          </a>{" "}
+          : crée une application et abonne-toi aux APIs gratuites{" "}
+          <span className="font-medium text-ink">Offres d&apos;emploi v2</span> et{" "}
+          <span className="font-medium text-ink">La Bonne Boîte v2</span>.
+        </p>
         <div className="grid gap-2.5 sm:grid-cols-2">
           <input
             type="text"

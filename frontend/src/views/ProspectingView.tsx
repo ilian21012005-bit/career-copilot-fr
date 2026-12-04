@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { SirenePanel } from "../components/SirenePanel";
+import { LoadingSkeleton } from "../components/UiPrimitives";
 import { api } from "../lib/api";
 import type { NotifyFn, StatusResponse } from "../lib/types";
 
@@ -12,20 +13,29 @@ export function ProspectingView({
   onCreatedOffer: (offerId: string) => void;
   notify: NotifyFn;
 }) {
-  const [defaultCity, setDefaultCity] = useState("Paris");
-  const [defaultPreset, setDefaultPreset] = useState("it_infra_cyber");
+  const [defaultCity, setDefaultCity] = useState("");
+  const [defaultPreset, setDefaultPreset] = useState("");
+  const [setupLoaded, setSetupLoaded] = useState(false);
 
   useEffect(() => {
+    let active = true;
     api
       .getSetup()
       .then((setup) => {
+        if (!active) return;
         const firstZone = setup.zones?.[0]?.name?.trim();
         if (firstZone) setDefaultCity(firstZone);
         if (setup.preset) setDefaultPreset(setup.preset);
       })
       .catch(() => {
-        // fallback defaults
+        // fallback handled below
+      })
+      .finally(() => {
+        if (active) setSetupLoaded(true);
       });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const defaultContract =
@@ -40,13 +50,17 @@ export function ProspectingView({
         </p>
       </div>
 
-      <SirenePanel
-        defaultCity={defaultCity}
-        defaultContract={defaultContract}
-        defaultPreset={defaultPreset}
-        onCreatedOffer={onCreatedOffer}
-        notify={notify}
-      />
+      {!setupLoaded ? (
+        <LoadingSkeleton rows={3} />
+      ) : (
+        <SirenePanel
+          defaultCity={defaultCity || "Paris"}
+          defaultContract={defaultContract}
+          defaultPreset={defaultPreset || "it_infra_cyber"}
+          onCreatedOffer={onCreatedOffer}
+          notify={notify}
+        />
+      )}
     </div>
   );
 }

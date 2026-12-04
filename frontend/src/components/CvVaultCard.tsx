@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { Download, ExternalLink, FileText, Trash2, Upload } from "lucide-react";
 import { api, downloadProtectedPdf, openProtectedPdf } from "../lib/api";
 import type { CvExtractedDraft, CvVaultSlot, NotifyFn } from "../lib/types";
-import { Badge, Button } from "./UiPrimitives";
+import { Badge, Button, ConfirmModal } from "./UiPrimitives";
 
 function formatSize(bytes: number): string {
   if (bytes <= 0) return "";
@@ -20,6 +20,7 @@ export function CvVaultCard({
   const [slots, setSlots] = useState<CvVaultSlot[]>([]);
   const [autoFill, setAutoFill] = useState(true);
   const [busyCat, setBusyCat] = useState<string>("");
+  const [pendingDelete, setPendingDelete] = useState<CvVaultSlot | null>(null);
 
   const loadVault = useCallback(async () => {
     try {
@@ -73,14 +74,8 @@ export function CvVaultCard({
     reader.readAsDataURL(file);
   };
 
-  const handleDelete = async (slot: CvVaultSlot) => {
-    if (
-      !window.confirm(
-        `Supprimer définitivement « ${slot.label} » (${slot.filename}) de ton coffre local ?`,
-      )
-    ) {
-      return;
-    }
+  const executeDelete = async (slot: CvVaultSlot) => {
+    setPendingDelete(null);
     setBusyCat(slot.category);
     try {
       await api.deleteCv(slot.category);
@@ -192,7 +187,7 @@ export function CvVaultCard({
                       variant="ghost"
                       size="sm"
                       disabled={busy}
-                      onClick={() => void handleDelete(slot)}
+                      onClick={() => setPendingDelete(slot)}
                       aria-label={`Supprimer ${slot.label}`}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -204,6 +199,21 @@ export function CvVaultCard({
           );
         })}
       </div>
+      <ConfirmModal
+        open={Boolean(pendingDelete)}
+        title="Supprimer ce CV ?"
+        message={
+          pendingDelete
+            ? `Supprimer définitivement « ${pendingDelete.label} » (${pendingDelete.filename}) de ton coffre local ?`
+            : ""
+        }
+        confirmLabel="Supprimer"
+        danger
+        onConfirm={() => {
+          if (pendingDelete) void executeDelete(pendingDelete);
+        }}
+        onCancel={() => setPendingDelete(null)}
+      />
     </section>
   );
 }

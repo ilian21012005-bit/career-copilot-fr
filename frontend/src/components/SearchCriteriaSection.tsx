@@ -5,7 +5,7 @@ import { JobSettingsSection, type JobAvailabilityDraft } from "./JobSettingsSect
 import { Button } from "./UiPrimitives";
 import { ZonePickerField } from "./ZonePickerField";
 
-const PRESET_OPTIONS = [
+export const PRESET_OPTIONS = [
   { id: "it_infra_cyber", label: "IT · Systèmes, Réseaux & Cybersécurité" },
   { id: "software_data", label: "Développement Logiciel, Web & Data / IA" },
   { id: "engineering_industry", label: "Ingénierie Industrielle, Embarqué & Supply Chain" },

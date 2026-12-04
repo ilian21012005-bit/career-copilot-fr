@@ -188,3 +188,70 @@ export function formatShortContract(contract: string): string {
   if (low.includes("stage") || low.includes("intern")) return "Stage";
   return contract.trim();
 }
+
+const KNOWN_ESN_NAMES = [
+  "capgemini",
+  "sopra steria",
+  "sopra",
+  "alten",
+  "altran",
+  "akka",
+  "akkodis",
+  "atos",
+  "eviden",
+  "cgi",
+  "accenture",
+  "devoteam",
+  "wavestone",
+  "onepoint",
+  "aubay",
+  "sii",
+  "neurones",
+  "inetum",
+  "gfi",
+  "extia",
+  "astek",
+  "open",
+  "talan",
+  "assystem",
+  "expleo",
+  "randstad",
+  "adecco",
+  "manpower",
+  "michael page",
+  "page personnel",
+  "hays",
+  "expectra",
+  "robert half",
+  "robert walters",
+  "fed it",
+  "silkhom",
+  "externatic",
+  "seyos",
+  "upwiser",
+];
+
+const ESN_DESC_RE =
+  /\b(?:entreprise de services du num[eé]rique|\besn\b|\bssii\b|soci[eé]t[eé] de conseil en ing[eé]nierie|cabinet de recrutement|pour l['’]un de nos clients|pour le compte de notre client)\b/i;
+
+export function isLikelyEsnOffer(offer: {
+  company?: string;
+  title?: string;
+  description?: string;
+}): boolean {
+  const companyLow = (offer.company || "").toLowerCase();
+  if (
+    KNOWN_ESN_NAMES.some((name) => {
+      const idx = companyLow.indexOf(name);
+      if (idx === -1) return false;
+      const before = idx === 0 || !/[a-z0-9]/.test(companyLow[idx - 1]);
+      const afterPos = idx + name.length;
+      const after = afterPos === companyLow.length || !/[a-z0-9]/.test(companyLow[afterPos]);
+      return before && after;
+    })
+  ) {
+    return true;
+  }
+  const blob = `${offer.title || ""} ${offer.description || ""}`;
+  return ESN_DESC_RE.test(blob);
+}

@@ -48,7 +48,7 @@ export function FollowupsSidebar({
                     <p className="mt-0.5 text-ink-secondary">{item.title}</p>
                   </div>
                 )}
-                <Badge tone={item.is_due ? "warn" : "neutral"} mono>
+                <Badge tone={item.is_due ? "accent" : "neutral"} mono>
                   J+{item.days_since_application}
                 </Badge>
               </div>

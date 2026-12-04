@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { AppShell } from "./components/AppShell";
 import { AuthGate } from "./components/AuthGate";
+import { CommandPalette } from "./components/CommandPalette";
 import { GuideModal } from "./components/GuideModal";
 import { OfferDrawer } from "./components/OfferDrawer";
 import { ErrorBoundary, LoadingSkeleton } from "./components/UiPrimitives";
@@ -79,6 +80,7 @@ export function App() {
   const [pendingImportDraft, setPendingImportDraft] = useState<BookmarkletDraft | null>(null);
   const [drawerOfferId, setDrawerOfferId] = useState<string | null>(null);
   const [guideOpen, setGuideOpen] = useState<boolean>(false);
+  const [paletteOpen, setPaletteOpen] = useState<boolean>(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const notify = useCallback(
@@ -194,6 +196,18 @@ export function App() {
     return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
   }, []);
 
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      if (!authenticated) return;
+      if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "k") {
+        ev.preventDefault();
+        setPaletteOpen((p) => !p);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [authenticated]);
+
   const handleSubmitToken = async (token: string) => {
     setAuthBusy(true);
     setAuthError("");
@@ -258,6 +272,7 @@ export function App() {
         darkMode={darkMode}
         onToggleTheme={() => setDarkMode((d) => !d)}
         onOpenGuide={() => setGuideOpen(true)}
+        onOpenPalette={() => setPaletteOpen(true)}
         onLogout={handleLogout}
         version={status?.version || "5.5.0"}
         workspaceLabel={status?.workspace_label || ""}
@@ -354,6 +369,28 @@ export function App() {
       />
 
       <GuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
+
+      <CommandPalette
+        open={paletteOpen}
+        darkMode={darkMode}
+        onClose={() => setPaletteOpen(false)}
+        onNavigate={(nextTab) => navigateTab(nextTab)}
+        onRunScan={() => {
+          navigateTab("home");
+          void api
+            .triggerDailyRun()
+            .then(() => notify("Collecte multi-sources lancée.", "success"))
+            .catch((err) =>
+              notify(err instanceof Error ? err.message : "Scan indisponible.", "error"),
+            );
+        }}
+        onOpenImport={() => {
+          setPendingImportDraft({});
+          navigateTab("offers");
+        }}
+        onToggleTheme={() => setDarkMode((d) => !d)}
+        onOpenGuide={() => setGuideOpen(true)}
+      />
 
       {toasts.length > 0 ? (
         <div

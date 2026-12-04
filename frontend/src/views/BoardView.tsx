@@ -5,6 +5,7 @@ import { ManualApplicationModal } from "../components/ManualApplicationModal";
 import { defaultContractFor } from "../components/offerFormat";
 import {
   Button,
+  ConfirmModal,
   EmptyState,
   ErrorBanner,
   LoadingSkeleton,
@@ -62,6 +63,7 @@ export function BoardView({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [manualOpen, setManualOpen] = useState(false);
+  const [pendingWithdraw, setPendingWithdraw] = useState<ApplicationSummary | null>(null);
 
   const loadBoard = useCallback(async () => {
     setLoading(true);
@@ -122,11 +124,9 @@ export function BoardView({
     }
   };
 
-  const handleWithdrawManual = async (app: ApplicationSummary) => {
+  const executeWithdrawManual = async (app: ApplicationSummary) => {
+    setPendingWithdraw(null);
     if (!app.offer_id) return;
-    if (!window.confirm(`Retirer la candidature « ${app.title || app.company} » du suivi ?`)) {
-      return;
-    }
     try {
       await api.withdrawManualApplication(app.offer_id);
       notify("Candidature manuelle retirée.", "info");
@@ -203,11 +203,7 @@ export function BoardView({
         </div>
         <div className="rounded-md border border-hairline bg-surface p-4">
           <p className="text-xs text-ink-muted">Relances à prévoir</p>
-          <p
-            className={`mt-1 font-mono text-2xl tabular-nums ${countDue > 0 ? "text-warn" : "text-ink"}`}
-          >
-            {countDue}
-          </p>
+          <p className="mt-1 font-mono text-2xl tabular-nums text-ink">{countDue}</p>
         </div>
       </section>
       {analytics ? (
@@ -347,7 +343,7 @@ export function BoardView({
                               e.target.value as "applied" | "replied" | "interview" | "rejected",
                             )
                           }
-                          className="rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
+                          className="min-h-11 sm:min-h-0 rounded border border-hairline bg-canvas px-2 py-1 text-xs text-ink"
                         >
                           <option value="applied">Envoyée</option>
                           <option value="replied">Réponse reçue</option>
@@ -359,9 +355,10 @@ export function BoardView({
                         <Button
                           variant="ghost"
                           size="sm"
+                          className="min-h-11 min-w-11 sm:min-h-0 sm:min-w-0"
                           aria-label={`Retirer ${app.title || app.company}`}
                           title="Retirer cette candidature manuelle"
-                          onClick={() => void handleWithdrawManual(app)}
+                          onClick={() => setPendingWithdraw(app)}
                         >
                           <Trash2 className="h-3.5 w-3.5 text-ink-muted hover:text-err" />
                         </Button>
@@ -398,6 +395,22 @@ export function BoardView({
         onClose={() => setManualOpen(false)}
         onSaved={onRefreshAll}
         notify={notify}
+      />
+
+      <ConfirmModal
+        open={Boolean(pendingWithdraw)}
+        title="Retirer la candidature ?"
+        message={
+          pendingWithdraw
+            ? `Retirer la candidature « ${pendingWithdraw.title || pendingWithdraw.company} » du suivi ?`
+            : ""
+        }
+        confirmLabel="Retirer"
+        danger
+        onConfirm={() => {
+          if (pendingWithdraw) void executeWithdrawManual(pendingWithdraw);
+        }}
+        onCancel={() => setPendingWithdraw(null)}
       />
     </div>
   );

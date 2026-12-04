@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LogOut,
   Moon,
+  Search,
   SlidersHorizontal,
   Sun,
 } from "lucide-react";
@@ -27,6 +28,7 @@ export function AppShell({
   darkMode,
   onToggleTheme,
   onOpenGuide,
+  onOpenPalette,
   onLogout,
   version,
   workspaceLabel,
@@ -39,6 +41,7 @@ export function AppShell({
   darkMode: boolean;
   onToggleTheme: () => void;
   onOpenGuide: () => void;
+  onOpenPalette?: () => void;
   onLogout: () => void;
   version: string;
   workspaceLabel: string;
@@ -46,8 +49,14 @@ export function AppShell({
   wideContent?: boolean;
   children: ReactNode;
 }) {
-  const spaceDisplay = workspaceLabel || "local";
-  const profileDisplay = candidateName || "Profil non configuré";
+  const isDemoSpace =
+    workspaceLabel.startsWith("career-copilot-demo") || workspaceLabel === "demo";
+  const spaceDisplay = isDemoSpace
+    ? "Mode Démo · Données fictives"
+    : !workspaceLabel || workspaceLabel === "local"
+      ? "Espace personnel"
+      : workspaceLabel;
+  const profileDisplay = candidateName || (isDemoSpace ? "Alex Martin" : "Profil non configuré");
 
   const navContent = (
     <div className="flex min-h-full flex-col justify-between p-4">
@@ -61,10 +70,21 @@ export function AppShell({
           </p>
           <div className="mt-2.5 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs">
             <p className="truncate font-medium text-ink">{profileDisplay}</p>
-            <p className="truncate text-[11px] text-ink-muted">
-              {spaceDisplay === "local" ? "Espace personnel" : spaceDisplay}
-            </p>
+            <p className="truncate text-[11px] text-ink-muted">{spaceDisplay}</p>
           </div>
+          {onOpenPalette ? (
+            <button
+              type="button"
+              onClick={onOpenPalette}
+              className="mt-2.5 flex w-full items-center justify-between rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink-secondary hover:bg-subtle cursor-pointer"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Search className="h-3.5 w-3.5" />
+                Action rapide
+              </span>
+              <span className="font-mono text-[10px] text-ink-muted">Ctrl+K</span>
+            </button>
+          ) : null}
         </div>
 
         <nav className="mt-5 space-y-1" aria-label="Navigation principale">
@@ -174,7 +194,17 @@ export function AppShell({
             : "px-4 pt-6 pb-24 sm:px-8 lg:py-8 lg:pb-8"
         }`}
       >
-        <div className={wideContent ? "mx-auto max-w-none" : "mx-auto max-w-6xl"}>{children}</div>
+        <div className={wideContent ? "mx-auto max-w-none" : "mx-auto max-w-6xl"}>
+          {isDemoSpace ? (
+            <div className="mb-4 rounded-md border border-editorial/30 bg-surface px-4 py-2 text-xs text-ink-secondary">
+              <span className="font-semibold text-editorial">Mode Démo (Alex Martin)</span> —
+              Jeu de données 100 % fictif. Lance{" "}
+              <code className="font-mono text-ink">career-copilot start</code> sur ton poste pour
+              créer ton espace privé.
+            </div>
+          ) : null}
+          {children}
+        </div>
       </main>
 
       <nav
@@ -189,7 +219,7 @@ export function AppShell({
               type="button"
               onClick={() => onSelectTab(id)}
               aria-current={active ? "page" : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
+              className={`flex min-h-11 flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
                 active ? "text-editorial bg-subtle/60" : "text-ink-secondary hover:text-ink"
               }`}
             >

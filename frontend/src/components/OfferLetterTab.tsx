@@ -237,8 +237,9 @@ export function OfferLetterTab({
       });
   };
 
+  const shortEmailBody = buildShortEmailMessage(offer, offer.has_kit, candidateName);
   const mailSubject = `Candidature — ${offer.title} (${offer.company || "Entreprise"})`;
-  const mailtoHref = `mailto:?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(letterText.trim().slice(0, 1600))}`;
+  const mailtoHref = `mailto:?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(shortEmailBody)}`;
   const busy = busyAction || aiEnhancing;
 
   return (

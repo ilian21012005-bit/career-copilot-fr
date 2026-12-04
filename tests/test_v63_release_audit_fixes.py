@@ -323,7 +323,7 @@ class V63ReleaseAuditFixesTest(unittest.TestCase):
         vault_src = (REPO_ROOT / "frontend/src/components/CvVaultCard.tsx").read_text(
             encoding="utf-8"
         )
-        self.assertIn("window.confirm", vault_src)
+        self.assertIn("ConfirmModal", vault_src)
 
         panel_src = (REPO_ROOT / "frontend/src/components/OfferDetailPanel.tsx").read_text(
             encoding="utf-8"

@@ -40,8 +40,11 @@ export function AuthGate({
           </div>
           <p>career-copilot start</p>
           <p className="font-sans text-[11px] text-ink-muted">
-            En Docker, récupère ta clé avec{" "}
+            Ou copie ta clé stockée localement dans{" "}
+            <code className="font-mono">~/.local/share/career-copilot-fr/career-copilot-token</code>{" "}
+            (Docker :{" "}
             <code className="font-mono">docker compose exec career-copilot cat /data/career-copilot-token</code>
+            ).
           </p>
         </div>
 

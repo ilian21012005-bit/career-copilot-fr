@@ -1,7 +1,7 @@
-import { useEffect } from "react";
+import { useRef } from "react";
 import { X } from "lucide-react";
 import type { OfferPreviewResponse } from "../lib/types";
-import { Badge, Button } from "./UiPrimitives";
+import { Badge, Button, useFocusTrap } from "./UiPrimitives";
 
 export function OfferPreviewLightbox({
   kind,
@@ -18,18 +18,8 @@ export function OfferPreviewLightbox({
   data: OfferPreviewResponse | null;
   onClose: () => void;
 }) {
-  useEffect(() => {
-    if (!kind) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") {
-        ev.preventDefault();
-        ev.stopImmediatePropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [kind, onClose]);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(Boolean(kind), panelRef, onClose);
 
   if (!kind) return null;
 
@@ -44,6 +34,7 @@ export function OfferPreviewLightbox({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         className="flex max-h-[90vh] w-full max-w-3xl flex-col rounded-md border border-hairline bg-surface shadow-xl"
         onClick={(ev) => ev.stopPropagation()}
       >

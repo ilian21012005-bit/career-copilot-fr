@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import { api } from "../lib/api";
 import type { CitySuggestion, SetupZone } from "../lib/types";
@@ -24,9 +24,23 @@ export function ZonePickerField({
 }) {
   const [cityInput, setCityInput] = useState("");
   const [cityHits, setCityHits] = useState<CitySuggestion[]>([]);
+  const [hitIdx, setHitIdx] = useState(-1);
+  const boxRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (cityHits.length === 0) return;
+    const onDocDown = (ev: MouseEvent) => {
+      if (boxRef.current && !boxRef.current.contains(ev.target as Node)) {
+        setCityHits([]);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, [cityHits.length]);
 
   const handleCityQuery = async (val: string) => {
     setCityInput(val);
+    setHitIdx(-1);
     if (val.trim().length < 2) {
       setCityHits([]);
       return;
@@ -55,6 +69,7 @@ export function ZonePickerField({
     }
     setCityInput("");
     setCityHits([]);
+    setHitIdx(-1);
   };
 
   return (
@@ -97,23 +112,43 @@ export function ZonePickerField({
           ))}
         </div>
       ) : null}
-      <div className="relative">
+      <div ref={boxRef} className="relative">
         <input
           id={inputId}
           type="text"
           value={cityInput}
           onChange={(e) => void handleCityQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (cityHits.length === 0) return;
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setHitIdx((i) => Math.min(cityHits.length - 1, i + 1));
+            } else if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHitIdx((i) => Math.max(0, i - 1));
+            } else if (e.key === "Enter" && hitIdx >= 0 && cityHits[hitIdx]) {
+              e.preventDefault();
+              addZone(cityHits[hitIdx]);
+            } else if (e.key === "Escape") {
+              setCityHits([]);
+            }
+          }}
           placeholder={placeholder}
           className={`w-full rounded-md border border-hairline ${inputBgClass} px-3 py-1.5 text-sm text-ink`}
         />
         {cityHits.length > 0 ? (
-          <ul className="absolute z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-md border border-hairline bg-surface shadow-md">
-            {cityHits.map((c) => (
+          <ul
+            role="listbox"
+            className="absolute z-20 mt-1 max-h-44 w-full overflow-y-auto rounded-md border border-hairline bg-surface shadow-md"
+          >
+            {cityHits.map((c, idx) => (
               <li key={`${c.insee}-${c.postal_code}`}>
                 <button
                   type="button"
                   onClick={() => addZone(c)}
-                  className="w-full px-3 py-1.5 text-left text-xs hover:bg-subtle cursor-pointer"
+                  className={`w-full px-3 py-1.5 text-left text-xs cursor-pointer ${
+                    idx === hitIdx ? "bg-subtle font-medium text-editorial" : "hover:bg-subtle"
+                  }`}
                 >
                   {c.label}
                 </button>

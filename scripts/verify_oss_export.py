@@ -19,34 +19,20 @@ from pathlib import Path
 from typing import Any
 
 EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
-    {
-        "1-Job-etudiant",
-        "2-Stage-SOC",
-        "3-Archives",
-        "cvs",
-        "data",
-        ".cursor",
-        ".git",
-        ".venv",
-        "node_modules",
-        "dist",
-        "build",
-    }
-)
+    {"1-Job-etudiant", "2-Stage-SOC", "3-Archives", "cvs", "data", ".cursor"}
+) | frozenset({".git", ".venv", "node_modules", "dist", "build"})
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset(
-    {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules"}
+    {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules", "dist-demo"}
 )
 EXCLUDED_BOT_SUBDIRS: frozenset[str] = frozenset({"data", "tests", "static"})
 EXCLUDED_FILES: frozenset[str] = frozenset(
+    {"candidate-profile.json", "career-copilot-token", "runtime-settings.json", "uv.lock"}
+) | frozenset(
     {
-        "candidate-profile.json",
-        "career-copilot-token",
-        "runtime-settings.json",
         "dashboard_post_commerce.py",
         "bot_units.py",
         "Dockerfile.dockerignore",
         "mission_control.html",
-        "uv.lock",
         "AGY_AUDIT_STATE.md",
     }
 )
@@ -58,14 +44,7 @@ FORBIDDEN_SUFFIXES: tuple[str, ...] = (
     ".sqlite3",
     ".sqlite-wal",
     ".sqlite-shm",
-    ".pyc",
-    ".pyo",
-    ".pdf",
-    ".docx",
-    ".png",
-    ".jpg",
-    ".jpeg",
-)
+) + (".pyc", ".pyo", ".pdf", ".docx", ".png", ".jpg", ".jpeg")
 
 _MACHINE_PATH_RE = re.compile(
     r"(?:(?:/home|/Users)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\)"
@@ -88,16 +67,8 @@ _PERSONAL_EMAIL_RE = re.compile(
 )
 _FR_MOBILE_RE = re.compile(r"(?<!\d)(?:(?:\+33|0033)[\s.-]*[67]|0[67])(?:[\s.-]?\d{2}){4}(?!\d)")
 _SYNTHETIC_PHONE_DIGITS: frozenset[str] = frozenset(
-    {
-        "0600000000",
-        "0700000000",
-        "0612345678",
-        "0611223344",
-        "0655667788",
-        "0655443322",
-        "0699887766",
-    }
-)
+    {"0600000000", "0700000000", "0612345678", "0611223344"}
+) | frozenset({"0655667788", "0655443322", "0699887766"})
 _SELF_SCRIPT_REL = Path("scripts") / "verify_oss_export.py"
 
 
@@ -105,12 +76,29 @@ def _is_env_secret_name(name: str) -> bool:
     return name != ".env.example" and (name == ".env" or name.startswith(".env."))
 
 
-def _is_extension_icon(relative: Path) -> bool:
+_ALLOWED_PWA_ICON_NAMES: frozenset[str] = frozenset(
+    {"apple-touch-icon.png", "icon-192.png", "icon-512.png"}
+)
+
+
+def _is_allowed_image_asset(relative: Path) -> bool:
+    parts = relative.parts
+    if (
+        len(parts) == 2
+        and parts[0] == "extension"
+        and parts[1].startswith("icon-")
+        and parts[1].endswith(".png")
+    ):
+        return True
+    if parts in {("frontend", "public", name) for name in _ALLOWED_PWA_ICON_NAMES} or parts in {
+        ("src", "career_copilot", "web", "static", name) for name in _ALLOWED_PWA_ICON_NAMES
+    }:
+        return True
     return (
-        len(relative.parts) == 2
-        and relative.parts[0] == "extension"
-        and relative.name.startswith("icon-")
-        and relative.name.endswith(".png")
+        len(parts) == 3
+        and parts[0] == "docs"
+        and parts[1] == "screenshots"
+        and relative.suffix.lower() in {".png", ".webp"}
     )
 
 
@@ -125,7 +113,7 @@ def _should_exclude(relative: Path) -> bool:
     name = relative.name
     if _is_env_secret_name(name):
         return True
-    if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_extension_icon(relative):
+    if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_allowed_image_asset(relative):
         return True
     return name in EXCLUDED_FILES and (len(parts) == 1 or parts[0] == "bot")
 
@@ -197,7 +185,7 @@ def scan_tree(root: Path) -> list[str]:
             findings.append(f"répertoire runtime bot/data présent : {relative}")
         if _is_env_secret_name(name):
             findings.append(f"fichier d'environnement interdit : {relative}")
-        if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_extension_icon(relative):
+        if name.lower().endswith(FORBIDDEN_SUFFIXES) and not _is_allowed_image_asset(relative):
             findings.append(f"extension interdite : {relative}")
         if name in forbidden_names:
             findings.append(f"fichier interdit présent : {relative}")

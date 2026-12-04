@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowRight, Building2, CalendarClock, FileUp, MapPin, Play, Radar } from "lucide-react";
+import { AlertTriangle, ArrowRight, Building2, CalendarClock, CheckCircle2, Loader2, Play, Radar } from "lucide-react";
 import { OfferListRow } from "../components/OfferListRow";
+import { OnboardingWizard } from "../components/OnboardingWizard";
 import { Badge, Button, EmptyState, ErrorBanner, LoadingSkeleton } from "../components/UiPrimitives";
 import { api } from "../lib/api";
 import type {
@@ -45,6 +46,7 @@ export function HomeView({
   const [error, setError] = useState("");
   const [runningScan, setRunningScan] = useState(false);
   const [liveRun, setLiveRun] = useState<RunSummary | null>(null);
+  const minScoreRef = useRef(45);
   const pollTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -53,6 +55,17 @@ export function HomeView({
         window.clearInterval(pollTimerRef.current);
       }
     };
+  }, []);
+
+  const loadTopOffers = useCallback(async (track: string, minScore: number) => {
+    const offersRes = await api.listOffers({
+      eligible: true,
+      minScore,
+      track: track || undefined,
+      sort: "priority",
+      limit: 6,
+    });
+    setTopOffers(offersRes.items);
   }, []);
 
   const loadHome = useCallback(async () => {
@@ -64,6 +77,7 @@ export function HomeView({
         setupRes && typeof setupRes.min_score === "number" && setupRes.min_score > 0
           ? setupRes.min_score
           : 45;
+      minScoreRef.current = minScore;
       const [offersRes, fupRes, qualRes, radarRes] = await Promise.all([
         api.listOffers({
           eligible: true,
@@ -91,6 +105,11 @@ export function HomeView({
   useEffect(() => {
     void loadHome();
   }, [loadHome, refreshKey]);
+
+  const handleTrackSwitch = (nextTrack: string) => {
+    setPriorityTrack(nextTrack);
+    void loadTopOffers(nextTrack, minScoreRef.current).catch(() => {});
+  };
 
   const handleLaunchDiscovery = async () => {
     setRunningScan(true);
@@ -154,12 +173,11 @@ export function HomeView({
     label: string;
     value: number;
     tab: NavTab;
-    warn?: boolean;
   }[] = [
     { label: "À traiter", value: toReviewCount, tab: "offers" },
     { label: "Dossiers prêts", value: counts?.kits_total ?? 0, tab: "offers" },
     { label: "Candidatures", value: counts?.applications_sent ?? 0, tab: "board" },
-    { label: "Relances dues", value: dueCount, tab: "board", warn: dueCount > 0 },
+    { label: "Relances à prévoir", value: dueCount, tab: "board" },
   ];
 
   const isUnconfigured = status ? !status.profile_configured : false;
@@ -213,78 +231,19 @@ export function HomeView({
       </section>
 
       {isUnconfigured ? (
-        <section
-          aria-label="Démarrage rapide"
-          className="rounded-md border border-editorial/30 bg-surface p-5 space-y-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-editorial text-xl font-medium text-ink">
-                Démarre en 3 étapes (60 secondes)
-              </h2>
-              <p className="text-xs text-ink-secondary">
-                Dépose ton CV PDF : tes coordonnées et compétences se remplissent automatiquement.
-              </p>
-            </div>
-            <Button variant="primary" size="sm" onClick={() => onNavigate("setup")}>
-              Configurer mon profil
-              <ArrowRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <button
-              type="button"
-              onClick={() => onNavigate("setup")}
-              className="rounded border border-hairline bg-canvas p-3.5 text-left transition-colors hover:bg-subtle cursor-pointer"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-editorial">
-                <FileUp className="h-4 w-4" />
-                1. Dépose ton CV PDF
-              </div>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Stage, Alternance ou Job étudiant — reste 100 % privé sur ton ordinateur.
-              </p>
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate("setup")}
-              className="rounded border border-hairline bg-canvas p-3.5 text-left transition-colors hover:bg-subtle cursor-pointer"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-editorial">
-                <MapPin className="h-4 w-4" />
-                2. Choisis contrats &amp; ville
-              </div>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Coche uniquement ce que tu cherches et tes villes cibles en France.
-              </p>
-            </button>
-            <button
-              type="button"
-              disabled={runningScan}
-              onClick={() => {
-                if (isUnconfigured) {
-                  notify("Commence par l'étape 1 ou 2 dans Mon profil.", "info");
-                  onNavigate("setup");
-                  return;
-                }
-                void handleLaunchDiscovery();
-              }}
-              className="rounded border border-hairline bg-canvas p-3.5 text-left transition-colors hover:bg-subtle cursor-pointer disabled:opacity-50"
-            >
-              <div className="flex items-center gap-2 text-xs font-semibold text-editorial">
-                <Play className="h-4 w-4" />
-                3. Lance la recherche
-              </div>
-              <p className="mt-1 text-xs text-ink-secondary">
-                Collecte gratuite d&apos;offres directes et tri automatique par pertinence.
-              </p>
-            </button>
-          </div>
-        </section>
+        <OnboardingWizard
+          onOpenFullSetup={() => onNavigate("setup")}
+          onCompleted={() => {
+            onRefreshAll();
+            onNavigate("offers");
+          }}
+          notify={notify}
+        />
       ) : null}
 
       {liveRun && liveRun.status === "running" ? (
-        <div className="flex items-center justify-between rounded-md border border-editorial/30 bg-surface px-4 py-2.5 text-xs text-editorial">
+        <div className="flex items-center gap-2 rounded-md border border-editorial/30 bg-surface px-4 py-2.5 text-xs text-editorial">
+          <Loader2 className="h-3.5 w-3.5 shrink-0 motion-safe:animate-spin" />
           <span>Recherche d&apos;offres en cours en arrière-plan… Les résultats apparaîtront automatiquement.</span>
         </div>
       ) : null}
@@ -312,11 +271,7 @@ export function HomeView({
             className="rounded-md border border-hairline bg-surface p-4 text-left transition-colors hover:bg-subtle/40 cursor-pointer"
           >
             <p className="text-xs text-ink-muted">{item.label}</p>
-            <p
-              className={`mt-1 font-mono text-2xl font-medium tabular-nums ${
-                item.warn ? "text-warn" : "text-ink"
-              }`}
-            >
+            <p className="mt-1 font-mono text-2xl font-medium tabular-nums text-ink">
               {item.value}
             </p>
           </button>
@@ -336,7 +291,7 @@ export function HomeView({
                     <button
                       key={tr || "all"}
                       type="button"
-                      onClick={() => setPriorityTrack(tr)}
+                      onClick={() => handleTrackSwitch(tr)}
                       className={`rounded px-2 py-0.5 cursor-pointer ${
                         priorityTrack === tr
                           ? "bg-subtle font-medium text-editorial"
@@ -356,12 +311,25 @@ export function HomeView({
 
             {topOffers.length === 0 ? (
               <EmptyState
-                title="Aucune offre prioritaire pour le moment"
-                description="Lance une recherche d'offres ou importe une annonce par URL pour démarrer."
+                title={
+                  toReviewCount === 0 && (counts?.applications_sent ?? 0) > 0
+                    ? "Tes actions du jour sont à jour"
+                    : "Aucune offre prioritaire pour le moment"
+                }
+                description={
+                  toReviewCount === 0 && (counts?.applications_sent ?? 0) > 0
+                    ? "Tu as déjà traité tes pistes prioritaires. Pense aux candidatures spontanées ou relance une offre en attente."
+                    : "Si ta ville reçoit peu d'annonces directes, explore les PME locales ou active l'API gratuite France Travail dans Mon profil."
+                }
                 action={
-                  <Button variant="primary" onClick={() => onNavigate("offers")}>
-                    Ouvrir Offres
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button variant="secondary" onClick={() => onNavigate("prospecting")}>
+                      Prospecter PME
+                    </Button>
+                    <Button variant="primary" onClick={() => onNavigate("offers")}>
+                      Ouvrir Offres
+                    </Button>
+                  </div>
                 }
               />
             ) : (
@@ -389,8 +357,9 @@ export function HomeView({
                 <CalendarClock className="h-4 w-4 text-ink-muted" />
               </div>
               {followups.length === 0 ? (
-                <p className="text-xs text-ink-secondary">
-                  Aucune relance en attente. Tes candidatures sont à jour.
+                <p className="flex items-center gap-1.5 text-xs text-ink-secondary">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-ok shrink-0" />
+                  Tes candidatures sont à jour.
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -405,7 +374,7 @@ export function HomeView({
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-medium text-ink">{fup.company}</span>
-                          <Badge tone={fup.is_due ? "warn" : "neutral"} mono>
+                          <Badge tone={fup.is_due ? "accent" : "neutral"} mono>
                             J+{fup.days_since_application}
                           </Badge>
                         </div>

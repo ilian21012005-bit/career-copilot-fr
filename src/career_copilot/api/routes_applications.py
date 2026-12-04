@@ -268,11 +268,23 @@ _PWA_MANIFEST: dict[str, Any] = {
     "lang": "fr",
     "icons": [
         {
+            "src": "/static/icon-192.png",
+            "sizes": "192x192",
+            "type": "image/png",
+            "purpose": "any",
+        },
+        {
+            "src": "/static/icon-512.png",
+            "sizes": "512x512",
+            "type": "image/png",
+            "purpose": "any maskable",
+        },
+        {
             "src": "/static/icon.svg",
             "sizes": "any",
             "type": "image/svg+xml",
             "purpose": "any maskable",
-        }
+        },
     ],
     "share_target": {
         "action": "/share",

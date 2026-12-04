@@ -297,44 +297,56 @@ export function SetupView({
             onChangeCustomExcludes={(v) => setField("customExcludes", v)}
           />
 
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="space-y-6 lg:col-span-2">
-              <section className="rounded-md border border-hairline bg-surface p-5 space-y-5">
-                <div className="flex items-center justify-between border-b border-hairline pb-3">
-                  <h2 className="font-editorial text-xl font-medium text-ink">Coordonnées &amp; Formation</h2>
-                  <span className="font-mono text-xs text-ink-muted tabular-nums">
-                    {draft.ownedSkills.length} compétences
-                  </span>
-                </div>
-                <CandidateIdentityFields
-                  draft={draft.cand}
-                  showStageDates={wantsStage}
-                  showAlternanceRhythm={wantsAlternance}
-                  onChange={(patch) =>
-                    setDraft((prev) => ({ ...prev, cand: { ...prev.cand, ...patch } }))
-                  }
+          <details className="rounded-md border border-hairline bg-surface p-4">
+            <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer text-sm font-medium text-ink">
+              <span>Coordonnées détaillées, compétences &amp; faits clés</span>
+              <span className="font-mono text-xs text-ink-muted tabular-nums">
+                {draft.ownedSkills.length} compétences · {draft.facts.length} faits
+              </span>
+            </summary>
+            <div className="mt-4 grid gap-6 lg:grid-cols-3">
+              <div className="space-y-6 lg:col-span-2">
+                <section className="rounded-md border border-hairline bg-canvas p-4 space-y-4">
+                  <h2 className="font-editorial text-lg font-medium text-ink">Coordonnées &amp; Formation</h2>
+                  <CandidateIdentityFields
+                    draft={draft.cand}
+                    showStageDates={wantsStage}
+                    showAlternanceRhythm={wantsAlternance}
+                    onChange={(patch) =>
+                      setDraft((prev) => ({ ...prev, cand: { ...prev.cand, ...patch } }))
+                    }
+                  />
+                </section>
+              </div>
+              <div className="space-y-5">
+                <SkillsFactsCard
+                  skills={draft.ownedSkills}
+                  facts={draft.facts}
+                  onChangeSkills={(v) => setField("ownedSkills", v)}
+                  onChangeFacts={(v) => setField("facts", v)}
                 />
-              </section>
+              </div>
             </div>
+          </details>
 
-            <div className="space-y-5">
-              <SkillsFactsCard
-                skills={draft.ownedSkills}
-                facts={draft.facts}
-                onChangeSkills={(v) => setField("ownedSkills", v)}
-                onChangeFacts={(v) => setField("facts", v)}
+          <details className="rounded-md border border-hairline bg-surface p-4">
+            <summary className="flex flex-wrap items-center justify-between gap-2 cursor-pointer text-sm font-medium text-ink">
+              <span>Style des lettres PDF{wantsJob ? " & profil job étudiant" : ""}</span>
+              <span className="text-xs text-ink-muted">
+                Ton : {draft.docPrefs.letter_tone || "formel"}
+              </span>
+            </summary>
+            <div className="mt-4">
+              <DocumentPrefsSection
+                docPrefs={draft.docPrefs}
+                onChangeDocPrefs={(v) => setField("docPrefs", v)}
+                jobProfile={draft.jobProfile}
+                onChangeJobProfile={(v) => setField("jobProfile", v)}
+                showJobProfile={wantsJob}
+                showStageDates={wantsStage || wantsAlternance}
               />
             </div>
-          </div>
-
-          <DocumentPrefsSection
-            docPrefs={draft.docPrefs}
-            onChangeDocPrefs={(v) => setField("docPrefs", v)}
-            jobProfile={draft.jobProfile}
-            onChangeJobProfile={(v) => setField("jobProfile", v)}
-            showJobProfile={wantsJob}
-            showStageDates={wantsStage || wantsAlternance}
-          />
+          </details>
         </div>
       ) : null}
 

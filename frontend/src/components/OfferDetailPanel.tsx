@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, downloadProtectedPdf, openProtectedPdf } from "../lib/api";
+import { api } from "../lib/api";
+import {
+  copyTextWithToast,
+  declareOfferApplied,
+  downloadOfferCvPdf,
+  downloadOfferLetterPdf,
+  openOfferCvPdf,
+  openOfferLetterPdf,
+} from "../lib/offerPdfActions";
 import type { InterviewPrepBrief, NotifyFn, OfferDetail, OfferStatus } from "../lib/types";
 import { OfferDetailHeader } from "./OfferDetailHeader";
 import { OfferDetailsBody } from "./OfferDetailsBody";
 import { OfferInterviewTab } from "./OfferInterviewTab";
 import { OfferLetterTab } from "./OfferLetterTab";
 import { externalOfferUrl } from "./offerFormat";
-import { ErrorBanner, LoadingSkeleton } from "./UiPrimitives";
+import { ConfirmModal, ErrorBanner, LoadingSkeleton } from "./UiPrimitives";
+
+type PanelTab = "details" | "letter" | "interview";
+type ConfirmState = { title: string; message: string; confirmLabel: string; danger?: boolean; onConfirm: () => void } | null;
+const PANEL_TABS: readonly { id: PanelTab; label: string }[] = [
+  { id: "details", label: "Offre" },
+  { id: "letter", label: "Candidature" },
+  { id: "interview", label: "Entretien" },
+];
 
 export function OfferDetailPanel({
   offerId,
@@ -34,10 +50,11 @@ export function OfferDetailPanel({
   const [interview, setInterview] = useState<InterviewPrepBrief | null>(null);
   const [loadingInterview, setLoadingInterview] = useState(false);
   const [previewRefreshKey, setPreviewRefreshKey] = useState(0);
-  const [panelTab, setPanelTab] = useState<"details" | "letter" | "interview">("details");
+  const [panelTab, setPanelTab] = useState<PanelTab>("details");
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState("");
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const interviewAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -109,15 +126,8 @@ export function OfferDetailPanel({
     };
   }, [offerId, loadData]);
 
-  const handleStatusChange = async (status: OfferStatus) => {
+  const executeStatusChange = async (status: OfferStatus) => {
     if (!offer) return;
-    if (
-      status === "ignored" &&
-      letterText !== savedLetter &&
-      !window.confirm("Des modifications de lettre ne sont pas enregistrées. Écarter cette offre quand même ?")
-    ) {
-      return;
-    }
     setBusyAction(true);
     try {
       const updated = await api.updateOfferStatus(offer.id, status);
@@ -139,15 +149,36 @@ export function OfferDetailPanel({
     }
   };
 
-  const handleGenerateDraft = async () => {
+  const askConfirm = (title: string, message: string, confirmLabel: string, action: () => void, danger = false) => {
+    setConfirmState({
+      title,
+      message,
+      confirmLabel,
+      danger,
+      onConfirm: () => {
+        setConfirmState(null);
+        action();
+      },
+    });
+  };
+
+  const handleStatusChange = (status: OfferStatus) => {
     if (!offer) return;
-    if (
-      letterText.trim() &&
-      letterText !== savedLetter &&
-      !window.confirm("Remplacer tes modifications non enregistrées par un brouillon automatique ?")
-    ) {
+    if (status === "ignored" && letterText !== savedLetter) {
+      askConfirm(
+        "Écarter l'offre ?",
+        "Des modifications de lettre ne sont pas enregistrées. Écarter cette offre quand même ?",
+        "Écarter",
+        () => void executeStatusChange(status),
+        true,
+      );
       return;
     }
+    void executeStatusChange(status);
+  };
+
+  const executeGenerateDraft = async () => {
+    if (!offer) return;
     setBusyAction(true);
     try {
       await api.generateKit(offer.id, false);
@@ -161,6 +192,23 @@ export function OfferDetailPanel({
       setBusyAction(false);
     }
   };
+
+  const confirmIfDirty = (title: string, msg: string, label: string, fn: () => Promise<void>) => {
+    if (!offer) return;
+    if (letterText.trim() && letterText !== savedLetter) {
+      askConfirm(title, msg, label, () => void fn());
+      return;
+    }
+    void fn();
+  };
+
+  const handleGenerateDraft = () =>
+    confirmIfDirty(
+      "Remplacer le brouillon ?",
+      "Remplacer tes modifications non enregistrées par un brouillon automatique ?",
+      "Remplacer",
+      executeGenerateDraft,
+    );
 
   const handleSaveLetter = async (): Promise<boolean> => {
     if (!offer || letterText.trim().length < 20) return false;
@@ -182,47 +230,14 @@ export function OfferDetailPanel({
     }
   };
 
-  const openCvPdf = async (category?: string) => {
-    if (!offer) return;
-    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
-    try {
-      await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/cv.pdf${qs}`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "CV PDF indisponible.", "error");
-    }
-  };
-
-  const downloadCvPdf = async (category?: string, filename?: string) => {
-    if (!offer) return;
-    const qs = category ? `?category=${encodeURIComponent(category)}` : "";
-    try {
-      await downloadProtectedPdf(
-        `/api/v1/offers/${encodeURIComponent(offer.id)}/cv.pdf${qs}`,
-        filename || "CV.pdf",
-      );
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Téléchargement CV impossible.", "error");
-    }
-  };
-
   const openLetterPdf = async () => {
-    if (!offer) return;
-    if (letterText !== savedLetter && !(await handleSaveLetter())) return;
-    try {
-      await openProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "PDF lettre indisponible.", "error");
-    }
+    if (!offer || (letterText !== savedLetter && !(await handleSaveLetter()))) return;
+    await openOfferLetterPdf(offer.id, notify);
   };
 
   const downloadLetterPdf = async () => {
-    if (!offer) return;
-    if (letterText !== savedLetter && !(await handleSaveLetter())) return;
-    try {
-      await downloadProtectedPdf(`/api/v1/offers/${encodeURIComponent(offer.id)}/letter.pdf`);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Téléchargement lettre impossible.", "error");
-    }
+    if (!offer || (letterText !== savedLetter && !(await handleSaveLetter()))) return;
+    await downloadOfferLetterPdf(offer.id, notify);
   };
 
   const handleCleanBridgeLetter = async (rawText: string) => {
@@ -255,44 +270,22 @@ export function OfferDetailPanel({
     if (!offer) return;
     setBusyAction(true);
     try {
-      await api.declareManualApplication({
-        offer_id: offer.id,
-        channel: "Portail recruteur",
-        note: "Candidature déclarée depuis le dossier",
-      });
-      const refreshed = await api.getOffer(offer.id).catch(() => null);
-      if (refreshed) setOffer(refreshed);
-      notify("Candidature enregistrée dans le suivi (relance J+7 active).", "success");
-      onChanged();
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Impossible d'enregistrer la candidature.",
-        "error",
-      );
+      const refreshed = await declareOfferApplied(offer.id, notify);
+      if (refreshed) {
+        setOffer(refreshed);
+        onChanged();
+      }
     } finally {
       setBusyAction(false);
     }
   };
 
-  const handleCopyLetter = async () => {
-    if (!letterText.trim()) return;
-    try {
-      await navigator.clipboard.writeText(letterText);
-      notify("Lettre copiée dans le presse-papiers.", "success");
-    } catch {
-      notify("Copie impossible sur ce navigateur.", "error");
-    }
+  const handleCopyLetter = () => {
+    void copyTextWithToast(letterText, "Lettre copiée dans le presse-papiers.", notify);
   };
 
-  const handleEnhanceDirect = async () => {
+  const executeEnhanceDirect = async () => {
     if (!offer) return;
-    if (
-      letterText.trim() &&
-      letterText !== savedLetter &&
-      !window.confirm("Remplacer tes modifications non enregistrées par une lettre générée par l'IA ?")
-    ) {
-      return;
-    }
     setAiEnhancing(true);
     setAiWarnings([]);
     try {
@@ -316,20 +309,26 @@ export function OfferDetailPanel({
     }
   };
 
+  const handleEnhanceDirect = () =>
+    confirmIfDirty(
+      "Remplacer par l'IA ?",
+      "Remplacer tes modifications non enregistrées par une lettre générée par l'IA ?",
+      "Générer",
+      executeEnhanceDirect,
+    );
+
   if (!offerId) {
     return (
       <div className="flex h-full min-h-[320px] items-center justify-center p-8 text-center">
         <div className="max-w-sm space-y-1.5">
           <p className="font-editorial text-lg text-ink">Sélectionne une offre à gauche</p>
-          <p className="text-sm text-ink-secondary">
-            Lis le détail, télécharge ton CV PDF ou copie l&apos;offre en 1 clic pour ton IA.
-          </p>
+          <p className="text-sm text-ink-secondary">Lis le détail, télécharge ton CV PDF ou copie l&apos;offre en 1 clic pour ton IA.</p>
         </div>
       </div>
     );
   }
 
-  const handleSelectTab = (tabId: "details" | "letter" | "interview") => {
+  const handleSelectTab = (tabId: PanelTab) => {
     setPanelTab(tabId);
     if (tabId === "interview" && offer && !interview && !loadingInterview) {
       interviewAbortRef.current?.abort();
@@ -351,11 +350,6 @@ export function OfferDetailPanel({
   };
 
   const extUrl = offer ? externalOfferUrl(offer) : null;
-  const panelTabs: { id: "details" | "letter" | "interview"; label: string }[] = [
-    { id: "details", label: "Offre" },
-    { id: "letter", label: "Candidature" },
-    { id: "interview", label: "Entretien" },
-  ];
 
   return (
     <div className="flex h-full flex-col bg-surface">
@@ -371,10 +365,18 @@ export function OfferDetailPanel({
         />
       </div>
 
-      <div className="flex gap-1 border-b border-hairline bg-subtle/40 px-5 py-1.5">
-        {panelTabs.map((tab) => (
+      <div
+        role="tablist"
+        aria-label="Sections de l'offre"
+        className="flex gap-1 border-b border-hairline bg-subtle/40 px-5 py-1.5"
+      >
+        {PANEL_TABS.map((tab) => (
           <button
             key={tab.id}
+            id={`tab-${tab.id}`}
+            role="tab"
+            aria-selected={panelTab === tab.id}
+            aria-controls={`panel-${tab.id}`}
             type="button"
             onClick={() => handleSelectTab(tab.id)}
             className={`rounded px-3 py-1.5 text-xs font-medium cursor-pointer ${
@@ -388,7 +390,12 @@ export function OfferDetailPanel({
         ))}
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+      <div
+        id={`panel-${panelTab}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${panelTab}`}
+        className="flex-1 overflow-y-auto px-5 py-4 space-y-5"
+      >
         {loading && !offer ? <LoadingSkeleton rows={4} /> : null}
         {error ? <ErrorBanner message={error} onRetry={() => void loadData(offerId)} /> : null}
 
@@ -409,8 +416,8 @@ export function OfferDetailPanel({
             onEnhanceDirect={() => void handleEnhanceDirect()}
             onSaveLetter={() => handleSaveLetter()}
             onCleanBridgeLetter={(raw) => void handleCleanBridgeLetter(raw)}
-            onOpenCvPdf={(cat) => void openCvPdf(cat)}
-            onDownloadCvPdf={(cat, fname) => void downloadCvPdf(cat, fname)}
+            onOpenCvPdf={(cat) => void openOfferCvPdf(offer.id, notify, cat)}
+            onDownloadCvPdf={(cat, fname) => void downloadOfferCvPdf(offer.id, notify, cat, fname)}
             onOpenLetterPdf={() => void openLetterPdf()}
             onDownloadLetterPdf={() => void downloadLetterPdf()}
             onCopyLetter={() => void handleCopyLetter()}
@@ -421,6 +428,15 @@ export function OfferDetailPanel({
           <OfferInterviewTab interview={interview} loading={loadingInterview} />
         ) : null}
       </div>
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={confirmState?.title || ""}
+        message={confirmState?.message || ""}
+        confirmLabel={confirmState?.confirmLabel}
+        danger={confirmState?.danger}
+        onConfirm={() => confirmState?.onConfirm()}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 }

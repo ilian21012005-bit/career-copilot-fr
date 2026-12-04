@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Building2, Copy, ExternalLink, FilePlus2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { CitySuggestion, SpontaneousCompany } from "../lib/types";
@@ -31,6 +31,8 @@ export function SirenePanel({
   const [degreeLevel, setDegreeLevel] = useState<"bac3_5" | "bac2" | "cap_bac">("bac3_5");
   const [creatingKey, setCreatingKey] = useState("");
   const [suggestions, setSuggestions] = useState<CitySuggestion[]>([]);
+  const [cityActiveIdx, setCityActiveIdx] = useState(-1);
+  const cityBoxRef = useRef<HTMLDivElement>(null);
   const [companies, setCompanies] = useState<SpontaneousCompany[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -52,9 +54,20 @@ export function SirenePanel({
   useEffect(() => {
     if (!contractTouched) {
       setTargetContract(defaultContract);
-      if (defaultContract === "alternance") setPmeOnly(true);
+      setPmeOnly(defaultContract === "alternance");
     }
   }, [defaultContract, contractTouched]);
+
+  useEffect(() => {
+    if (suggestions.length === 0) return;
+    const onDocDown = (ev: MouseEvent) => {
+      if (cityBoxRef.current && !cityBoxRef.current.contains(ev.target as Node)) {
+        setSuggestions([]);
+      }
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, [suggestions.length]);
 
   const handleCreateSpontaneous = async (c: SpontaneousCompany) => {
     const key = `${c.source}-${c.siret || c.name}`;
@@ -115,6 +128,7 @@ export function SirenePanel({
   const handleCityInput = async (val: string) => {
     setCityTouched(true);
     setCity(val);
+    setCityActiveIdx(-1);
     if (val.trim().length < 2) {
       setSuggestions([]);
       return;
@@ -197,7 +211,7 @@ export function SirenePanel({
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             />
           </div>
-          <div className="relative">
+          <div ref={cityBoxRef} className="relative">
             <label htmlFor="sirene-city" className="block text-xs font-medium text-ink-secondary">
               Ville (France)
             </label>
@@ -206,12 +220,32 @@ export function SirenePanel({
               type="text"
               value={city}
               onChange={(e) => void handleCityInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (suggestions.length === 0) return;
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setCityActiveIdx((i) => Math.min(suggestions.length - 1, i + 1));
+                } else if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setCityActiveIdx((i) => Math.max(0, i - 1));
+                } else if (e.key === "Enter" && cityActiveIdx >= 0 && suggestions[cityActiveIdx]) {
+                  e.preventDefault();
+                  setCityTouched(true);
+                  setCity(suggestions[cityActiveIdx].name);
+                  setSuggestions([]);
+                } else if (e.key === "Escape") {
+                  setSuggestions([]);
+                }
+              }}
               placeholder="ex : Lyon, Nantes, 69100"
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             />
             {suggestions.length > 0 ? (
-              <ul className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-hairline bg-surface shadow-md">
-                {suggestions.map((c) => (
+              <ul
+                role="listbox"
+                className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-md border border-hairline bg-surface shadow-md"
+              >
+                {suggestions.map((c, idx) => (
                   <li key={`${c.insee}-${c.postal_code}`}>
                     <button
                       type="button"
@@ -220,7 +254,9 @@ export function SirenePanel({
                         setCity(c.name);
                         setSuggestions([]);
                       }}
-                      className="w-full px-3 py-1.5 text-left text-xs hover:bg-subtle cursor-pointer"
+                      className={`w-full px-3 py-1.5 text-left text-xs cursor-pointer ${
+                        idx === cityActiveIdx ? "bg-subtle font-medium text-editorial" : "hover:bg-subtle"
+                      }`}
                     >
                       {c.label}
                     </button>
@@ -237,8 +273,10 @@ export function SirenePanel({
               id="sirene-contract"
               value={targetContract}
               onChange={(e) => {
+                const next = e.target.value;
                 setContractTouched(true);
-                setTargetContract(e.target.value);
+                setTargetContract(next);
+                setPmeOnly(next === "alternance");
               }}
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             >

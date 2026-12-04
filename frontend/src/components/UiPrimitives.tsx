@@ -265,3 +265,42 @@ export function ModalShell({
     </div>
   );
 }
+
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel = "Confirmer",
+  cancelLabel = "Annuler",
+  danger = false,
+  onConfirm,
+  onCancel,
+}: {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  return (
+    <ModalShell open={open} title={title} onClose={onCancel}>
+      <p className="text-sm leading-relaxed text-ink-secondary">{message}</p>
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
+          {cancelLabel}
+        </Button>
+        <Button
+          type="button"
+          variant={danger ? "danger" : "primary"}
+          size="sm"
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </ModalShell>
+  );
+}
