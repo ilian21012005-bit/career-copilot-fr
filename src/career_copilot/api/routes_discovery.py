@@ -279,6 +279,17 @@ def _register_ai_routes(
                 http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
             ) from exc
 
+
+def _register_runtime_and_radar_routes(
+    app: Any,
+    service: CareerApiService,
+    *,
+    auth_dep: list[Any],
+    http_exception_cls: type[Exception],
+    radar: ContinuousRadar | None = None,
+) -> None:
+    active_radar = radar if radar is not None else ContinuousRadar(service)
+
     @app.get(
         "/api/v1/rgpd/export",
         response_model=RgpdExportResponse,
@@ -295,18 +306,17 @@ def _register_ai_routes(
         tags=["rgpd", "setup"],
     )
     def post_rgpd_purge(payload: RgpdPurgeRequest) -> RgpdPurgeResponse:
-        return rgpd_purge(service, payload)
-
-
-def _register_runtime_and_radar_routes(
-    app: Any,
-    service: CareerApiService,
-    *,
-    auth_dep: list[Any],
-    http_exception_cls: type[Exception],
-    radar: ContinuousRadar | None = None,
-) -> None:
-    active_radar = radar if radar is not None else ContinuousRadar(service)
+        try:
+            res = rgpd_purge(service, payload)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
+        active_radar.reset_telemetry()
+        return res
 
     @app.get(
         "/api/v1/settings",

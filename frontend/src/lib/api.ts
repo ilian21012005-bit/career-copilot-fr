@@ -54,10 +54,14 @@ export function getStoredToken(): string {
   }
 }
 
+let _authSessionEpoch = 0;
+let _inflightBootstrap: { code: string; promise: Promise<string> } | null = null;
+
 export function setStoredToken(token: string): void {
   try {
     const clean = token.trim();
     if (clean) {
+      _authSessionEpoch += 1;
       window.sessionStorage.setItem(TOKEN_STORAGE_KEY, clean);
     } else {
       window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
@@ -67,37 +71,73 @@ export function setStoredToken(token: string): void {
   }
 }
 
+export const UNAUTHORIZED_EVENT = "career-copilot:unauthorized";
+
 export async function consumeBootstrapFragment(): Promise<string> {
   const hash = window.location.hash || "";
   const match = hash.match(/[#&]?code=([A-Za-z0-9._-]{16,256})/);
   if (!match) return "";
   const code = match[1];
-  window.history.replaceState(null, "", window.location.pathname + window.location.search);
-  const res = await fetch("/api/v1/auth/exchange", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code }),
-  });
-  if (res.status === 404) {
-    throw new ApiError(
-      404,
-      "Une ancienne version du serveur occupe probablement ce port (route /api/v1/auth/exchange absente).",
-      "stale_server",
-    );
+  if (_inflightBootstrap && _inflightBootstrap.code === code) {
+    return _inflightBootstrap.promise;
   }
-  if (!res.ok) {
-    throw new ApiError(res.status, "Code d'amorçage expiré ou invalide.", "invalid_bootstrap");
-  }
-  const data = (await res.json()) as { token?: string };
-  const token = String(data.token || "").trim();
-  if (token) setStoredToken(token);
-  return token;
+  const doExchange = () =>
+    fetch("/api/v1/auth/exchange", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+    });
+  const promise = (async () => {
+    let shouldClearHash = false;
+    try {
+      let res: Response;
+      try {
+        res = await doExchange();
+        if (res.status === 502 || res.status === 503 || res.status === 504) {
+          await new Promise((resolve) => window.setTimeout(resolve, 350));
+          res = await doExchange();
+        }
+      } catch {
+        await new Promise((resolve) => window.setTimeout(resolve, 350));
+        res = await doExchange();
+      }
+      if (res.status === 404) {
+        shouldClearHash = true;
+        throw new ApiError(
+          404,
+          "Une ancienne version du serveur occupe probablement ce port (route /api/v1/auth/exchange absente).",
+          "stale_server",
+        );
+      }
+      if (!res.ok) {
+        if (res.status === 401 || res.status === 403 || res.status === 400) {
+          shouldClearHash = true;
+        }
+        throw new ApiError(res.status, "Code d'amorçage expiré ou invalide.", "invalid_bootstrap");
+      }
+      shouldClearHash = true;
+      const data = (await res.json()) as { token?: string };
+      const token = String(data.token || "").trim();
+      if (token) setStoredToken(token);
+      return token;
+    } finally {
+      if (shouldClearHash) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.search);
+      }
+      if (_inflightBootstrap?.code === code) {
+        _inflightBootstrap = null;
+      }
+    }
+  })();
+  _inflightBootstrap = { code, promise };
+  return promise;
 }
 
 export async function apiRequest<T>(
   path: string,
   options: { method?: string; body?: unknown; tokenOverride?: string; signal?: AbortSignal } = {},
 ): Promise<T> {
+  const reqEpoch = _authSessionEpoch;
   const token = (options.tokenOverride ?? getStoredToken()).trim();
   const headers: Record<string, string> = { Accept: "application/json" };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -118,6 +158,10 @@ export async function apiRequest<T>(
       if (err.code) code = err.code;
     } catch {
       // non-json response
+    }
+    if (res.status === 401 && !options.tokenOverride && reqEpoch === _authSessionEpoch) {
+      setStoredToken("");
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
     throw new ApiError(res.status, detail, code);
   }
@@ -187,18 +231,21 @@ export const api = {
       method: "POST",
       body: { auto_submit: false },
     }),
-  listOffers: (params: {
-    q?: string;
-    track?: string;
-    zone?: string;
-    location?: string;
-    sort?: "score" | "priority" | "recent";
-    status?: string;
-    minScore?: number;
-    eligible?: boolean;
-    limit?: number;
-    offset?: number;
-  }) => {
+  listOffers: (
+    params: {
+      q?: string;
+      track?: string;
+      zone?: string;
+      location?: string;
+      sort?: "score" | "priority" | "recent";
+      status?: string;
+      minScore?: number;
+      eligible?: boolean;
+      limit?: number;
+      offset?: number;
+    },
+    signal?: AbortSignal,
+  ) => {
     const sp = new URLSearchParams();
     if (params.q) sp.set("q", params.q);
     if (params.track) sp.set("track", params.track);
@@ -210,7 +257,7 @@ export const api = {
     if (params.eligible) sp.set("eligible", "true");
     sp.set("limit", String(params.limit ?? 50));
     if (params.offset && params.offset > 0) sp.set("offset", String(params.offset));
-    return apiRequest<OfferListResponse>(`/api/v1/offers?${sp.toString()}`);
+    return apiRequest<OfferListResponse>(`/api/v1/offers?${sp.toString()}`, { signal });
   },
   getOffer: (id: string, signal?: AbortSignal) =>
     apiRequest<OfferDetail>(`/api/v1/offers/${encodeURIComponent(id)}`, { signal }),
@@ -272,8 +319,8 @@ export const api = {
       method: "PUT",
       body: { subject, letter },
     }),
-  getInterviewPrep: (id: string) =>
-    apiRequest<InterviewPrepBrief>(`/api/v1/interview-prep/${encodeURIComponent(id)}`),
+  getInterviewPrep: (id: string, signal?: AbortSignal) =>
+    apiRequest<InterviewPrepBrief>(`/api/v1/interview-prep/${encodeURIComponent(id)}`, { signal }),
   listApplications: (limit = 200) =>
     apiRequest<ApplicationListResponse>(`/api/v1/applications?limit=${limit}`),
   rescoreOffers: () =>
@@ -316,6 +363,7 @@ export const api = {
     include_lba?: boolean;
     pme_only?: boolean;
     degree_level?: "bac3_5" | "bac2" | "cap_bac";
+    contract?: "stage" | "alternance" | "job_etudiant";
     limit?: number;
   }) =>
     apiRequest<{ total: number; commercial_safe: boolean; items: SpontaneousCompany[] }>(

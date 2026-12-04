@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from career_copilot import __version__
 from career_copilot.api.routes_offers import raise_http_error
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas import (
@@ -302,33 +303,42 @@ _PWA_MANIFEST: dict[str, Any] = {
     },
 }
 
-_PWA_SERVICE_WORKER_JS = """const CACHE_NAME = "career-copilot-shell-v5";
+_PWA_SERVICE_WORKER_JS = f"""const CACHE_NAME = "career-copilot-shell-v{__version__}";
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (event) => {
+self.addEventListener("activate", (event) => {{
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
     )
   );
   self.clients.claim();
-});
-self.addEventListener("fetch", (event) => {
+}});
+self.addEventListener("fetch", (event) => {{
   const url = new URL(event.request.url);
-  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {
+  if (event.request.method !== "GET" || url.pathname.startsWith("/api/")) {{
     return;
-  }
+  }}
   event.respondWith(
     fetch(event.request)
-      .then((res) => {
-        if (res.ok && url.pathname.startsWith("/static/")) {
+      .then((res) => {{
+        if (res.ok && url.pathname.startsWith("/static/")) {{
           const copy = res.clone();
           caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
-        }
+        }}
         return res;
-      })
-      .catch(() => caches.match(event.request))
+      }})
+      .catch(() =>
+        caches.match(event.request).then(
+          (cached) =>
+            cached ||
+            new Response("Career Copilot hors ligne — vérifiez que le serveur local tourne.", {{
+              status: 503,
+              headers: {{ "Content-Type": "text/plain; charset=utf-8" }},
+            }})
+        )
+      )
   );
-});
+}});
 """
 
 

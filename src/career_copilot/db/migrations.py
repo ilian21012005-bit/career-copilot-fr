@@ -76,6 +76,11 @@ def wal_session(
         raise
     finally:
         conn.close()
+        target = Path(db_path)
+        for suffix in ("-wal", "-shm"):
+            sidecar = Path(f"{target}{suffix}")
+            if sidecar.exists() and not sidecar.is_symlink():
+                protect_private_file(sidecar, trusted_root=target.parent)
 
 
 def current_version(conn: sqlite3.Connection) -> int:

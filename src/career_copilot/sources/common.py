@@ -25,8 +25,8 @@ from career_copilot.scoring.job_filters import (
     too_senior,
 )
 from career_copilot.scoring.text import fold
-from career_copilot.store import DatabaseHandle
 from career_copilot.store import offers as offers_store
+from career_copilot.store.connection import DatabaseHandle
 from career_copilot.store.offers_dedup import canonicalize_offer_url as canonicalize_offer_url
 
 UA = f"CareerCopilotFR/{__version__} (local-first; https://github.com/ilian21012005-bit/career-copilot-fr)"

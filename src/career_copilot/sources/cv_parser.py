@@ -49,8 +49,10 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
     if len(pdf_bytes) > 5 * 1024 * 1024:
         raise ValueError("Le PDF dépasse la taille maximale autorisée (5 Mo).")
 
+    parser_available = False
     try:
         pypdf = importlib.import_module("pypdf")
+        parser_available = True
         pypdf_errors = getattr(pypdf, "errors", None)
         pypdf_err_cls = getattr(pypdf_errors, "PyPdfError", RuntimeError)
         try:
@@ -67,24 +69,40 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
             extracted = "\n".join(chunks)[:_MAX_EXTRACTED_CHARS].strip()
             if extracted:
                 return extracted
-        except (pypdf_err_cls, OSError, RuntimeError, TypeError, ValueError) as exc:
+        except (
+            pypdf_err_cls,
+            OSError,
+            RuntimeError,
+            TypeError,
+            ValueError,
+            KeyError,
+            IndexError,
+            AttributeError,
+        ) as exc:
             LOG.debug("Extraction pypdf impossible: %s", type(exc).__name__)
     except ImportError as exc:
         LOG.debug("Extraction pypdf indisponible: %s", type(exc).__name__)
 
     pdftotext_bin = shutil.which("pdftotext")
     if pdftotext_bin:
-        res = subprocess.run(  # noqa: S603
-            [pdftotext_bin, "-l", str(_MAX_PDF_PAGES), "-enc", "UTF-8", "-", "-"],
-            input=pdf_bytes,
-            capture_output=True,
-            timeout=10,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout:
-            decoded = res.stdout[: 64 * 1024].decode("utf-8", errors="replace").strip()
-            if decoded:
-                return decoded[:_MAX_EXTRACTED_CHARS]
+        parser_available = True
+        try:
+            res = subprocess.run(  # noqa: S603
+                [pdftotext_bin, "-l", str(_MAX_PDF_PAGES), "-enc", "UTF-8", "-", "-"],
+                input=pdf_bytes,
+                capture_output=True,
+                timeout=10,
+                check=False,
+            )
+            if res.returncode == 0 and res.stdout:
+                decoded = res.stdout[: 64 * 1024].decode("utf-8", errors="replace").strip()
+                if decoded:
+                    return decoded[:_MAX_EXTRACTED_CHARS]
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            LOG.debug("Extraction pdftotext impossible: %s", type(exc).__name__)
+
+    if parser_available:
+        return ""
 
     raw_chunks = re.findall(rb"\(([^()\\]{3,200})\)", pdf_bytes[: 512 * 1024])
     return " ".join(c.decode("latin-1", errors="ignore") for c in raw_chunks[:500])[

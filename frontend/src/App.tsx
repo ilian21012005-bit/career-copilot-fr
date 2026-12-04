@@ -3,9 +3,10 @@ import { AppShell } from "./components/AppShell";
 import { AuthGate } from "./components/AuthGate";
 import { GuideModal } from "./components/GuideModal";
 import { OfferDrawer } from "./components/OfferDrawer";
-import { LoadingSkeleton } from "./components/UiPrimitives";
+import { ErrorBoundary, LoadingSkeleton } from "./components/UiPrimitives";
 import {
   ApiError,
+  UNAUTHORIZED_EVENT,
   api,
   consumeBootstrapFragment,
   getStoredToken,
@@ -149,13 +150,25 @@ export function App() {
         }
       } catch (err) {
         if (active) {
-          setStoredToken("");
           setAuthenticated(false);
-          if (
-            err instanceof ApiError &&
-            (err.code === "invalid_bootstrap" || err.code === "stale_server")
-          ) {
-            setAuthError(err.message);
+          if (err instanceof ApiError) {
+            if (err.code === "invalid_bootstrap" || err.code === "stale_server") {
+              setStoredToken("");
+              setAuthError(err.message);
+            } else if (err.status === 401) {
+              setStoredToken("");
+              setAuthError(
+                "Session expirée ou clé d'accès modifiée — reconnecte-toi ou relance career-copilot start.",
+              );
+            } else {
+              setAuthError(
+                `Serveur local indisponible (HTTP ${err.status}) — recharge la page ou vérifie career-copilot start.`,
+              );
+            }
+          } else {
+            setAuthError(
+              "Impossible de joindre le serveur local Career Copilot — vérifie qu'il tourne puis recharge.",
+            );
           }
         }
       } finally {
@@ -167,6 +180,19 @@ export function App() {
       active = false;
     };
   }, [verifyAndLoadShell]);
+
+  useEffect(() => {
+    const onUnauthorized = () => {
+      setAuthenticated(false);
+      setStatus(null);
+      setDrawerOfferId(null);
+      setAuthError(
+        "Session expirée ou serveur redémarré avec une nouvelle clé — reconnecte-toi.",
+      );
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, onUnauthorized);
+  }, []);
 
   const handleSubmitToken = async (token: string) => {
     setAuthBusy(true);
@@ -263,31 +289,43 @@ export function App() {
           />
         ) : null}
         {tab === "prospecting" ? (
-          <Suspense fallback={<LoadingSkeleton rows={4} />}>
-            <ProspectingView
-              status={status}
-              onCreatedOffer={(newId) => {
-                handleRefreshAll();
-                setDrawerOfferId(newId);
-              }}
-              notify={notify}
-            />
-          </Suspense>
+          <ErrorBoundary key="prospecting">
+            <Suspense fallback={<LoadingSkeleton rows={4} />}>
+              <ProspectingView
+                status={status}
+                onCreatedOffer={(newId) => {
+                  handleRefreshAll();
+                  setDrawerOfferId(newId);
+                }}
+                notify={notify}
+              />
+            </Suspense>
+          </ErrorBoundary>
         ) : null}
         {tab === "board" ? (
-          <Suspense fallback={<LoadingSkeleton rows={4} />}>
-            <BoardView
-              refreshKey={refreshKey}
-              onOpenOffer={setDrawerOfferId}
-              onRefreshAll={handleRefreshAll}
-              notify={notify}
-            />
-          </Suspense>
+          <ErrorBoundary key="board">
+            <Suspense fallback={<LoadingSkeleton rows={4} />}>
+              <BoardView
+                status={status}
+                refreshKey={refreshKey}
+                onOpenOffer={setDrawerOfferId}
+                onRefreshAll={handleRefreshAll}
+                notify={notify}
+              />
+            </Suspense>
+          </ErrorBoundary>
         ) : null}
         {tab === "setup" ? (
-          <Suspense fallback={<LoadingSkeleton rows={4} />}>
-            <SetupView refreshKey={refreshKey} onRefreshAll={handleRefreshAll} notify={notify} />
-          </Suspense>
+          <ErrorBoundary key="setup">
+            <Suspense fallback={<LoadingSkeleton rows={4} />}>
+              <SetupView
+                refreshKey={refreshKey}
+                onRefreshAll={handleRefreshAll}
+                onPurged={() => setOffersTrack("")}
+                notify={notify}
+              />
+            </Suspense>
+          </ErrorBoundary>
         ) : null}
       </AppShell>
 

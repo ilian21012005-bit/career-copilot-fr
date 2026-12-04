@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import re
-import subprocess
-import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from career_copilot.api.daily_runner import (
+    build_subprocess_daily_runner as build_subprocess_daily_runner,
+)
 from career_copilot.api.kit_generator import (
     _slug,
     render_letter_pdf_for_offer,
@@ -59,66 +58,12 @@ from career_copilot.sources.catalog import (
 from career_copilot.sources.cv_parser import parse_cv_to_profile_draft
 from career_copilot.sources.importer import import_offer_from_url_or_text
 from career_copilot.sources.providers import labonneboite, lba_nonprofit, romeo, sirene
-from career_copilot.sources.rgpd import export_rgpd_archive, purge_rgpd_data
+from career_copilot.sources.rgpd import ActiveRunError, export_rgpd_archive, purge_rgpd_data
 from career_copilot.store import now_iso
 from career_copilot.store import offers as offers_store
 
 LOGGER = logging.getLogger(__name__)
 _SAFE_ID_RE = re.compile(r"[^A-Za-z0-9._-]+")
-
-
-def build_subprocess_daily_runner(
-    data_dir: Path,
-    *,
-    timeout_seconds: float = 900.0,
-) -> Callable[[int, bool], dict[str, Any]]:
-    """Create a bounded subprocess daily runner (cleanly killable on timeout)."""
-
-    def _runner(_run_id: int, auto_submit: bool) -> dict[str, Any]:
-        cmd = [
-            sys.executable,
-            "-m",
-            "career_copilot.cli",
-            "--data-dir",
-            str(data_dir),
-            "discover",
-            "--json",
-        ]
-        from career_copilot.runtime_settings import load_runtime_settings
-
-        if auto_submit or bool(load_runtime_settings(data_dir).get("radar_prepare_kits", False)):
-            cmd.append("--prepare-kits")
-        env = dict(os.environ)
-        env.setdefault("STANDALONE_CAREER_MODE", "1")
-        proc = subprocess.Popen(  # noqa: S603
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            env=env,
-        )
-        try:
-            stdout, stderr = proc.communicate(timeout=max(1.0, float(timeout_seconds)))
-        except subprocess.TimeoutExpired as exc:
-            proc.terminate()
-            try:
-                proc.wait(timeout=3.0)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=2.0)
-            raise TimeoutError("Cycle de découverte expiré") from exc
-        if proc.returncode != 0:
-            msg = (stderr or stdout or "").strip().splitlines()[-1:] or ["discover_failed"]
-            raise RuntimeError(msg[0][:300])
-        try:
-            parsed = json.loads((stdout or "").strip() or "{}")
-            if isinstance(parsed, dict):
-                return parsed
-        except ValueError:
-            pass
-        return {"summary": "Découverte terminée"}
-
-    return _runner
 
 
 def import_offer(service: CareerApiService, payload: OfferImportRequest) -> OfferImportResponse:
@@ -194,6 +139,7 @@ def _merge_spontaneous_sources(
             distance_km=int(zone.get("km") or 30) if zone else 30,
             naf_code=payload.naf_code,
             degree_level=payload.degree_level,
+            contract=payload.contract,
             limit=payload.limit,
         )
         for extra in lbb_rows:
@@ -244,6 +190,7 @@ def search_spontaneous(
         naf_code=payload.naf_code,
         pme_only=payload.pme_only,
         degree_level=payload.degree_level,
+        contract=payload.contract,
         limit=payload.limit,
     )
     zone = (
@@ -445,4 +392,9 @@ def rgpd_export(service: CareerApiService) -> RgpdExportResponse:
 
 def rgpd_purge(service: CareerApiService, _payload: RgpdPurgeRequest) -> RgpdPurgeResponse:
     """Erase local personal data after explicit confirmation (RGPD Art. 17)."""
-    return RgpdPurgeResponse(**purge_rgpd_data(service.handle, profile_path=service.profile_file))
+    try:
+        return RgpdPurgeResponse(
+            **purge_rgpd_data(service.handle, profile_path=service.profile_file)
+        )
+    except ActiveRunError as exc:
+        raise ApiServiceError(409, str(exc), code="run_already_active") from exc

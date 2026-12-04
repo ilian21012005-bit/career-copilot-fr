@@ -31,45 +31,47 @@ flowchart LR
 
 ## Démarrage rapide
 
-### 1. CLI locale (`uv`)
+### 1. Essayer ou lancer en local (`uv` recommandé, Python 3.12+)
 
 ```bash
+git clone https://github.com/ilian21012005-bit/career-copilot-fr.git
 cd career-copilot-fr
 uv sync
 
-# Appliquer les migrations SQLite WAL + FTS5
-uv run career-copilot --data-dir ./tmp-data migrate
-
-# Créer un profil fictif d'exemple (Alex Martin, mode 0600)
-uv run career-copilot --data-dir ./tmp-data init-example
-
-# Vérifier l'état local (WAL + schéma + profil)
-uv run career-copilot --data-dir ./tmp-data health
-```
-
-### 2. Mode démo instantané ou serveur API FastAPI
-
-```bash
-# Essayer immédiatement avec 8 offres fictives, un CV démo et 2 lettres PDF pré-générées
+# Option A — Essayer immédiatement (bac à sable fictif : 8 offres, 1 CV démo, 2 lettres PDF)
 uv run career-copilot demo
 
-# Ou lancer votre espace réel en 1 clic (radar continu + bascule auto de port + navigateur)
+# Option B — Lancer ton espace personnel en 1 commande (veille locale + bascule auto de port + navigateur)
 uv run career-copilot start
-
-# Ou démarrer explicitement le serveur HTTP sur 127.0.0.1:8765
-uv run career-copilot serve --open
-# Interface Web & OpenAPI disponibles uniquement sur http://127.0.0.1:8765
 ```
 
-### 3. Docker durci (standalone)
+> **Alternative PyPI** : `pip install career-copilot-fr` puis `career-copilot demo` ou `career-copilot start`.  
+> **Aperçu miniature PNG des CV/lettres (optionnel)** : installer `poppler-utils` (`pdftoppm`), sinon le téléchargement et la lecture PDF fonctionnent normalement.
+
+### 2. Docker durci (standalone)
 
 ```bash
 docker compose -f docker-compose.yml config
 docker compose -f docker-compose.yml up -d
 curl -fsS http://127.0.0.1:8765/healthz
+
+# Récupérer la clé d'accès locale générée au 1er démarrage pour ouvrir http://127.0.0.1:8765
+docker compose -f docker-compose.yml exec career-copilot cat /data/career-copilot-token
 ```
 
-Conteneur non-root (`10001:10001`), système de fichiers `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true` et publication strictement limitée à `127.0.0.1:8765`.
+Conteneur non-root (`10001:10001`), système de fichiers `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true` et publication strictement limitée à `127.0.0.1:8765`. Tu peux aussi fixer ta propre clé (`>= 32` caractères) via `CAREER_COPILOT_TOKEN` dans `docker-compose.yml`.
+
+### 3. Commandes CLI avancées (optionnel)
+
+```bash
+# Initialiser manuellement un dossier de données + profil fictif (mode 0600) et contrôler sa santé
+uv run career-copilot --data-dir ./tmp-data migrate
+uv run career-copilot --data-dir ./tmp-data init-example
+uv run career-copilot --data-dir ./tmp-data health
+
+# Démarrer explicitement le serveur HTTP sur 127.0.0.1:8765 sans bascule auto de port
+uv run career-copilot serve --open
+```
 
 ## Architecture confidentialité & sécurité
 
@@ -86,7 +88,8 @@ uv run ruff format --check src tests scripts
 uv run ruff check src tests scripts
 uv run ty check src
 DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run pytest -q
-python3 scripts/verify_oss_export.py --source .
+node --test tests/test_extension_dom.mjs
+DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run python scripts/verify_oss_export.py --source .
 ```
 
 ## Modes d'utilisation & Journée type

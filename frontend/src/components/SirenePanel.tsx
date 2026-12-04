@@ -2,53 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Building2, Copy, ExternalLink, FilePlus2 } from "lucide-react";
 import { api } from "../lib/api";
 import type { CitySuggestion, SpontaneousCompany } from "../lib/types";
+import { buildSpontaneousContactScript, PRESET_PROSPECT_DEFAULTS } from "./offerFormat";
 import { Badge, Button, EmptyState, ErrorBanner } from "./UiPrimitives";
-
-const PRESET_PROSPECT_DEFAULTS: Record<
-  string,
-  { initial: string; chips: { label: string; query: string }[] }
-> = {
-  business_marketing: {
-    initial: "marketing communication",
-    chips: [
-      { label: "Marketing & Com", query: "marketing communication" },
-      { label: "Commerce & Vente", query: "commerce vente" },
-      { label: "Conseil & Gestion", query: "conseil gestion finance" },
-    ],
-  },
-  engineering_industry: {
-    initial: "ingénierie industrie",
-    chips: [
-      { label: "Ingénierie & R&D", query: "ingénierie industrie" },
-      { label: "Électronique & Embarqué", query: "électronique automatisme" },
-      { label: "Logistique & Supply", query: "logistique supply chain" },
-    ],
-  },
-  student_job_only: {
-    initial: "commerce accueil",
-    chips: [
-      { label: "Commerce & Retail", query: "commerce vente" },
-      { label: "Librairie & Culture", query: "librairie culture" },
-      { label: "Restauration & Accueil", query: "restauration accueil" },
-    ],
-  },
-  software_data: {
-    initial: "développement logiciel",
-    chips: [
-      { label: "Développement & Web", query: "développement logiciel" },
-      { label: "Data & IA", query: "data intelligence artificielle" },
-      { label: "Informatique & Cloud", query: "informatique" },
-    ],
-  },
-  it_infra_cyber: {
-    initial: "informatique",
-    chips: [
-      { label: "Informatique & Cyber", query: "informatique" },
-      { label: "Réseaux & Support", query: "support informatique" },
-      { label: "Commerce & Retail", query: "commerce vente" },
-    ],
-  },
-};
 
 export function SirenePanel({
   defaultCity = "Paris",
@@ -70,6 +25,8 @@ export function SirenePanel({
   const [city, setCity] = useState(defaultCity);
   const [cityTouched, setCityTouched] = useState(false);
   const [targetContract, setTargetContract] = useState(defaultContract);
+  const [contractTouched, setContractTouched] = useState(false);
+  const [searchedContract, setSearchedContract] = useState(defaultContract);
   const [pmeOnly, setPmeOnly] = useState(defaultContract === "alternance");
   const [degreeLevel, setDegreeLevel] = useState<"bac3_5" | "bac2" | "cap_bac">("bac3_5");
   const [creatingKey, setCreatingKey] = useState("");
@@ -93,11 +50,11 @@ export function SirenePanel({
   }, [defaultCity, cityTouched]);
 
   useEffect(() => {
-    setTargetContract(defaultContract);
-    if (defaultContract === "alternance") {
-      setPmeOnly(true);
+    if (!contractTouched) {
+      setTargetContract(defaultContract);
+      if (defaultContract === "alternance") setPmeOnly(true);
     }
-  }, [defaultContract]);
+  }, [defaultContract, contractTouched]);
 
   const handleCreateSpontaneous = async (c: SpontaneousCompany) => {
     const key = `${c.source}-${c.siret || c.name}`;
@@ -143,7 +100,10 @@ export function SirenePanel({
   };
 
   const handleCopyScript = async (c: SpontaneousCompany) => {
-    const text = c.contact_script || `Bonjour, je souhaite candidater chez ${c.name}.`;
+    const text =
+      c.contact_script && targetContract === searchedContract
+        ? c.contact_script
+        : buildSpontaneousContactScript(c, targetContract);
     try {
       await navigator.clipboard.writeText(text);
       notify?.(`Script d'accroche copié pour ${c.name}.`, "success");
@@ -179,9 +139,11 @@ export function SirenePanel({
         include_lba: targetContract === "alternance",
         pme_only: pmeOnly,
         degree_level: degreeLevel,
+        contract: targetContract as "stage" | "alternance" | "job_etudiant",
         limit: 15,
       });
       setCompanies(res.items);
+      setSearchedContract(targetContract);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Erreur lors de la recherche d'entreprises.");
     } finally {
@@ -274,7 +236,10 @@ export function SirenePanel({
             <select
               id="sirene-contract"
               value={targetContract}
-              onChange={(e) => setTargetContract(e.target.value)}
+              onChange={(e) => {
+                setContractTouched(true);
+                setTargetContract(e.target.value);
+              }}
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             >
               <option value="stage">Stage</option>

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { OfferSummary } from "../lib/types";
 import { formatRelativeAge, formatShortContract } from "./offerFormat";
@@ -32,6 +33,11 @@ export function OfferListRow({
   showContract: boolean;
   onSelect: () => void;
 }) {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (selected) btnRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selected]);
+
   const signal = rowSignal(offer);
   const contractLabel = showContract ? formatShortContract(offer.contract) : "";
   const isOutOfZone = offer.location_status === "out_zone";
@@ -45,6 +51,7 @@ export function OfferListRow({
   return (
     <li>
       <button
+        ref={btnRef}
         type="button"
         onClick={onSelect}
         aria-current={selected ? "true" : undefined}

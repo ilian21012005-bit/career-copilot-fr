@@ -27,6 +27,9 @@ export function OffersToolbar({
   shortlistCount,
   totalBase,
   totalFiltered,
+  shownCount = totalFiltered,
+  offset = 0,
+  allowedTracks,
   showPriorityHint,
   minScoreThreshold,
   hasActiveFilter,
@@ -48,12 +51,21 @@ export function OffersToolbar({
   shortlistCount: number;
   totalBase: number;
   totalFiltered: number;
+  shownCount?: number;
+  offset?: number;
+  allowedTracks?: string[];
   showPriorityHint: boolean;
   minScoreThreshold: number;
   hasActiveFilter: boolean;
   onResetFilters: () => void;
   onOpenImport: () => void;
 }) {
+  const visibleTrackTabs =
+    allowedTracks && allowedTracks.length > 0
+      ? TRACK_TABS.filter(
+          (t) => t.id === "" || allowedTracks.includes(t.id) || trackFilter === t.id,
+        )
+      : TRACK_TABS;
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -76,6 +88,7 @@ export function OffersToolbar({
               <button
                 key={item.id}
                 type="button"
+                aria-pressed={scope === item.id}
                 onClick={() => onScopeChange(item.id)}
                 className={`rounded px-2.5 py-1 font-medium cursor-pointer tabular-nums ${
                   scope === item.id
@@ -111,10 +124,11 @@ export function OffersToolbar({
         </div>
 
         <div className="inline-flex flex-wrap rounded border border-hairline bg-canvas p-0.5 text-xs">
-          {TRACK_TABS.map((t) => (
+          {visibleTrackTabs.map((t) => (
             <button
               key={t.id || "all"}
               type="button"
+              aria-pressed={trackFilter === t.id}
               onClick={() => onTrackChange(t.id)}
               className={`rounded px-2.5 py-1 font-medium cursor-pointer ${
                 trackFilter === t.id
@@ -157,8 +171,20 @@ export function OffersToolbar({
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-ink-secondary">
         <p className="tabular-nums">
-          <span className="font-medium text-ink">{totalFiltered}</span> affichée(s) sur{" "}
-          <span className="font-medium text-ink">{totalBase}</span> en base
+          {totalFiltered > shownCount && shownCount > 0 ? (
+            <>
+              Affichage{" "}
+              <span className="font-medium text-ink">
+                {offset + 1}–{Math.min(offset + shownCount, totalFiltered)}
+              </span>{" "}
+              sur <span className="font-medium text-ink">{totalFiltered}</span> ({totalBase} en base)
+            </>
+          ) : (
+            <>
+              <span className="font-medium text-ink">{totalFiltered}</span> sur{" "}
+              <span className="font-medium text-ink">{totalBase}</span> en base
+            </>
+          )}
           {showPriorityHint
             ? ` · aucune offre ≥ ${minScoreThreshold} dans ta zone (tout est affiché ci-dessous)`
             : ""}

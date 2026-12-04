@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { FollowupsSidebar } from "../components/FollowupsSidebar";
 import { ManualApplicationModal } from "../components/ManualApplicationModal";
+import { defaultContractFor } from "../components/offerFormat";
 import {
   Button,
   EmptyState,
@@ -10,7 +11,13 @@ import {
   StatusBadge,
 } from "../components/UiPrimitives";
 import { api } from "../lib/api";
-import type { AnalyticsResponse, ApplicationSummary, FollowupCandidate, NotifyFn } from "../lib/types";
+import type {
+  AnalyticsResponse,
+  ApplicationSummary,
+  FollowupCandidate,
+  NotifyFn,
+  StatusResponse,
+} from "../lib/types";
 
 type BoardFilterKey = "all" | "interview" | "replied" | "pending" | "rejected";
 
@@ -32,16 +39,19 @@ function formatChannelLabel(raw: string): string {
 }
 
 export function BoardView({
+  status,
   refreshKey,
   onOpenOffer,
   onRefreshAll,
   notify,
 }: {
+  status?: StatusResponse | null;
   refreshKey: number;
   onOpenOffer: (id: string) => void;
   onRefreshAll: () => void;
   notify: NotifyFn;
 }) {
+  const defaultContract = defaultContractFor(status?.contracts);
   const [applications, setApplications] = useState<ApplicationSummary[]>([]);
   const [totalApplications, setTotalApplications] = useState(0);
   const [appsLimit, setAppsLimit] = useState(200);
@@ -381,6 +391,7 @@ export function BoardView({
 
       <ManualApplicationModal
         open={manualOpen}
+        defaultContract={defaultContract}
         onClose={() => setManualOpen(false)}
         onSaved={onRefreshAll}
         notify={notify}

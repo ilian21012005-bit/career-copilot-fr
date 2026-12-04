@@ -16,17 +16,23 @@ from career_copilot.store import offers as offers_store
 
 LOG = logging.getLogger("career_copilot.sources.rgpd")
 
+
+class ActiveRunError(RuntimeError):
+    """Raised when an RGPD purge is requested while a background run is still active."""
+
+
 _PURGE_FILES: tuple[str, ...] = (
-    PRIMARY_DB_NAME,
     f"{PRIMARY_DB_NAME}-wal",
     f"{PRIMARY_DB_NAME}-shm",
-    LEGACY_DB_NAME,
+    PRIMARY_DB_NAME,
     f"{LEGACY_DB_NAME}-wal",
     f"{LEGACY_DB_NAME}-shm",
+    LEGACY_DB_NAME,
     "ai_cache.json",
     "ai_usage.json",
     "ai-models-cache.json",
     "last-run.json",
+    "hellowork/last-run.json",
     "daemon-state.json",
     "daemon.lock",
     "runtime-settings.json",
@@ -68,12 +74,28 @@ def export_rgpd_archive(
     }
 
 
+def _ensure_no_active_run(handle: DatabaseHandle) -> None:
+    if not handle.db_path.is_file() or handle.db_path.is_symlink():
+        return
+    try:
+        with handle.db() as conn:
+            active = conn.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
+    except (OSError, sqlite3.Error):
+        return
+    if active is not None:
+        raise ActiveRunError(
+            "Un cycle de collecte ou de synchronisation est en cours. "
+            "Attends sa fin avant d'effacer tes données."
+        )
+
+
 def purge_rgpd_data(
     handle: DatabaseHandle,
     *,
     profile_path: Path | None = None,
 ) -> dict[str, Any]:
     """Delete local personal data on explicit user request (RGPD Art. 17 right to erasure)."""
+    _ensure_no_active_run(handle)
     target_dir = handle.data_dir
     prof_path = profile_path or (target_dir / PROFILE_FILENAME)
     removed: list[str] = []
@@ -82,13 +104,23 @@ def purge_rgpd_data(
         prof_path.unlink(missing_ok=True)
         removed.append(prof_path.name)
 
+    resolved_root = target_dir.resolve()
     for fname in _PURGE_FILES:
         fpath = target_dir / fname
+        if any(
+            (target_dir / Path(*Path(fname).parts[:i])).is_symlink()
+            for i in range(1, len(Path(fname).parts) + 1)
+        ):
+            continue
         if fpath.is_file() and not fpath.is_symlink():
+            try:
+                if not fpath.resolve().is_relative_to(resolved_root):
+                    continue
+            except OSError:
+                continue
             fpath.unlink(missing_ok=True)
             removed.append(fname)
 
-    resolved_root = target_dir.resolve()
     for sub in _PURGE_DIRS:
         sdir = target_dir / sub
         if any(
@@ -106,6 +138,6 @@ def purge_rgpd_data(
             removed.append(sub)
 
     reload_profile(prof_path)
-    handle.init_done.clear()
+    handle.reset()
     handle.init()
     return {"ok": True, "removed": removed}

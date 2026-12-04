@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 
 from career_copilot.db.migrations import open_wal_connection, run_migrations
+from career_copilot.fs_privacy import protect_private_file
 
 STATUSES: tuple[str, ...] = (
     "new",
@@ -112,6 +113,11 @@ class DatabaseHandle:
             raise
         finally:
             conn.close()
+            if self.connect_fn is None:
+                for suffix in ("-wal", "-shm"):
+                    sidecar = Path(f"{self.db_path}{suffix}")
+                    if sidecar.exists() and not sidecar.is_symlink():
+                        protect_private_file(sidecar, trusted_root=self.db_path.parent)
 
     @contextmanager
     def session(self, conn: sqlite3.Connection | None = None) -> Generator[sqlite3.Connection]:
@@ -121,6 +127,11 @@ class DatabaseHandle:
             return
         with self.db() as owned:
             yield owned
+
+    def reset(self) -> None:
+        """Clear migration cache safely under lock (used after RGPD database erasure)."""
+        with self._init_lock:
+            self.init_done.clear()
 
     def init(self) -> None:
         """Apply versioned schema migrations once per (resolved_path, inode)."""

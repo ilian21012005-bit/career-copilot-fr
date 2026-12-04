@@ -40,6 +40,7 @@ _MANIFEST_FILENAME = "manifest.json"
 _MAX_CV_PDF_BYTES = 5 * 1024 * 1024
 _MAX_CV_PDF_PAGES = 15
 _MIN_READABLE_CHARS = 120
+MIN_READABLE_CV_CHARS = _MIN_READABLE_CHARS
 _MAX_SAVED_TEXT_CHARS = 8_000
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
@@ -118,12 +119,22 @@ def _inspect_pdf_bytes(pdf_bytes: bytes) -> tuple[int, str]:
     pypdf_err = getattr(getattr(pypdf, "errors", None), "PyPdfError", RuntimeError)
     try:
         reader = pypdf.PdfReader(io.BytesIO(pdf_bytes))
-    except (pypdf_err, OSError, RuntimeError, TypeError, ValueError, KeyError, IndexError) as exc:
+        is_encrypted = bool(getattr(reader, "is_encrypted", False))
+        pages = 0 if is_encrypted else len(reader.pages)
+    except (
+        pypdf_err,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+        KeyError,
+        IndexError,
+        AttributeError,
+    ) as exc:
         raise ValueError("PDF illisible ou corrompu.") from exc
 
-    if getattr(reader, "is_encrypted", False):
+    if is_encrypted:
         raise ValueError("Les PDF chiffrés par mot de passe ne sont pas acceptés.")
-    pages = len(reader.pages)
     if pages < 1 or pages > _MAX_CV_PDF_PAGES:
         raise ValueError(f"Nombre de pages invalide ({pages}, maximum {_MAX_CV_PDF_PAGES}).")
 
@@ -180,6 +191,9 @@ def _auto_fill_missing_profile_fields(
                         "insee": str(matched.get("insee") or ""),
                     }
                 ]
+        # Never mark a blank profile as configured with fallback IT preset or Paris/Lyon/Bordeaux zones
+        if "zones" not in patch or "preset" not in patch:
+            return False
     if not patch:
         return False
     save_profile_payload(patch, path=profile_path)
@@ -367,12 +381,15 @@ def render_uploaded_cv_preview_png(data_dir: Path, category: str) -> tuple[bytes
     pdftoppm_bin = shutil.which("pdftoppm")
     if not pdftoppm_bin:
         return None
-    res = subprocess.run(  # noqa: S603
-        [pdftoppm_bin, "-png", "-r", "130", "-f", "1", "-l", "1", str(pdf_path)],
-        capture_output=True,
-        timeout=10,
-        check=False,
-    )
+    try:
+        res = subprocess.run(  # noqa: S603
+            [pdftoppm_bin, "-png", "-r", "130", "-f", "1", "-l", "1", str(pdf_path)],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
     if res.returncode != 0 or not res.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
         return None
     manifest = _read_manifest(data_dir)
@@ -383,6 +400,7 @@ def render_uploaded_cv_preview_png(data_dir: Path, category: str) -> tuple[bytes
 __all__ = [
     "CV_CATEGORIES",
     "CV_CATEGORY_LABELS",
+    "MIN_READABLE_CV_CHARS",
     "delete_uploaded_cv",
     "get_uploaded_cv_bytes",
     "list_uploaded_cvs",

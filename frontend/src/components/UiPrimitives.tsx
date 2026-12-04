@@ -1,4 +1,4 @@
-import { useEffect, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { Component, useEffect, useRef, type ButtonHTMLAttributes, type ErrorInfo, type ReactNode } from "react";
 import { AlertCircle, RefreshCw, X } from "lucide-react";
 
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
@@ -146,6 +146,87 @@ export function ErrorBanner({
   );
 }
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function useFocusTrap(
+  active: boolean,
+  containerRef: React.RefObject<HTMLElement | null>,
+  onEscape: () => void,
+) {
+  const onEscapeRef = useRef(onEscape);
+  onEscapeRef.current = onEscape;
+
+  useEffect(() => {
+    if (!active) return;
+    const prevFocused = document.activeElement as HTMLElement | null;
+    const el = containerRef.current;
+    const focusables = el ? Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) : [];
+    focusables[0]?.focus();
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") {
+        onEscapeRef.current();
+        return;
+      }
+      if (ev.key !== "Tab" || !el) return;
+      const items = Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (items.length === 0) return;
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (ev.shiftKey && document.activeElement === first) {
+        ev.preventDefault();
+        last.focus();
+      } else if (!ev.shiftKey && document.activeElement === last) {
+        ev.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      prevFocused?.focus?.();
+    };
+  }, [active, containerRef]);
+}
+
+export class ErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean }
+> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo): void {
+    // Error handled gracefully by reload fallback UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          role="alert"
+          className="rounded-md border border-err/40 bg-surface p-6 text-center space-y-3"
+        >
+          <p className="font-editorial text-lg font-medium text-ink">
+            L&apos;interface vient peut-être d&apos;être mise à jour
+          </p>
+          <p className="text-sm text-ink-secondary">
+            Recharge la page pour charger la dernière version de cette vue.
+          </p>
+          <Button variant="primary" size="sm" onClick={() => window.location.reload()}>
+            <RefreshCw className="h-3.5 w-3.5" />
+            Recharger la page
+          </Button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export function ModalShell({
   open,
   title,
@@ -157,14 +238,8 @@ export function ModalShell({
   onClose: () => void;
   children: ReactNode;
 }) {
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(open, dialogRef, onClose);
 
   if (!open) return null;
 
@@ -175,7 +250,10 @@ export function ModalShell({
       aria-modal="true"
       aria-label={title}
     >
-      <div className="w-full max-w-lg rounded-md border border-hairline bg-surface p-5 shadow-lg">
+      <div
+        ref={dialogRef}
+        className="w-full max-w-lg rounded-md border border-hairline bg-surface p-5 shadow-lg"
+      >
         <div className="mb-4 flex items-center justify-between border-b border-hairline pb-3">
           <h2 className="font-editorial text-xl font-medium text-ink">{title}</h2>
           <Button variant="ghost" size="sm" onClick={onClose} aria-label="Fermer">

@@ -30,13 +30,16 @@ type SetupTabKey = "profile" | "advanced";
 export function SetupView({
   refreshKey,
   onRefreshAll,
+  onPurged,
   notify,
 }: {
   refreshKey: number;
   onRefreshAll: () => void;
+  onPurged?: () => void;
   notify: NotifyFn;
 }) {
   const [setupTab, setSetupTab] = useState<SetupTabKey>("profile");
+  const [purgeVersion, setPurgeVersion] = useState(0);
   const [setup, setSetup] = useState<SetupStatusResponse | null>(null);
   const [sources, setSources] = useState<SourcePluginStatus[]>([]);
   const [aiState, setAiState] = useState<AiStatusResponse | null>(null);
@@ -101,9 +104,11 @@ export function SetupView({
   }, []);
 
   const forceReloadAll = useCallback(() => {
+    setPurgeVersion((v) => v + 1);
+    onPurged?.();
     void loadSetup(true);
     onRefreshAll();
-  }, [loadSetup, onRefreshAll]);
+  }, [loadSetup, onPurged, onRefreshAll]);
 
   useEffect(() => {
     void loadSetup();
@@ -120,7 +125,7 @@ export function SetupView({
       const nextPreset = onlyJob
         ? "student_job_only"
         : prev.preset === "student_job_only"
-          ? "it_infra_cyber"
+          ? ""
           : prev.preset;
       return { ...prev, contracts: nextContracts, preset: nextPreset };
     });
@@ -291,6 +296,7 @@ export function SetupView({
             jobProfile={draft.jobProfile}
             onChangeJobProfile={(v) => setField("jobProfile", v)}
             showJobProfile={wantsJob}
+            showStageDates={wantsStage || wantsAlternance}
           />
         </div>
       ) : null}
@@ -298,8 +304,8 @@ export function SetupView({
       {setupTab === "advanced" ? (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="space-y-6 lg:col-span-2">
-            <RuntimeSettingsCard onSaved={onRefreshAll} notify={notify} />
-            <AtsBoardsCard onSaved={onRefreshAll} notify={notify} />
+            <RuntimeSettingsCard key={`rt-${purgeVersion}`} onSaved={onRefreshAll} notify={notify} />
+            <AtsBoardsCard key={`ats-${purgeVersion}`} onSaved={onRefreshAll} notify={notify} />
           </div>
           <div className="space-y-5">
             <SourcesAndAiCard sources={sources} aiState={aiState} />

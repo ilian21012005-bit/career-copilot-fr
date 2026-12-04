@@ -13,11 +13,13 @@ const CHANNEL_OPTIONS = [
 
 export function ManualApplicationModal({
   open,
+  defaultContract = "stage",
   onClose,
   onSaved,
   notify,
 }: {
   open: boolean;
+  defaultContract?: string;
   onClose: () => void;
   onSaved: () => void;
   notify: NotifyFn;
@@ -25,20 +27,23 @@ export function ManualApplicationModal({
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
-  const [contract, setContract] = useState("stage");
+  const [contract, setContract] = useState(defaultContract);
   const [channel, setChannel] = useState(CHANNEL_OPTIONS[0]);
   const [note, setNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (open) return;
+    if (open) {
+      setContract(defaultContract);
+      return;
+    }
     setUrl("");
     setTitle("");
     setCompany("");
-    setContract("stage");
+    setContract(defaultContract);
     setChannel(CHANNEL_OPTIONS[0]);
     setNote("");
-  }, [open]);
+  }, [open, defaultContract]);
 
   const canSubmit = Boolean(url.trim() || (title.trim() && company.trim()));
 

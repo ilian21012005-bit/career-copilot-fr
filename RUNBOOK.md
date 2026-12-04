@@ -67,9 +67,14 @@ Cette commande exécute `PRAGMA wal_checkpoint(TRUNCATE)` sur SQLite avant copie
 docker compose -f docker-compose.yml config
 docker compose -f docker-compose.yml up -d
 curl -fsS http://127.0.0.1:8765/healthz
+
+# Lire la clé d'accès locale (générée au 1er démarrage) pour se connecter sur http://127.0.0.1:8765
+docker compose -f docker-compose.yml exec career-copilot cat /data/career-copilot-token
 ```
 
-Invariants Docker à ne jamais relâcher : publication `127.0.0.1:8765:8765`, utilisateur non-root `10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`.
+Invariants Docker à ne jamais relâcher : publication `127.0.0.1:8765:8765`, utilisateur non-root `10001`, `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`. Tu peux également définir explicitement `CAREER_COPILOT_TOKEN` (`>= 32` caractères) dans `docker-compose.yml`.
+
+> **Note locale (hors Docker)** : installer `poppler-utils` (`pdftoppm`) est optionnel pour activer les aperçus PNG des CV et lettres PDF (déjà inclus dans le `Dockerfile`).
 
 ## 5. Sauvegarde et restauration
 

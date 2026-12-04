@@ -321,6 +321,12 @@ export function OfferLetterTab({
             ) : null}
           </div>
         </div>
+        {aiEnabled && activeSlot && !activeSlot.text_readable ? (
+          <p className="rounded border border-warn/40 bg-surface px-2.5 py-1.5 text-xs text-warn">
+            CV scanné (image seule, sans texte lisible) : la rédaction IA s&apos;appuiera uniquement
+            sur les informations de ton profil.
+          </p>
+        ) : null}
 
         {aiWarnings.length > 0 ? (
           <div className="rounded border border-hairline bg-surface p-2 text-xs text-warn space-y-0.5">

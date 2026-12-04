@@ -124,12 +124,14 @@ export function DocumentPrefsSection({
   jobProfile,
   onChangeJobProfile,
   showJobProfile = false,
+  showStageDates = true,
 }: {
   docPrefs: DocumentPrefsDraft;
   onChangeDocPrefs: (next: DocumentPrefsDraft) => void;
   jobProfile: JobProfileDraft;
   onChangeJobProfile: (next: JobProfileDraft) => void;
   showJobProfile?: boolean;
+  showStageDates?: boolean;
 }) {
   return (
     <details className="rounded-md border border-hairline bg-surface p-5">
@@ -164,7 +166,11 @@ export function DocumentPrefsSection({
                 onChange={(e) => onChangeDocPrefs({ ...docPrefs, letter_start_mode: e.target.value })}
                 className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
               >
-                <option value="dates">Selon mes dates de convention / début</option>
+                <option value="dates">
+                  {showStageDates
+                    ? "Selon mes dates de convention / début"
+                    : "Selon mes disponibilités renseignées"}
+                </option>
                 <option value="immediate">Disponible immédiatement</option>
                 <option value="flexible">Flexible selon votre calendrier</option>
               </select>
@@ -179,7 +185,11 @@ export function DocumentPrefsSection({
               type="text"
               value={docPrefs.letter_closing_note}
               onChange={(e) => onChangeDocPrefs({ ...docPrefs, letter_closing_note: e.target.value })}
-              placeholder="Ex : Éligible à l'aide apprentissage PME ou disponible pour un essai."
+              placeholder={
+                showStageDates
+                  ? "Ex : Éligible à l'aide apprentissage PME ou disponible pour un essai."
+                  : "Ex : Disponible soirs, week-ends et vacances scolaires, mobile à proximité."
+              }
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             />
           </div>

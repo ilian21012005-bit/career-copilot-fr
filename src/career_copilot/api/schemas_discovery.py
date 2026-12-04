@@ -74,6 +74,7 @@ class SpontaneousSearchRequest(BaseModel):
     include_lbb: bool = True
     pme_only: bool = False
     degree_level: Literal["bac3_5", "bac2", "cap_bac"] = "bac3_5"
+    contract: Literal["stage", "alternance", "job_etudiant"] = "alternance"
     limit: int = Field(default=15, ge=1, le=25)
 
 

@@ -3,23 +3,11 @@ import { ChevronDown } from "lucide-react";
 import { ImportOfferModal } from "../components/ImportOfferModal";
 import { OfferDetailPanel } from "../components/OfferDetailPanel";
 import { OfferListFooter, OfferListRow } from "../components/OfferListRow";
-import {
-  type OfferScopeKey,
-  type OfferSortKey,
-  OffersToolbar,
-} from "../components/OffersToolbar";
-import { externalOfferUrl } from "../components/offerFormat";
+import { type OfferScopeKey, type OfferSortKey, OffersToolbar } from "../components/OffersToolbar";
+import { defaultContractFor, externalOfferUrl } from "../components/offerFormat";
 import { Button, EmptyState, ErrorBanner, LoadingSkeleton } from "../components/UiPrimitives";
 import { api } from "../lib/api";
-import type {
-  BookmarkletDraft,
-  NavTab,
-  NotifyFn,
-  OfferDetail,
-  OfferStatus,
-  OfferSummary,
-  StatusResponse,
-} from "../lib/types";
+import type { BookmarkletDraft, NavTab, NotifyFn, OfferDetail, OfferStatus, OfferSummary, StatusResponse } from "../lib/types";
 
 const PAGE_SIZE = 50;
 
@@ -73,16 +61,9 @@ export function OffersView({
   const pendingSelectIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    api
-      .getSetup()
-      .then((res) => {
-        if (typeof res.min_score === "number" && res.min_score > 0) {
-          setMinScoreThreshold(res.min_score);
-        }
-      })
-      .catch(() => {
-        // fallback 50
-      });
+    api.getSetup().then((res) => {
+      if (typeof res.min_score === "number" && res.min_score > 0) setMinScoreThreshold(res.min_score);
+    }).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -95,37 +76,44 @@ export function OffersView({
     return () => mq.removeEventListener("change", sync);
   }, []);
 
-  const fetchOffers = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const res = await api.listOffers({
-        q: query.trim() || undefined,
-        track: trackFilter || undefined,
-        zone: zoneFilter || undefined,
-        status: SCOPE_STATUS[scope],
-        sort: sortBy,
-        limit: PAGE_SIZE,
-        offset,
-      });
-      if (res.items.length === 0 && offset > 0 && res.total > 0) {
-        const lastOffset = Math.max(0, Math.floor((res.total - 1) / PAGE_SIZE) * PAGE_SIZE);
-        setOffset(lastOffset);
-        return;
+  const fetchOffers = useCallback(
+    async (signal?: AbortSignal) => {
+      setLoading(true);
+      setError("");
+      try {
+        const res = await api.listOffers(
+          {
+            q: query.trim() || undefined,
+            track: trackFilter || undefined,
+            zone: zoneFilter || undefined,
+            status: SCOPE_STATUS[scope],
+            sort: sortBy,
+            limit: PAGE_SIZE,
+            offset,
+          },
+          signal,
+        );
+        if (signal?.aborted) return;
+        if (res.items.length === 0 && offset > 0 && res.total > 0) {
+          setOffset(Math.max(0, Math.floor((res.total - 1) / PAGE_SIZE) * PAGE_SIZE));
+          return;
+        }
+        setOffers(res.items);
+        setTotal(res.total);
+        const preferred = pendingSelectIdRef.current;
+        if (preferred && res.items.some((i) => i.id === preferred)) {
+          pendingSelectIdRef.current = null;
+          setSelectedId(preferred);
+        }
+      } catch (err) {
+        if (signal?.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        setError(err instanceof Error ? err.message : "Erreur de chargement des offres.");
+      } finally {
+        if (!signal?.aborted) setLoading(false);
       }
-      setOffers(res.items);
-      setTotal(res.total);
-      const preferred = pendingSelectIdRef.current;
-      if (preferred && res.items.some((i) => i.id === preferred)) {
-        pendingSelectIdRef.current = null;
-        setSelectedId(preferred);
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur de chargement des offres.");
-    } finally {
-      setLoading(false);
-    }
-  }, [query, trackFilter, zoneFilter, scope, sortBy, offset]);
+    },
+    [query, trackFilter, zoneFilter, scope, sortBy, offset],
+  );
 
   useEffect(() => {
     setOffset(0);
@@ -136,7 +124,9 @@ export function OffersView({
   }, [pendingImportDraft]);
 
   useEffect(() => {
-    void fetchOffers();
+    const ctrl = new AbortController();
+    void fetchOffers(ctrl.signal);
+    return () => ctrl.abort();
   }, [fetchOffers, refreshKey]);
 
   const splitActive = scope === "inbox" && sortBy === "priority" && !query.trim() && !zoneFilter;
@@ -289,35 +279,23 @@ export function OffersView({
     <div className="space-y-3">
       <OffersToolbar
         scope={scope}
-        onScopeChange={(s) => {
-          setScope(s);
-          setOffset(0);
-        }}
+        onScopeChange={(s) => { setScope(s); setOffset(0); }}
         sortBy={sortBy}
-        onSortChange={(s) => {
-          setSortBy(s);
-          setOffset(0);
-        }}
+        onSortChange={(s) => { setSortBy(s); setOffset(0); }}
         query={query}
-        onQueryChange={(q) => {
-          setQuery(q);
-          setOffset(0);
-        }}
+        onQueryChange={(q) => { setQuery(q); setOffset(0); }}
         trackFilter={trackFilter}
-        onTrackChange={(t) => {
-          onTrackFilterChange(t);
-          setOffset(0);
-        }}
+        onTrackChange={(t) => { onTrackFilterChange(t); setOffset(0); }}
         zoneFilter={zoneFilter}
-        onZoneChange={(z) => {
-          setZoneFilter(z);
-          setOffset(0);
-        }}
+        onZoneChange={(z) => { setZoneFilter(z); setOffset(0); }}
         zoneOptions={zoneOptions}
         inboxCount={inboxCount}
         shortlistCount={shortlistCount}
         totalBase={totalBase}
         totalFiltered={total}
+        shownCount={offers.length}
+        offset={offset}
+        allowedTracks={status?.contracts}
         showPriorityHint={splitActive && priorityOffers.length === 0 && offers.length > 0}
         minScoreThreshold={minScoreThreshold}
         hasActiveFilter={hasActiveFilter}
@@ -420,6 +398,7 @@ export function OffersView({
       <ImportOfferModal
         open={importOpen}
         initialDraft={pendingImportDraft}
+        defaultContract={defaultContractFor(status?.contracts)}
         onClose={() => {
           setImportOpen(false);
           onClearImportDraft?.();

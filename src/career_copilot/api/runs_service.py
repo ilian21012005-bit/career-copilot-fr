@@ -5,6 +5,7 @@ from __future__ import annotations
 import concurrent.futures
 import logging
 import sqlite3
+import subprocess
 import threading
 import time
 from collections.abc import Callable
@@ -70,6 +71,59 @@ def _row_to_run_detail(row: sqlite3.Row) -> RunDetailResponse:
         error_code=str(row["error_code"] or ""),
         synced_messages=int(row["synced_messages"] or 0),
     )
+
+
+class SubprocessTracker:
+    """Thread-safe registry of active run subprocesses cleanly terminated on shutdown."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._procs: set[subprocess.Popen[str]] = set()
+
+    def register(self, proc: subprocess.Popen[str]) -> None:
+        with self._lock:
+            self._procs.add(proc)
+
+    def unregister(self, proc: subprocess.Popen[str]) -> None:
+        with self._lock:
+            self._procs.discard(proc)
+
+    def terminate_all(self, *, grace_seconds: float = 2.0) -> None:
+        with self._lock:
+            procs = list(self._procs)
+        for proc in procs:
+            if proc.poll() is not None:
+                continue
+            try:
+                proc.terminate()
+            except OSError:
+                continue
+        for proc in procs:
+            if proc.poll() is not None:
+                continue
+            try:
+                proc.wait(timeout=grace_seconds)
+            except subprocess.TimeoutExpired:
+                try:
+                    proc.kill()
+                    proc.wait(timeout=1.0)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
+
+
+def reap_orphaned_runs_on_startup(handle: DatabaseHandle) -> int:
+    """Mark leftover `running` rows from a previous crashed/restarted server as failed."""
+    try:
+        with handle.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            cur = conn.execute(
+                "UPDATE runs SET status = 'failed', finished_at = ?, duration_seconds = 0.0, "
+                "summary = ?, error_code = 'server_restarted' WHERE status = 'running'",
+                (now_iso(), "Serveur redémarré avant la fin du cycle"),
+            )
+            return int(cur.rowcount or 0)
+    except (OSError, sqlite3.Error):
+        return 0
 
 
 def _reap_stale_running(

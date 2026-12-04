@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { NotifyFn } from "../lib/types";
 import { OfferDetailPanel } from "./OfferDetailPanel";
+import { useFocusTrap } from "./UiPrimitives";
 
 export function OfferDrawer({
   offerId,
@@ -14,6 +15,7 @@ export function OfferDrawer({
   notify: NotifyFn;
 }) {
   const [dirtyLetter, setDirtyLetter] = useState(false);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   const safeClose = useCallback(() => {
     if (dirtyLetter && !window.confirm("Des modifications de lettre ne sont pas enregistrées. Fermer quand même ?")) {
@@ -24,16 +26,10 @@ export function OfferDrawer({
   }, [dirtyLetter, onClose]);
 
   useEffect(() => {
-    if (!offerId) {
-      setDirtyLetter(false);
-      return;
-    }
-    const onKey = (ev: KeyboardEvent) => {
-      if (ev.key === "Escape") safeClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [offerId, safeClose]);
+    if (!offerId) setDirtyLetter(false);
+  }, [offerId]);
+
+  useFocusTrap(Boolean(offerId), panelRef, safeClose);
 
   if (!offerId) return null;
 
@@ -45,7 +41,10 @@ export function OfferDrawer({
       aria-label="Détail de l'offre"
     >
       <button type="button" aria-label="Fermer" className="hidden flex-1 sm:block" onClick={safeClose} />
-      <div className="h-full w-full max-w-2xl border-l border-hairline bg-surface shadow-xl overflow-hidden">
+      <div
+        ref={panelRef}
+        className="h-full w-full max-w-2xl border-l border-hairline bg-surface shadow-xl overflow-hidden"
+      >
         <OfferDetailPanel
           offerId={offerId}
           onClose={safeClose}

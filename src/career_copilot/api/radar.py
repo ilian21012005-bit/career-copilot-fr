@@ -66,6 +66,16 @@ class ContinuousRadar:
         """Wake the radar loop immediately after web runtime settings change."""
         self._wakeup.set()
 
+    def reset_telemetry(self) -> None:
+        """Clear in-memory radar run telemetry after an RGPD erasure."""
+        with self._lock:
+            self._last_tick_at = None
+            self._next_tick_at = None
+            self._last_run_id = None
+            self._last_status = "idle"
+            self._last_error = ""
+        self._wakeup.set()
+
     def status(self) -> dict[str, Any]:
         """Return non-sensitive continuous radar configuration and runtime telemetry."""
         cfg_rt = load_runtime_settings(self._service.data_dir)

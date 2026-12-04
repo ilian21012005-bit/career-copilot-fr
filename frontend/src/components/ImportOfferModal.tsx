@@ -7,12 +7,14 @@ import { Button, ModalShell } from "./UiPrimitives";
 export function ImportOfferModal({
   open,
   initialDraft,
+  defaultContract = "stage",
   onClose,
   onImported,
   notify,
 }: {
   open: boolean;
   initialDraft?: BookmarkletDraft | null;
+  defaultContract?: string;
   onClose: () => void;
   onImported: (offerId: string) => void;
   notify: (text: string, tone?: "info" | "success" | "error") => void;
@@ -21,7 +23,7 @@ export function ImportOfferModal({
   const [title, setTitle] = useState("");
   const [company, setCompany] = useState("");
   const [city, setCity] = useState("");
-  const [contract, setContract] = useState("stage");
+  const [contract, setContract] = useState(defaultContract);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -35,16 +37,17 @@ export function ImportOfferModal({
       setTitle("");
       setCompany("");
       setCity("");
-      setContract("stage");
+      setContract(defaultContract);
       setText("");
       setShowBookmarklet(false);
       return;
     }
+    setContract(defaultContract);
     if (!initialDraft) return;
     if (initialDraft.url !== undefined) setUrl(initialDraft.url);
     if (initialDraft.title !== undefined) setTitle(initialDraft.title);
     if (initialDraft.text !== undefined) setText(initialDraft.text);
-  }, [open, initialDraft]);
+  }, [open, initialDraft, defaultContract]);
 
   const handleLoadBookmarklet = async () => {
     setShowBookmarklet((prev) => !prev);

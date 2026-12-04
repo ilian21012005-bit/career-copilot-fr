@@ -25,7 +25,11 @@ from career_copilot.api.schemas_ai import (
 )
 from career_copilot.api.schemas_discovery import OfferLetterUpdateRequest
 from career_copilot.api.service import CareerApiService
-from career_copilot.cv_vault import read_cv_text_for_offer, resolve_cv_for_offer
+from career_copilot.cv_vault import (
+    MIN_READABLE_CV_CHARS,
+    read_cv_text_for_offer,
+    resolve_cv_for_offer,
+)
 from career_copilot.runtime_settings import load_runtime_settings, save_runtime_settings
 from career_copilot.sources.catalog import is_commercial_edition
 from career_copilot.store import kits as kits_store
@@ -155,7 +159,15 @@ def enhance_offer_with_ai_service(
     """Compose a cover letter via the active AI provider (grounded in uploaded CV text) & compile PDF."""
     offer, subject, current_letter = _require_offer_and_draft(service, offer_id)
     cfg = service._profile()
-    cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    resolved_cv = resolve_cv_for_offer(service.data_dir, offer)
+    raw_cv_text = read_cv_text_for_offer(service.data_dir, offer)
+    cv_readable = len(raw_cv_text.strip()) >= MIN_READABLE_CV_CHARS
+    cv_text = raw_cv_text if cv_readable else ""
+    extra_warnings: list[str] = []
+    if resolved_cv is not None and not cv_readable:
+        extra_warnings.append(
+            "Le CV PDF associé est scanné (sans texte sélectionnable) : la rédaction IA s'appuie uniquement sur ton profil."
+        )
     composed = compose_offer_with_ai(
         offer, cfg, current_letter, data_dir=service.data_dir, cv_text=cv_text
     )
@@ -166,7 +178,7 @@ def enhance_offer_with_ai_service(
             subject=subject,
             letter=current_letter,
             model_used=str(composed.get("model_used") or ""),
-            warnings=[str(w) for w in (composed.get("warnings") or [])],
+            warnings=extra_warnings + [str(w) for w in (composed.get("warnings") or [])],
             error_code=str(composed.get("error_code") or "ai_failed"),
             detail=str(composed.get("detail") or "Génération IA impossible."),
         )
@@ -185,7 +197,7 @@ def enhance_offer_with_ai_service(
         subject=subject,
         letter=final_letter,
         model_used=str(composed.get("model_used") or ""),
-        warnings=[str(w) for w in (composed.get("warnings") or [])],
+        warnings=extra_warnings + [str(w) for w in (composed.get("warnings") or [])],
         error_code="",
         detail=str(composed.get("detail") or "Lettre améliorée et compilée en PDF."),
     )

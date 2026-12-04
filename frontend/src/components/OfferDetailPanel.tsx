@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, downloadProtectedPdf, openProtectedPdf } from "../lib/api";
 import type { InterviewPrepBrief, NotifyFn, OfferDetail, OfferStatus } from "../lib/types";
 import { OfferDetailHeader } from "./OfferDetailHeader";
@@ -36,6 +36,7 @@ export function OfferDetailPanel({
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState("");
+  const interviewAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
     api
@@ -58,7 +59,7 @@ export function OfferDetailPanel({
       setLetterText(txt);
       setSavedLetter(txt);
       if (detail.status === "interview") {
-        const prepRes = await api.getInterviewPrep(id).catch(() => null);
+        const prepRes = await api.getInterviewPrep(id, signal).catch(() => null);
         if (!signal?.aborted) setInterview(prepRes);
       } else {
         setInterview(null);
@@ -72,10 +73,24 @@ export function OfferDetailPanel({
   }, []);
 
   useEffect(() => {
-    onDirtyChange?.(letterText !== savedLetter);
+    const dirty = letterText !== savedLetter;
+    onDirtyChange?.(dirty);
+    if (!dirty) return;
+    const onBeforeUnload = (ev: BeforeUnloadEvent) => {
+      ev.preventDefault();
+      ev.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
   }, [letterText, savedLetter, onDirtyChange]);
 
   useEffect(() => {
+    interviewAbortRef.current?.abort();
+    interviewAbortRef.current = null;
+    setAiWarnings([]);
+    setInterview(null);
+    setLoadingInterview(false);
+    setError("");
     if (!offerId) {
       setOffer(null);
       setLetterText("");
@@ -85,7 +100,11 @@ export function OfferDetailPanel({
     const ctrl = new AbortController();
     setPanelTab("details");
     void loadData(offerId, ctrl.signal);
-    return () => ctrl.abort();
+    return () => {
+      ctrl.abort();
+      interviewAbortRef.current?.abort();
+      interviewAbortRef.current = null;
+    };
   }, [offerId, loadData]);
 
   const handleStatusChange = async (status: OfferStatus) => {
@@ -291,12 +310,21 @@ export function OfferDetailPanel({
   const handleSelectTab = (tabId: "details" | "letter" | "interview") => {
     setPanelTab(tabId);
     if (tabId === "interview" && offer && !interview && !loadingInterview) {
+      interviewAbortRef.current?.abort();
+      const ctrl = new AbortController();
+      interviewAbortRef.current = ctrl;
       setLoadingInterview(true);
       api
-        .getInterviewPrep(offer.id)
-        .then((prepRes) => setInterview(prepRes))
-        .catch(() => setInterview(null))
-        .finally(() => setLoadingInterview(false));
+        .getInterviewPrep(offer.id, ctrl.signal)
+        .then((prepRes) => {
+          if (!ctrl.signal.aborted) setInterview(prepRes);
+        })
+        .catch(() => {
+          if (!ctrl.signal.aborted) setInterview(null);
+        })
+        .finally(() => {
+          if (!ctrl.signal.aborted) setLoadingInterview(false);
+        });
     }
   };
 

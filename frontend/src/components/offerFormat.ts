@@ -6,6 +6,78 @@ export interface SourceMeta {
 
 const AGGREGATOR_HOSTS = ["hellowork.com", "indeed.com", "indeed.fr", "jooble.org", "meteojob.com"];
 
+export const PRESET_PROSPECT_DEFAULTS: Record<
+  string,
+  { initial: string; chips: { label: string; query: string }[] }
+> = {
+  business_marketing: {
+    initial: "marketing communication",
+    chips: [
+      { label: "Marketing & Com", query: "marketing communication" },
+      { label: "Commerce & Vente", query: "commerce vente" },
+      { label: "Conseil & Gestion", query: "conseil gestion finance" },
+    ],
+  },
+  engineering_industry: {
+    initial: "ingénierie industrie",
+    chips: [
+      { label: "Ingénierie & R&D", query: "ingénierie industrie" },
+      { label: "Électronique & Embarqué", query: "électronique automatisme" },
+      { label: "Logistique & Supply", query: "logistique supply chain" },
+    ],
+  },
+  student_job_only: {
+    initial: "commerce accueil",
+    chips: [
+      { label: "Commerce & Retail", query: "commerce vente" },
+      { label: "Librairie & Culture", query: "librairie culture" },
+      { label: "Restauration & Accueil", query: "restauration accueil" },
+    ],
+  },
+  software_data: {
+    initial: "développement logiciel",
+    chips: [
+      { label: "Développement & Web", query: "développement logiciel" },
+      { label: "Data & IA", query: "data intelligence artificielle" },
+      { label: "Informatique & Cloud", query: "informatique" },
+    ],
+  },
+  it_infra_cyber: {
+    initial: "informatique",
+    chips: [
+      { label: "Informatique & Cyber", query: "informatique" },
+      { label: "Réseaux & Support", query: "support informatique" },
+      { label: "Commerce & Retail", query: "commerce vente" },
+    ],
+  },
+};
+
+export function buildSpontaneousContactScript(
+  company: { name: string; city?: string; is_pme?: boolean; net_aid_eur?: number },
+  contract: string,
+): string {
+  const loc = company.city || "France";
+  if (contract === "alternance") {
+    const aid =
+      company.is_pme && (company.net_aid_eur ?? 0) > 0
+        ? `Votre entreprise de moins de 250 salariés bénéficie encore de ${company.net_aid_eur} € net d'aide à l'embauche (Décret n° 2026-168).`
+        : "Je reste disponible pour échanger sur mon parcours et mes réalisations concrètes.";
+    return `Bonjour,\nJe suis actuellement à la recherche d'une alternance chez ${company.name} (${loc}).\n${aid} Pourrais-je vous transmettre mon CV 1 page ?`;
+  }
+  if (contract === "job_etudiant" || contract === "job") {
+    return `Bonjour,\nJe suis actuellement à la recherche d'un job étudiant chez ${company.name} (${loc}).\nJe suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) et motivé pour renforcer votre équipe. Pourrais-je vous transmettre mon CV 1 page ?`;
+  }
+  return `Bonjour,\nJe suis actuellement à la recherche d'un stage chez ${company.name} (${loc}).\nJe serais ravi d'échanger sur mes compétences et de contribuer à vos projets. Pourrais-je vous transmettre mon CV 1 page ?`;
+}
+
+export function defaultContractFor(contracts?: string[] | null): string {
+  if (contracts?.length === 1) {
+    if (contracts[0] === "job") return "job_etudiant";
+    if (contracts[0] === "alternance") return "alternance";
+  }
+  return "stage";
+}
+
 export function externalOfferUrl(offer: {
   url?: string;
   apply_url?: string | null;

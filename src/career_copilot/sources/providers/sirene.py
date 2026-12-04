@@ -107,6 +107,7 @@ def _build_last_mile_links(
     city: str,
     is_pme: bool,
     net_aid_eur: int,
+    contract: str = "alternance",
 ) -> dict[str, str]:
     annuaire_url = (
         f"https://annuaire-entreprises.data.gouv.fr/entreprise/{urllib.parse.quote(siren)}"
@@ -115,15 +116,26 @@ def _build_last_mile_links(
     )
     web_q = urllib.parse.quote_plus(f"{name} {city} recrutement contact".strip())
     li_q = urllib.parse.quote_plus(name.strip())
-    aid_phrase = (
-        f"Votre entreprise de moins de 250 salariés bénéficie encore de {net_aid_eur} € net d'aide à l'embauche (Décret n° 2026-168)."
-        if is_pme and net_aid_eur > 0
-        else "Je reste disponible pour échanger sur mes compétences et réalisations concrètes."
-    )
+    norm_contract = (contract or "alternance").strip().lower()
+    if norm_contract == "alternance":
+        target_phrase = f"d'une alternance chez {name} ({city or 'France'})"
+        context_phrase = (
+            f"Votre entreprise de moins de 250 salariés bénéficie encore de {net_aid_eur} € net d'aide à l'embauche (Décret n° 2026-168)."
+            if is_pme and net_aid_eur > 0
+            else "Je reste disponible pour échanger sur mon parcours et mes réalisations concrètes."
+        )
+    elif norm_contract in {"job", "job_etudiant"}:
+        target_phrase = f"d'un job étudiant chez {name} ({city or 'France'})"
+        context_phrase = "Je suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) et motivé pour renforcer votre équipe."
+    else:
+        target_phrase = f"d'un stage chez {name} ({city or 'France'})"
+        context_phrase = (
+            "Je serais ravi d'échanger sur mes compétences et de contribuer à vos projets."
+        )
     script = (
         f"Bonjour,\n"
-        f"Je suis actuellement à la recherche d'une opportunité chez {name} ({city or 'France'}).\n"
-        f"{aid_phrase} Pourrais-je vous transmettre mon CV 1 page ?"
+        f"Je suis actuellement à la recherche {target_phrase}.\n"
+        f"{context_phrase} Pourrais-je vous transmettre mon CV 1 page ?"
     )
     return {
         "annuaire_url": annuaire_url,
@@ -206,6 +218,7 @@ def search_companies(
     min_employees_band: str = "",
     pme_only: bool = False,
     degree_level: str = "bac3_5",
+    contract: str = "alternance",
     limit: int = 15,
     fetcher: Callable[[str], tuple[int, bytes]] | None = None,
 ) -> list[dict[str, Any]]:
@@ -294,6 +307,7 @@ def search_companies(
             city=city,
             is_pme=bool(aid["is_pme"]),
             net_aid_eur=int(aid["net_aid_eur"]),
+            contract=contract,
         )
         companies.append(
             {

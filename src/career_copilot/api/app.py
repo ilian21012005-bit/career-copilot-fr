@@ -8,7 +8,7 @@ import socket
 import threading
 import webbrowser
 from collections.abc import AsyncGenerator, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +22,11 @@ from career_copilot.api.routes_applications import (
 )
 from career_copilot.api.routes_discovery import register_discovery_routes
 from career_copilot.api.routes_offers import raise_http_error, register_core_and_offer_routes
-from career_copilot.api.runs_service import DEFAULT_RUN_TIMEOUT_SECONDS
+from career_copilot.api.runs_service import (
+    DEFAULT_RUN_TIMEOUT_SECONDS,
+    SubprocessTracker,
+    reap_orphaned_runs_on_startup,
+)
 from career_copilot.api.schemas_discovery import AuthExchangeRequest, AuthExchangeResponse
 from career_copilot.api.service import CareerApiService
 from career_copilot.paths import TOKEN_FILENAME, default_data_dir
@@ -30,9 +34,7 @@ from career_copilot.paths import TOKEN_FILENAME, default_data_dir
 FASTAPI_AVAILABLE = importlib.util.find_spec("fastapi") is not None
 _WEB_ROOT = Path(__file__).resolve().parent.parent / "web"
 
-_DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset(
-    {"127.0.0.1", "localhost", "::1", "[::1]", "testserver"}
-)
+_DEFAULT_ALLOWED_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1", "[::1]"})
 
 SECURITY_HEADERS: dict[str, str] = {
     "Content-Security-Policy": (
@@ -93,6 +95,22 @@ def _is_cross_origin_exchange(request: Any, allowed_hosts: set[str]) -> bool:
     return bool(ctype and not ctype.startswith("application/json"))
 
 
+async def _read_bounded_body(request: Any, max_body: int) -> bool:
+    """Read request stream up to ``max_body`` bytes without buffering unbounded payloads."""
+    if hasattr(request, "_body"):
+        return len(request._body) <= max_body
+    chunks: list[bytes] = []
+    total = 0
+    async with aclosing(request.stream()) as stream:
+        async for chunk in stream:
+            total += len(chunk)
+            if total > max_body:
+                return False
+            chunks.append(chunk)
+    request._body = b"".join(chunks)
+    return True
+
+
 async def _guard_http_request(
     request: Any, allowed_hosts: set[str], json_response_cls: Any
 ) -> Any | None:
@@ -126,7 +144,9 @@ async def _guard_http_request(
                 content={"detail": "En-tête Content-Length invalide", "code": "invalid_length"},
                 headers=SECURITY_HEADERS,
             )
-    if request.method in {"POST", "PUT", "PATCH"} and len(await request.body()) > max_body:
+    if request.method in {"POST", "PUT", "PATCH"} and not await _read_bounded_body(
+        request, max_body
+    ):
         return json_response_cls(
             status_code=413,
             content={"detail": "Requête trop volumineuse", "code": "payload_too_large"},
@@ -233,11 +253,13 @@ def create_app(
         explicit_token=token,
         token_file=resolved_token_file,
     )
+    proc_tracker = SubprocessTracker()
     resolved_daily_runner = daily_runner
     if resolved_daily_runner is None and enable_default_runners:
         resolved_daily_runner = build_subprocess_daily_runner(
             resolved_data_dir,
             timeout_seconds=run_timeout_seconds,
+            proc_tracker=proc_tracker,
         )
 
     service = CareerApiService(
@@ -252,12 +274,15 @@ def create_app(
 
     @asynccontextmanager
     async def _lifespan(_fastapi_app: Any) -> AsyncGenerator[None, None]:
+        reap_orphaned_runs_on_startup(service.handle)
         if enable_radar:
             radar.start()
         try:
             yield
         finally:
             radar.stop()
+            proc_tracker.terminate_all()
+            service.wait_for_runs(timeout=2.0)
 
     app = FastAPI(
         title="Career Copilot FR API",

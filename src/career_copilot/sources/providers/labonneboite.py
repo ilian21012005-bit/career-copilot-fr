@@ -73,6 +73,7 @@ def _normalize_lbb_item(
     item: dict[str, Any],
     *,
     degree_level: str = "bac3_5",
+    contract: str = "alternance",
 ) -> dict[str, Any] | None:
     siret = str(item.get("siret") or "").strip()
     siren = str(item.get("siren") or siret[:9] or "").strip()
@@ -105,6 +106,7 @@ def _normalize_lbb_item(
         city=city,
         is_pme=bool(aid["is_pme"]),
         net_aid_eur=int(aid["net_aid_eur"]),
+        contract=contract,
     )
     hmin, hmax = item.get("headcount_min"), item.get("headcount_max")
     emp_label = (
@@ -150,6 +152,7 @@ def search_companies(
     distance_km: int = 30,
     naf_code: str = "",
     degree_level: str = "bac3_5",
+    contract: str = "alternance",
     limit: int = 15,
     fetcher: Callable[..., Any] | None = None,
 ) -> list[dict[str, Any]]:
@@ -209,7 +212,7 @@ def search_companies(
     out: list[dict[str, Any]] = []
     for item in raw_items:
         if isinstance(item, dict):
-            norm = _normalize_lbb_item(item, degree_level=degree_level)
+            norm = _normalize_lbb_item(item, degree_level=degree_level, contract=contract)
             if norm:
                 out.append(norm)
     return out[: max(1, min(int(limit), 25))]
