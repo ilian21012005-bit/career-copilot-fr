@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Career Copilot FR — Co-pilot ATS",
-  "version": "5.5.0",
+  "version": "6.0.0",
   "description": "Pré-remplit tes candidatures (ATS supportés et formulaires carrières à la demande) depuis ton Career Copilot local (zéro envoi automatique).",
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [

@@ -1,3 +1,4 @@
+import { createDemoMockApi } from "./demoMockApi";
 import type {
   AiBridgeApplyResponse,
   AiEnhanceResponse,
@@ -168,7 +169,16 @@ export async function apiRequest<T>(
   return (await res.json()) as T;
 }
 
+export const IS_DEMO_STATIC = import.meta.env.VITE_DEMO_STATIC === "1";
+
 export async function openProtectedPdf(path: string): Promise<void> {
+  if (IS_DEMO_STATIC) {
+    throw new ApiError(
+      400,
+      "Aperçu PDF disponible dans l'application locale (uvx career-copilot-fr demo).",
+      "demo_static",
+    );
+  }
   const token = getStoredToken().trim();
   const res = await fetch(path, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -194,6 +204,13 @@ function filenameFromDisposition(header: string | null, fallback: string): strin
 }
 
 export async function downloadProtectedPdf(path: string, fallbackFilename?: string): Promise<void> {
+  if (IS_DEMO_STATIC) {
+    throw new ApiError(
+      400,
+      "Téléchargement PDF disponible dans l'application locale (uvx career-copilot-fr demo).",
+      "demo_static",
+    );
+  }
   const token = getStoredToken().trim();
   const res = await fetch(path, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -214,7 +231,7 @@ export async function downloadProtectedPdf(path: string, fallbackFilename?: stri
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-export const api = {
+const httpApi = {
   getStatus: (tokenOverride?: string) =>
     apiRequest<StatusResponse>("/api/v1/status", { tokenOverride }),
   getQuality: () => apiRequest<QualitySummaryResponse>("/api/v1/quality/summary"),
@@ -408,3 +425,5 @@ export const api = {
       body: { confirm: "SUPPRIMER" },
     }),
 };
+
+export const api: typeof httpApi = IS_DEMO_STATIC ? createDemoMockApi() : httpApi;

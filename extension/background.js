@@ -125,7 +125,7 @@ async function handleMessage(msg) {
     const status = await apiJson("/api/v1/status");
     return {
       ok: true,
-      version: status.version || "5.5.0",
+      version: status.version || "6.0.0",
       workspace: status.workspace_label || "local",
       candidate: status.candidate_name || "",
       profileConfigured: Boolean(status.profile_configured),

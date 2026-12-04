@@ -20,11 +20,15 @@ function moveIndexHtmlToTemplates(): Plugin {
   };
 }
 
+const isDemoStatic = process.env.VITE_DEMO_STATIC === "1";
+
 export default defineConfig({
-  base: "/static/",
-  plugins: [react(), tailwindcss(), moveIndexHtmlToTemplates()],
+  base: isDemoStatic ? "/career-copilot-fr/" : "/static/",
+  plugins: isDemoStatic
+    ? [react(), tailwindcss()]
+    : [react(), tailwindcss(), moveIndexHtmlToTemplates()],
   build: {
-    outDir: "../src/career_copilot/web/static",
+    outDir: isDemoStatic ? "dist-demo" : "../src/career_copilot/web/static",
     emptyOutDir: true,
     assetsDir: "assets",
   },

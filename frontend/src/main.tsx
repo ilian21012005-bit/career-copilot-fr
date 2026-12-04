@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./index.css";
 import { App } from "./App";
 
-if ("serviceWorker" in navigator) {
+if ("serviceWorker" in navigator && import.meta.env.VITE_DEMO_STATIC !== "1") {
   void navigator.serviceWorker.register("/sw.js").catch(() => {
     // non-fatal when running under restricted headless contexts
   });

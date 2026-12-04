@@ -116,7 +116,7 @@ export function AppShell({
             <span className="h-2 w-2 rounded-full bg-ok" aria-hidden="true" />
             Mode local actif
           </span>
-          <span className="font-mono">v{version || "5.5.0"}</span>
+          <span className="font-mono">v{version || "6.0.0"}</span>
         </div>
         <Button variant="secondary" size="sm" className="w-full" onClick={onOpenGuide}>
           <HelpCircle className="h-3.5 w-3.5" />

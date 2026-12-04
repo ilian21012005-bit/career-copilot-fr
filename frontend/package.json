@@ -1,12 +1,13 @@
 {
   "name": "career-copilot-fr-web",
   "private": true,
-  "version": "5.5.0",
+  "version": "6.0.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build"
+    "build": "tsc --noEmit && vite build",
+    "build:demo": "VITE_DEMO_STATIC=1 vite build"
   },
   "dependencies": {
     "@fontsource-variable/newsreader": "^5.2.5",

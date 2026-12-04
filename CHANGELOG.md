@@ -4,6 +4,18 @@ All notable changes to `career-copilot-fr` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [6.0.0]
+
+### Added
+
+- **Onboarding guidé 3 étapes & raccourci `Ctrl+K`** : assistant de premier lancement (`OnboardingWizard`) avec pré-remplissage auto du profil dès l'upload du CV PDF (`extracted_draft`), palette de commandes rapides `Ctrl+K`/`Cmd+K` (`CommandPalette`), confirmation modale accessible (`ConfirmModal`) et pieux focus lightbox (`useFocusTrap`).
+- **Démo statique GitHub Pages (`VITE_DEMO_STATIC=1`)** : sandbox interactif 100 % navigateur (persona fictif `Alex Martin`, 4 offres dont ESN, 3 PME SIRENE Décret 2026-168, relance J+8) déployé via `.github/workflows/pages.yml` avec actions épinglées par SHA et permissions minimales.
+- **Filtre ESN, score XAI & PWA complet** : interrupteur *Masquer ESN / cabinets* (`isLikelyEsnOffer`), bandeau synthétique XAI dans `OfferDetailsBody`, guide intégré France Travail, icônes PNG PWA (`icon-192.png`, `icon-512.png`, `apple-touch-icon.png`), captures produit `docs/screenshots/`, `CLA.md` et refonte `README.md`.
+
+### Changed & Fixed
+
+- **Simplification produit & nettoyage** : suppression de 3 dépendances mortes (`beautifulsoup4`, `et-xmlfile`, `openpyxl`), mise à jour des presets LLM vers les modèles de production actuels, suppression des routes/flags obsolètes (`--send`, `--standalone`, `/runs/sync`, `/profile/import-cv`, `/bridge-prompt`, `/bookmarklet`), séparation des compteurs dossiers actifs vs candidatures envoyées, et accès clavier/touch WCAG 2.2 (`min-h-11`, `role="tablist"`, navigation clavier `ZonePickerField`).
+
 ## [5.5.0]
 
 ### Added

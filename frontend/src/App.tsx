@@ -7,6 +7,7 @@ import { OfferDrawer } from "./components/OfferDrawer";
 import { ErrorBoundary, LoadingSkeleton } from "./components/UiPrimitives";
 import {
   ApiError,
+  IS_DEMO_STATIC,
   UNAUTHORIZED_EVENT,
   api,
   consumeBootstrapFragment,
@@ -145,6 +146,10 @@ export function App() {
     let active = true;
     const init = async () => {
       try {
+        if (IS_DEMO_STATIC && active) {
+          await verifyAndLoadShell();
+          return;
+        }
         const exchanged = await consumeBootstrapFragment();
         const tok = exchanged || getStoredToken();
         if (tok && active) {
@@ -274,7 +279,7 @@ export function App() {
         onOpenGuide={() => setGuideOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
         onLogout={handleLogout}
-        version={status?.version || "5.5.0"}
+        version={status?.version || "6.0.0"}
         workspaceLabel={status?.workspace_label || ""}
         candidateName={status?.candidate_name || ""}
         wideContent={tab === "offers"}

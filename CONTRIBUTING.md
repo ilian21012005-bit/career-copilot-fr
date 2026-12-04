@@ -48,4 +48,4 @@ python3 scripts/verify_oss_export.py --source .
 
 - All community interactions follow [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 - `career-copilot-fr` is distributed under **AGPL-3.0-or-later** ([LICENSE](LICENSE)) with optional commercial dual licensing ([NOTICE](NOTICE)).
-- **Contributor License Agreement (CLA)**: before merging non-trivial external pull requests into the core repository, contributors must confirm that they hold the rights to their contribution and agree to its inclusion under AGPL-3.0-or-later **and** its relicensing under the project's commercial licensing terms (or publish independent connectors as external plugins via the `career_copilot.sources` / `career_copilot.hooks` entry points).
+- **Contributor License Agreement (CLA)** : voir [CLA.md](CLA.md). Avant la fusion de toute contribution non triviale dans le dépôt principal, les contributeurs confirment détenir les droits sur leur contribution et acceptent son inclusion sous `AGPL-3.0-or-later` **ainsi que** sa double licence commerciale ([NOTICE](NOTICE)), ou peuvent publier un plugin externe indépendant via les points d'entrée `career_copilot.sources` / `career_copilot.hooks`.

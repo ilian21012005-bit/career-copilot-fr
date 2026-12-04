@@ -18,6 +18,14 @@ node_modules/
 *.docx
 *.png
 !extension/icon-*.png
+!frontend/public/apple-touch-icon.png
+!frontend/public/icon-192.png
+!frontend/public/icon-512.png
+!src/career_copilot/web/static/apple-touch-icon.png
+!src/career_copilot/web/static/icon-192.png
+!src/career_copilot/web/static/icon-512.png
+!docs/screenshots/*.png
+frontend/dist-demo/
 candidate-profile.json
 career-copilot-token
 runtime-settings.json

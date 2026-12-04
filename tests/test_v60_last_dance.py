@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
@@ -187,6 +188,32 @@ class V60Sprint1Test(unittest.TestCase):
         self.assertLess(row_src.index('"rejected"'), row_src.index("offer.has_kit"))
         offers_src = (REPO_ROOT / "frontend/src/views/OffersView.tsx").read_text(encoding="utf-8")
         self.assertIn("{isDesktop ? (", offers_src)
+
+    def test_verify_oss_export_image_allowlist_and_blocklist(self) -> None:
+        script_path = REPO_ROOT / "scripts" / "verify_oss_export.py"
+        spec = importlib.util.spec_from_file_location("verify_oss_export_test", script_path)
+        assert spec is not None and spec.loader is not None
+        verifier = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(verifier)
+
+        allowed = (
+            Path("docs/screenshots/dashboard.png"),
+            Path("frontend/public/icon-192.png"),
+            Path("src/career_copilot/web/static/icon-512.png"),
+            Path("extension/icon-48.png"),
+        )
+        for rel in allowed:
+            self.assertTrue(verifier._is_allowed_image_asset(rel), f"Should allow {rel}")
+            self.assertFalse(verifier._should_exclude(rel), f"Should not exclude {rel}")
+
+        blocked = (
+            Path("random.png"),
+            Path("candidate-profile.json"),
+            Path(".env"),
+            Path("frontend/dist-demo/index.html"),
+        )
+        for rel in blocked:
+            self.assertTrue(verifier._should_exclude(rel), f"Should exclude {rel}")
 
 
 if __name__ == "__main__":
