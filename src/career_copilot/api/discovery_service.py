@@ -21,8 +21,6 @@ from career_copilot.api.schemas import OfferLetterResponse
 from career_copilot.api.schemas_discovery import (
     CitySearchResponse,
     CitySuggestion,
-    CvImportRequest,
-    CvImportResponse,
     OfferImportRequest,
     OfferImportResponse,
     OfferLetterUpdateRequest,
@@ -48,14 +46,12 @@ from career_copilot.fs_privacy import (
 from career_copilot.geo.cities import lookup_city, search_cities
 from career_copilot.letters.text_utils import url_key
 from career_copilot.paths import kits_root_dir
-from career_copilot.profile import save_profile_payload
 from career_copilot.scoring.rescore import rescore_stored_offers
 from career_copilot.sources.catalog import (
     is_commercial_edition,
     list_sources_status,
     load_runtime_env,
 )
-from career_copilot.sources.cv_parser import parse_cv_to_profile_draft
 from career_copilot.sources.importer import import_offer_from_url_or_text
 from career_copilot.sources.providers import labonneboite, lba_nonprofit, romeo, sirene
 from career_copilot.sources.rgpd import ActiveRunError, export_rgpd_archive, purge_rgpd_data
@@ -77,38 +73,6 @@ def import_offer(service: CareerApiService, payload: OfferImportRequest) -> Offe
     except ValueError as exc:
         raise ApiServiceError(400, str(exc), code="invalid_offer_import") from exc
     return OfferImportResponse(ok=True, offer=dict(result["offer"]))
-
-
-def import_cv(service: CareerApiService, payload: CvImportRequest) -> CvImportResponse:
-    """Parse CV text or PDF locally and optionally merge extracted facts/skills into profile."""
-    try:
-        parsed = parse_cv_to_profile_draft(
-            raw_text=payload.raw_text,
-            pdf_base64=payload.pdf_base64,
-            preset_hint=payload.preset_hint,
-        )
-    except ValueError as exc:
-        raise ApiServiceError(400, str(exc), code="invalid_cv_import") from exc
-
-    draft = dict(parsed["draft"])
-    applied = False
-    if payload.apply:
-        cand = {k: v for k, v in (draft.get("candidate") or {}).items() if v}
-        patch: dict[str, Any] = {
-            "preset": draft["preset_id"],
-            **({"candidate": cand} if cand else {}),
-        }
-        if draft.get("owned_skills"):
-            patch["skills"] = {"owned": list(draft["owned_skills"])}
-        if draft.get("facts"):
-            patch["facts"] = list(draft["facts"])
-        try:
-            save_profile_payload(patch, path=service.profile_file)
-        except ValueError as exc:
-            raise ApiServiceError(400, str(exc), code="invalid_cv_profile") from exc
-        applied = True
-
-    return CvImportResponse(ok=True, applied=applied, draft=draft)
 
 
 def search_cities_offline(q: str, *, limit: int = 10) -> CitySearchResponse:
@@ -330,7 +294,6 @@ def update_offer_letter(
                 letter_text=letter_text,
                 dest_pdf=pdf_path,
                 data_dir=service.data_dir,
-                template=str(existing_dossier.get("template") or "").strip() or None,
             )
             if pdf_path.is_file():
                 kit_pdf = kit_dir / f"Lettre-{_slug(company)}.pdf"

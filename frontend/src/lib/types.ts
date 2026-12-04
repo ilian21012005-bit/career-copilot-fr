@@ -46,8 +46,6 @@ export interface StatusResponse {
     kits_total: number;
     applications_sent: number;
     applied_today: number;
-    planned_today: number;
-    unreconciled_submissions: boolean;
   };
   checked_at: string;
 }
@@ -216,7 +214,7 @@ export interface QualitySummaryResponse {
 
 export interface RunSummary {
   id: number;
-  kind: "daily" | "sync";
+  kind: "daily";
   status: string;
   started_at: string;
   duration_seconds: number | null;
@@ -294,11 +292,6 @@ export interface SetupStatusResponse {
     summary_sentences?: string[];
   };
   document_prefs?: {
-    cv_template?: string;
-    cv_headline?: string;
-    cv_qualities?: string[];
-    cv_show_keywords?: boolean;
-    cv_show_qualities?: boolean;
     letter_tone?: string;
     letter_start_mode?: string;
     letter_closing_note?: string;

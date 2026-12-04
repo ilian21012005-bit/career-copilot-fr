@@ -18,7 +18,6 @@ from career_copilot.api.schemas_ops import (
     RunListResponse,
     RunStatus,
     RunSummary,
-    SyncRunTriggerResponse,
 )
 from career_copilot.store.connection import DatabaseHandle, now_iso
 
@@ -45,7 +44,7 @@ def _normalize_timeout(timeout_seconds: float | None) -> float:
 def _row_to_run_summary(row: sqlite3.Row) -> RunSummary:
     return RunSummary(
         id=int(row["id"]),
-        kind=cast(Literal["daily", "sync"], str(row["kind"])),
+        kind=cast(Literal["daily"], str(row["kind"])),
         status=cast(RunStatus, str(row["status"])),
         started_at=str(row["started_at"]),
         duration_seconds=(
@@ -60,7 +59,7 @@ def _row_to_run_detail(row: sqlite3.Row) -> RunDetailResponse:
     return RunDetailResponse(
         id=run_id,
         run_id=run_id,
-        kind=cast(Literal["daily", "sync"], str(row["kind"])),
+        kind=cast(Literal["daily"], str(row["kind"])),
         status=cast(RunStatus, str(row["status"])),
         started_at=str(row["started_at"]),
         finished_at=str(row["finished_at"]) if row["finished_at"] is not None else None,
@@ -335,96 +334,3 @@ def trigger_daily_run(
         return DailyRunTriggerResponse(run_id=run_id, status="failed")
 
     return DailyRunTriggerResponse(run_id=run_id, status="running")
-
-
-def trigger_sync_run(
-    handle: DatabaseHandle,
-    *,
-    source: str = "imap",
-    runner: Callable[[str], int] | None = None,
-    timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
-) -> SyncRunTriggerResponse:
-    """Record and execute a bounded inbox sync run with guaranteed final state."""
-    if runner is None:
-        raise ApiServiceError(
-            503,
-            "Aucun runner de synchronisation n'est configuré sur cette instance",
-            code="runner_not_configured",
-        )
-
-    bounded_timeout = _normalize_timeout(timeout_seconds)
-    started_at = now_iso()
-    t0 = time.monotonic()
-    with handle.db() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        _reap_stale_running(conn, kind="sync", stale_after_seconds=bounded_timeout)
-        active = conn.execute(
-            "SELECT id FROM runs WHERE kind = 'sync' AND status = 'running' LIMIT 1"
-        ).fetchone()
-        if active is not None:
-            raise ApiServiceError(
-                409,
-                "Une synchronisation est déjà en cours",
-                code="run_already_active",
-            )
-        cursor = conn.execute(
-            "INSERT INTO runs (kind, status, started_at, summary) VALUES ('sync', 'running', ?, ?)",
-            (started_at, f"source={source}"),
-        )
-        run_id = int(cursor.lastrowid or 0)
-
-    synced_messages = 0
-    status: RunStatus = "failed"
-    error_code = "sync_failed"
-    summary = f"Échec inattendu de la synchronisation {source}"
-    executor = concurrent.futures.ThreadPoolExecutor(
-        max_workers=1,
-        thread_name_prefix=f"career-sync-exec-{run_id}",
-    )
-    try:
-        future = executor.submit(runner, source)
-        try:
-            exc = future.exception(timeout=bounded_timeout)
-        except concurrent.futures.TimeoutError:
-            future.cancel()
-            status = "timed_out"
-            error_code = "sync_timed_out"
-            summary = f"Synchronisation {source} expirée après {bounded_timeout:g}s"
-        else:
-            if exc is not None:
-                if not isinstance(exc, Exception):
-                    raise exc
-                LOGGER.warning("Sync run %s failed (%s)", run_id, type(exc).__name__)
-                status = "failed"
-                error_code = "sync_failed"
-                summary = str(exc) or type(exc).__name__
-            else:
-                try:
-                    synced_messages = max(0, int(future.result(timeout=0)))
-                except (TypeError, ValueError) as conv_exc:
-                    LOGGER.warning("Sync run %s returned invalid count", run_id)
-                    status = "failed"
-                    error_code = "sync_failed"
-                    summary = str(conv_exc) or type(conv_exc).__name__
-                else:
-                    status = "success"
-                    error_code = ""
-                    summary = f"Synchronisation {source} terminée"
-    finally:
-        executor.shutdown(wait=False, cancel_futures=True)
-        duration = round(max(0.0, time.monotonic() - t0), 3)
-        _finalize_run(
-            handle,
-            run_id,
-            status=status,
-            duration_seconds=duration,
-            summary=summary,
-            error_code=error_code,
-            synced_messages=synced_messages,
-        )
-
-    return SyncRunTriggerResponse(
-        run_id=run_id,
-        status=status,
-        synced_messages=synced_messages,
-    )

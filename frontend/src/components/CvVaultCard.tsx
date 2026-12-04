@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { Download, ExternalLink, FileText, Trash2, Upload } from "lucide-react";
 import { api, downloadProtectedPdf, openProtectedPdf } from "../lib/api";
-import type { CvVaultSlot, NotifyFn } from "../lib/types";
+import type { CvExtractedDraft, CvVaultSlot, NotifyFn } from "../lib/types";
 import { Badge, Button } from "./UiPrimitives";
 
 function formatSize(bytes: number): string {
@@ -14,7 +14,7 @@ export function CvVaultCard({
   onChanged,
   notify,
 }: {
-  onChanged: () => void;
+  onChanged: (extractedDraft?: CvExtractedDraft | null) => void;
   notify: NotifyFn;
 }) {
   const [slots, setSlots] = useState<CvVaultSlot[]>([]);
@@ -54,12 +54,16 @@ export function CvVaultCard({
           auto_fill_profile: autoFill,
         });
         await loadVault();
-        const extra = saved.profile_updated ? " · coordonnées & compétences pré-remplies" : "";
+        const extra = saved.profile_updated
+          ? " · coordonnées & compétences pré-remplies"
+          : saved.extracted_draft
+            ? " · informations extraites dans le formulaire"
+            : "";
         const scanWarn = saved.text_readable
           ? ""
           : " (attention : peu de texte détecté, vérifie que ce n'est pas un PDF scanné)";
         notify(`${saved.label} enregistré (${saved.pages} p.)${extra}${scanWarn}.`, "success");
-        onChanged();
+        onChanged(saved.extracted_draft ?? null);
       } catch (err) {
         notify(err instanceof Error ? err.message : "Upload PDF impossible.", "error");
       } finally {

@@ -92,7 +92,7 @@ class AuditE2EHardeningTest(unittest.TestCase):
                     "ai_preset": "custom",
                     "ai_provider": "openai_compat",
                     "ai_base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                    "ai_model": "gemini-3.5-flash-lite",
+                    "ai_model": "gemini-2.5-flash-lite",
                 },
             )
 
@@ -154,7 +154,7 @@ class AuditE2EHardeningTest(unittest.TestCase):
             ),
         ):
             r_no_ai = client.post(
-                "/api/v1/offers/demo-stage-devsecops-lyon/kit?template=classique_fr&allow_ai=false",
+                "/api/v1/offers/demo-stage-devsecops-lyon/kit?allow_ai=false",
                 headers=self.headers,
             )
             self.assertIn(r_no_ai.status_code, (200, 201))
@@ -333,10 +333,14 @@ class AuditE2EHardeningTest(unittest.TestCase):
 
         app = create_app(data_dir=self.data_dir, token=self.token, enable_default_runners=False)
         client = TestClient(app)
-        resp = client.post(
-            "/api/v1/profile/import-cv",
+        resp = client.put(
+            "/api/v1/cvs/stage",
             headers=self.headers,
-            json={"pdf_base64": base64.b64encode(bad_pdf).decode("ascii"), "apply": False},
+            json={
+                "pdf_base64": base64.b64encode(bad_pdf).decode("ascii"),
+                "filename": "broken.pdf",
+                "auto_fill_profile": False,
+            },
         )
         self.assertEqual(resp.status_code, 400)
 

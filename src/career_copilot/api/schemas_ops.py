@@ -23,8 +23,7 @@ class QualityIssue(BaseModel):
         "duplicate_application",
         "stale_offers",
         "funnel_stall_applications",
-        "hellowork_lm_failure",
-        "hellowork_cycle_stale",
+        "cycle_stale",
     ]
     severity: Literal["info", "warning", "critical"]
     detail: str
@@ -105,7 +104,7 @@ class RunSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: int = Field(ge=1)
-    kind: Literal["daily", "sync"]
+    kind: Literal["daily"]
     status: RunStatus
     started_at: str
     duration_seconds: float | None = Field(default=None, ge=0.0)
@@ -129,20 +128,6 @@ class DailyRunTriggerResponse(BaseModel):
 
     run_id: int = Field(ge=1)
     status: RunStatus = "running"
-
-
-class SyncRunTriggerRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source: str = Field(default="imap", min_length=1, max_length=40)
-
-
-class SyncRunTriggerResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    run_id: int = Field(ge=1)
-    status: RunStatus
-    synced_messages: int = Field(default=0, ge=0)
 
 
 class RunDetailResponse(BaseModel):

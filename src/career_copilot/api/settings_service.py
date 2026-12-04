@@ -1,13 +1,11 @@
-"""Runtime settings, Co-pilot autofill profile, and loopback bookmarklet services."""
+"""Runtime settings, Co-pilot autofill profile, and ATS discovery services."""
 
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlsplit
 
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas_discovery import (
-    BookmarkletResponse,
     CopilotProfileResponse,
     DiscoveredAtsResponse,
     FranceTravailTestResponse,
@@ -84,45 +82,3 @@ def get_discovered_ats(service: CareerApiService) -> DiscoveredAtsResponse:
     """Inspect stored offer URLs to show origin hosts and auto-discovered direct ATS employers."""
     res = discover_ats_employers_in_store(service.handle, data_dir=service.data_dir)
     return DiscoveredAtsResponse(**res)
-
-
-def build_offer_bookmarklet(origin: str) -> BookmarkletResponse:
-    """Build a 1-click loopback bookmarklet sending page URL, title, and selection to `#import=`."""
-    raw = str(origin or "http://127.0.0.1:8765").strip().rstrip("/")
-    parsed = urlsplit(raw)
-    host = (parsed.hostname or "").lower()
-    if (
-        parsed.scheme != "http"
-        or host not in {"127.0.0.1", "localhost", "::1"}
-        or parsed.path
-        or parsed.query
-        or parsed.fragment
-        or parsed.username
-        or parsed.password
-    ):
-        raise ApiServiceError(
-            400,
-            "Origine locale invalide pour le bookmarklet (http://127.0.0.1:<port> requis).",
-            code="invalid_bookmarklet_origin",
-        )
-    try:
-        port = parsed.port or 8765
-    except ValueError as exc:
-        raise ApiServiceError(
-            400, "Port bookmarklet invalide.", code="invalid_bookmarklet_origin"
-        ) from exc
-    host_display = f"[{host}]" if ":" in host else host
-    clean_origin = f"http://{host_display}:{port}"
-    code = (
-        "javascript:(()=>{const q=new URLSearchParams({"
-        "url:location.href,"
-        "title:document.title.slice(0,200),"
-        "text:String(window.getSelection?window.getSelection():'').slice(0,2500)"
-        "});"
-        f"window.open('{clean_origin}/#import='+q.toString(),'_blank','noopener');}})();"
-    )
-    return BookmarkletResponse(
-        label="Envoyer vers Career Copilot FR",
-        origin=clean_origin,
-        code=code,
-    )

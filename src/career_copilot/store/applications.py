@@ -247,7 +247,10 @@ def stats(handle: DatabaseHandle) -> dict[str, int]:
         preparable = conn.execute(
             "SELECT COUNT(*) FROM offers WHERE score >= 80 AND status IN ('new', 'shortlist')"
         ).fetchone()[0]
-        prepared = conn.execute("SELECT COUNT(*) FROM kits").fetchone()[0]
+        prepared = conn.execute(
+            "SELECT COUNT(*) FROM kits k JOIN offers o ON o.id = k.offer_id "
+            "WHERE o.status IN ('new', 'shortlist', 'prepared', 'to_finish')"
+        ).fetchone()[0]
         sent = conn.execute("SELECT COUNT(*) FROM applications WHERE status = 'sent'").fetchone()[0]
     return {
         "offres": int(offers_count),

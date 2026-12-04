@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import {
   Briefcase,
   Building2,
@@ -6,11 +6,9 @@ import {
   HelpCircle,
   LayoutDashboard,
   LogOut,
-  Menu,
   Moon,
   SlidersHorizontal,
   Sun,
-  X,
 } from "lucide-react";
 import type { NavTab } from "../lib/types";
 import { Button } from "./UiPrimitives";
@@ -48,13 +46,6 @@ export function AppShell({
   wideContent?: boolean;
   children: ReactNode;
 }) {
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
-
-  const selectAndClose = (tab: NavTab) => {
-    onSelectTab(tab);
-    setMobileNavOpen(false);
-  };
-
   const spaceDisplay = workspaceLabel || "local";
   const profileDisplay = candidateName || "Profil non configuré";
 
@@ -83,7 +74,7 @@ export function AppShell({
               <button
                 key={id}
                 type="button"
-                onClick={() => selectAndClose(id)}
+                onClick={() => onSelectTab(id)}
                 aria-current={active ? "page" : undefined}
                 className={`flex w-full items-center gap-2.5 rounded-md px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
                   active
@@ -120,7 +111,7 @@ export function AppShell({
             variant="ghost"
             size="sm"
             onClick={onLogout}
-            title="Changer de jeton d'accès"
+            title="Changer de clé d'accès"
             aria-label="Déconnexion"
           >
             <LogOut className="h-3.5 w-3.5" />
@@ -161,28 +152,16 @@ export function AppShell({
             {darkMode ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </Button>
           <Button
-            variant="secondary"
+            variant="ghost"
             size="sm"
-            onClick={() => setMobileNavOpen((prev) => !prev)}
-            aria-expanded={mobileNavOpen}
-            aria-label="Ouvrir le menu"
+            onClick={onLogout}
+            title="Changer de clé d'accès"
+            aria-label="Déconnexion"
           >
-            {mobileNavOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+            <LogOut className="h-4 w-4" />
           </Button>
         </div>
       </header>
-
-      {mobileNavOpen ? (
-        <div className="fixed inset-0 z-40 flex lg:hidden">
-          <div className="w-64 border-r border-hairline bg-surface shadow-xl">{navContent}</div>
-          <button
-            type="button"
-            aria-label="Fermer le menu"
-            className="flex-1 bg-black/50"
-            onClick={() => setMobileNavOpen(false)}
-          />
-        </div>
-      ) : null}
 
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:w-60 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-hairline lg:bg-surface">
         {navContent}
@@ -208,7 +187,7 @@ export function AppShell({
             <button
               key={id}
               type="button"
-              onClick={() => selectAndClose(id)}
+              onClick={() => onSelectTab(id)}
               aria-current={active ? "page" : undefined}
               className={`flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-medium cursor-pointer ${
                 active ? "text-editorial bg-subtle/60" : "text-ink-secondary hover:text-ink"

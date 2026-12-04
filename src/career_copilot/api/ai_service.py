@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from career_copilot.ai.composer import (
-    build_bridge_prompt,
     build_offer_copy_prompt,
     compose_offer_with_ai,
     parse_and_verify_bridge_reply,
@@ -15,7 +14,6 @@ from career_copilot.api.kit_generator import _row_to_offer_obj
 from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.api.schemas_ai import (
     AiBridgeApplyResponse,
-    AiBridgePromptResponse,
     AiEnhanceResponse,
     AiPresetListResponse,
     AiPresetSpec,
@@ -91,20 +89,6 @@ def get_offer_copy_prompt(service: CareerApiService, offer_id: str) -> OfferCopy
         has_uploaded_cv=bool(data["has_uploaded_cv"]),
         resolved_cv_category=resolved_cv[0] if resolved_cv else "",
         resolved_cv_filename=resolved_cv[2] if resolved_cv else "",
-        quick_links=[AiQuickLink(**link) for link in data["quick_links"]],
-    )
-
-
-def build_offer_bridge_prompt(service: CareerApiService, offer_id: str) -> AiBridgePromptResponse:
-    """Build a zero-PII cover-letter prompt ready to paste into ChatGPT, Le Chat, Gemini, or Claude."""
-    offer, _subject, current_letter = _require_offer_and_draft(service, offer_id)
-    cfg = service._profile()
-    cv_text = read_cv_text_for_offer(service.data_dir, offer)
-    data = build_bridge_prompt(offer, cfg, current_letter, cv_text=cv_text)
-    return AiBridgePromptResponse(
-        offer_id=offer_id,
-        prompt=str(data["prompt"]),
-        masked_fields=[str(x) for x in data["masked_fields"]],
         quick_links=[AiQuickLink(**link) for link in data["quick_links"]],
     )
 

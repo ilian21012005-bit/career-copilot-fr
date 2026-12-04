@@ -8,9 +8,7 @@ from datetime import date, timedelta
 from typing import Any
 
 from career_copilot.profile.model import (
-    DEFAULT_END_DATE,
     DEFAULT_JOB_RADIUS_KM,
-    DEFAULT_START_DATE,
     DEFAULT_WEEKS,
     MAX_CUSTOM_EXCLUDES,
     MAX_CUSTOM_QUERIES,
@@ -141,20 +139,17 @@ def _validate_candidate_block(raw_cand: Any) -> dict[str, Any]:
     candidate["weeks"] = require_int(
         raw_cand.get("weeks", DEFAULT_WEEKS), "candidate.weeks", min_val=1, max_val=156
     )
-    start_iso = parse_date_iso(raw_cand.get("start"), "candidate.start", default=DEFAULT_START_DATE)
-    start_dt = date.fromisoformat(start_iso)
+    start_iso = parse_date_iso(raw_cand.get("start"), "candidate.start", default=None)
     raw_end = raw_cand.get("end")
-    if raw_end is None or (isinstance(raw_end, str) and not raw_end.strip()):
-        computed_end = (
-            DEFAULT_END_DATE
-            if start_dt == DEFAULT_START_DATE and candidate["weeks"] == DEFAULT_WEEKS
-            else (start_dt + timedelta(days=max(7, int(candidate["weeks"]) * 7)))
-        )
-        end_iso = computed_end.isoformat()
+    if not start_iso:
+        end_iso = parse_date_iso(raw_end, "candidate.end", default=None)
+    elif raw_end is None or (isinstance(raw_end, str) and not raw_end.strip()):
+        start_dt = date.fromisoformat(start_iso)
+        end_iso = (start_dt + timedelta(days=max(7, int(candidate["weeks"]) * 7))).isoformat()
     else:
-        end_iso = parse_date_iso(raw_end, "candidate.end", default=DEFAULT_END_DATE)
-    if date.fromisoformat(end_iso) < start_dt:
-        raise ValueError("La date de fin doit être postérieure ou égale à la date de début.")
+        end_iso = parse_date_iso(raw_end, "candidate.end", default=None)
+        if end_iso and date.fromisoformat(end_iso) < date.fromisoformat(start_iso):
+            raise ValueError("La date de fin doit être postérieure ou égale à la date de début.")
     candidate["start"] = start_iso
     candidate["end"] = end_iso
     g_val = candidate["grammatical_gender"].strip().lower()

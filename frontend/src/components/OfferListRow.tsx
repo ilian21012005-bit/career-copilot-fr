@@ -5,13 +5,13 @@ import { formatRelativeAge, formatShortContract } from "./offerFormat";
 import { Button } from "./UiPrimitives";
 
 function rowSignal(offer: OfferSummary): { text: string; toneClass: string } | null {
-  if (offer.has_kit) return { text: "Dossier prêt", toneClass: "text-ok font-medium" };
-  if (offer.status === "shortlist") return { text: "★ Retenue", toneClass: "text-editorial font-medium" };
   if (offer.status === "interview") return { text: "Entretien", toneClass: "text-ok font-medium" };
   if (offer.status === "replied") return { text: "Réponse", toneClass: "text-ok font-medium" };
   if (offer.status === "applied") return { text: "Envoyée", toneClass: "text-editorial" };
   if (offer.status === "rejected") return { text: "Refusée", toneClass: "text-ink-muted" };
   if (offer.status === "ignored") return { text: "Écartée", toneClass: "text-ink-muted" };
+  if (offer.status === "shortlist") return { text: "★ Retenue", toneClass: "text-editorial font-medium" };
+  if (offer.has_kit) return { text: "Dossier prêt", toneClass: "text-ok font-medium" };
   const age = formatRelativeAge(offer.first_seen);
   return age ? { text: age, toneClass: "text-ink-muted tabular-nums" } : null;
 }

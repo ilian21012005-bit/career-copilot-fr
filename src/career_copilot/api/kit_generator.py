@@ -71,10 +71,8 @@ def render_letter_pdf_for_offer(
     letter_text: str,
     dest_pdf: Path,
     data_dir: Path,
-    template: str | None = None,
 ) -> Path:
     """Compile a 1-page French cover letter PDF with Typst into ``dest_pdf``."""
-    _ = template
     cand = candidate_name(cfg)
     raw_header = header_line(cfg)
     header_parts: list[str] = []
@@ -218,11 +216,9 @@ def generate_offer_kit(
     profile_file: Path,
     offer_id: str,
     *,
-    template: str | None = None,
     allow_ai: bool = True,
 ) -> tuple[bool, KitSummary]:
     """Prepare or refresh an offer's cover letter PDF and link the matching uploaded CV PDF."""
-    _ = template
     row = offers_store.get(handle, offer_id)
     if row is None:
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")

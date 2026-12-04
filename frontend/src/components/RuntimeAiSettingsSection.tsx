@@ -1,22 +1,8 @@
-import { useState } from "react";
-import { Check, CheckCircle2, ClipboardCopy, Cpu, ExternalLink } from "lucide-react";
+import { CheckCircle2, Cpu, ExternalLink } from "lucide-react";
 import type { AiPresetSpec, AiTestResponse } from "../lib/types";
 import { Button } from "./UiPrimitives";
 
 type AiProvider = "none" | "ollama" | "openai_compat" | "anthropic";
-
-const MCP_SNIPPET = JSON.stringify(
-  {
-    mcpServers: {
-      "career-copilot": {
-        command: "career-copilot-mcp",
-        args: [],
-      },
-    },
-  },
-  null,
-  2,
-);
 
 export interface RuntimeAiSettingsSectionProps {
   presets: AiPresetSpec[];
@@ -29,7 +15,6 @@ export interface RuntimeAiSettingsSectionProps {
   ollamaUrl: string;
   aiApiKey: string;
   hasAiApiKey: boolean;
-  commercialSafe: boolean;
   saving: boolean;
   testingAi: boolean;
   aiTestResult: AiTestResponse | null;
@@ -42,7 +27,6 @@ export interface RuntimeAiSettingsSectionProps {
     aiBaseUrl?: string;
     ollamaUrl?: string;
     aiApiKey?: string;
-    commercialSafe?: boolean;
   }) => void;
   onTestAi: () => void;
   onClearAiKey: () => void;
@@ -59,7 +43,6 @@ export function RuntimeAiSettingsSection({
   ollamaUrl,
   aiApiKey,
   hasAiApiKey,
-  commercialSafe,
   saving,
   testingAi,
   aiTestResult,
@@ -67,8 +50,6 @@ export function RuntimeAiSettingsSection({
   onTestAi,
   onClearAiKey,
 }: RuntimeAiSettingsSectionProps) {
-  const [copiedMcp, setCopiedMcp] = useState(false);
-
   const matchedPreset = presets.find((p) => p.id === aiPreset) || null;
   const selectValue = matchedPreset
     ? matchedPreset.id
@@ -100,16 +81,6 @@ export function RuntimeAiSettingsSection({
       aiEnabled: true,
     });
   };
-
-  async function handleCopyMcp() {
-    try {
-      await navigator.clipboard.writeText(MCP_SNIPPET);
-      setCopiedMcp(true);
-      window.setTimeout(() => setCopiedMcp(false), 2000);
-    } catch {
-      setCopiedMcp(false);
-    }
-  }
 
   return (
     <div className="space-y-3 rounded-md border border-hairline bg-canvas p-3.5">
@@ -148,13 +119,8 @@ export function RuntimeAiSettingsSection({
         >
           <option value="">Désactivée (100 % locale, sans IA)</option>
           {presets.map((p) => (
-            <option
-              key={p.id}
-              value={p.id}
-              disabled={commercialSafe && !p.commercial_allowed}
-            >
+            <option key={p.id} value={p.id}>
               {p.label}
-              {commercialSafe && !p.commercial_allowed ? " (non commercial)" : ""}
             </option>
           ))}
           <option value="custom">Personnalisé (fournisseur manuel)</option>
@@ -288,33 +254,6 @@ export function RuntimeAiSettingsSection({
               className="sm:col-span-2 rounded border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
             />
           ) : null}
-          <label className="sm:col-span-2 flex items-center gap-2 pt-1 text-xs text-ink-secondary cursor-pointer">
-            <input
-              type="checkbox"
-              checked={commercialSafe}
-              onChange={(e) => onChangePresetState({ commercialSafe: e.target.checked })}
-            />
-            Mode commercial strict (désactive La Bonne Alternance &amp; offres gratuites non-commerciales)
-          </label>
-        </div>
-      </details>
-
-      <details className="rounded border border-hairline bg-surface px-2.5 py-2 text-xs">
-        <summary className="cursor-pointer font-medium text-ink-secondary">
-          Intégration développeurs (MCP stdio)
-        </summary>
-        <div className="mt-2 space-y-2">
-          <p className="text-[11px] text-ink-muted">
-            Permet à Claude Desktop, Cursor ou un agent local de lire tes offres sans exposer
-            d&apos;accès réseau.
-          </p>
-          <pre className="overflow-x-auto rounded border border-hairline bg-canvas p-2 font-mono text-[11px] text-ink">
-            {MCP_SNIPPET}
-          </pre>
-          <Button type="button" variant="secondary" size="sm" onClick={() => void handleCopyMcp()}>
-            {copiedMcp ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}
-            {copiedMcp ? "Configuration copiée" : "Copier la config MCP"}
-          </Button>
         </div>
       </details>
     </div>

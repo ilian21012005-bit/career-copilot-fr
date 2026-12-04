@@ -77,7 +77,7 @@ _MAX_BODY_CV_IMPORT = 8 * 1024 * 1024
 def _body_limit_for_path(path: str) -> int:
     if path == "/api/v1/auth/exchange":
         return _MAX_BODY_EXCHANGE
-    if path == "/api/v1/profile/import-cv" or path.startswith("/api/v1/cvs/"):
+    if path.startswith("/api/v1/cvs/"):
         return _MAX_BODY_CV_IMPORT
     return _MAX_BODY_DEFAULT
 
@@ -229,7 +229,6 @@ def create_app(
     token: str | None = None,
     token_file: Path | str | None = None,
     daily_runner: Callable[[int, bool], dict[str, Any] | None] | None = None,
-    sync_runner: Callable[[str], int] | None = None,
     run_timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
     enable_default_runners: bool = True,
     enable_radar: bool = False,
@@ -266,7 +265,6 @@ def create_app(
         data_dir=resolved_data_dir,
         profile_path=profile_path,
         daily_runner=resolved_daily_runner,
-        sync_runner=sync_runner,
         run_timeout_seconds=run_timeout_seconds,
     )
     radar = ContinuousRadar(service)

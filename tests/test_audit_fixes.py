@@ -57,7 +57,7 @@ class AuditFixesTest(unittest.TestCase):
                 "demo-alt-devops-lyon",
                 "demo-job-mediatheque-lyon",
             ):
-                svc.generate_offer_kit(offer_id, template="classique_fr")
+                svc.generate_offer_kit(offer_id)
                 pdf_bytes, _name = svc.get_offer_letter_pdf(offer_id)
                 pdf_file = data_dir / f"{offer_id}-check.pdf"
                 pdf_file.write_bytes(pdf_bytes)

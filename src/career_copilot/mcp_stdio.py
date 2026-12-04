@@ -124,8 +124,7 @@ def _dispatch_tool(service: CareerApiService, name: str, args: dict[str, Any]) -
 
     if name == "prepare_offer_kit":
         offer_id = str(args.get("offer_id") or "").strip()
-        tpl = str(args.get("template") or "").strip() or None
-        created, summary = service.generate_offer_kit(offer_id, template=tpl, allow_ai=False)
+        created, summary = service.generate_offer_kit(offer_id, allow_ai=False)
         return _tool_result({"created": created, "kit": summary.model_dump()})
 
     return _tool_result(f"Outil MCP inconnu : {name}", is_error=True)

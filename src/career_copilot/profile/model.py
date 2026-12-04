@@ -22,9 +22,7 @@ STANDALONE_ENV = "STANDALONE_CAREER_MODE"
 SCHEMA_VERSION = 2
 MAX_PROFILE_BYTES = 262_144
 DEFAULT_JOB_RADIUS_KM = 15.0
-DEFAULT_WEEKS = 17
-DEFAULT_START_DATE = date(2027, 1, 18)
-DEFAULT_END_DATE = date(2027, 5, 14)
+DEFAULT_WEEKS = 16
 
 MAX_ZONES = 10
 MAX_FACTS = 60
@@ -281,8 +279,10 @@ def build_config_from_normalized(
     preset = presets_mod.get_preset(preset_id)
 
     cand = copy.deepcopy(normalized["candidate"])
-    cand["start"] = date.fromisoformat(str(cand["start"]))
-    cand["end"] = date.fromisoformat(str(cand["end"]))
+    raw_start = str(cand.get("start") or "").strip()
+    raw_end = str(cand.get("end") or "").strip()
+    cand["start"] = date.fromisoformat(raw_start) if raw_start else None
+    cand["end"] = date.fromisoformat(raw_end) if raw_end else None
 
     skills_block = normalized.get("skills") or {}
     if "owned" in skills_block and skills_block["owned"] is not None:

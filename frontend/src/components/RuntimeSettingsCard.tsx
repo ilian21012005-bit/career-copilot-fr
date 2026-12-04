@@ -36,7 +36,6 @@ export function RuntimeSettingsCard({
   const [radarEnabled, setRadarEnabled] = useState(false);
   const [radarInterval, setRadarInterval] = useState(30);
   const [radarPrepareKits, setRadarPrepareKits] = useState(false);
-  const [commercialSafe, setCommercialSafe] = useState(false);
 
   const [ftClientId, setFtClientId] = useState("");
   const [ftClientSecret, setFtClientSecret] = useState("");
@@ -69,7 +68,6 @@ export function RuntimeSettingsCard({
       setRadarEnabled(cfg.radar_enabled);
       setRadarInterval(cfg.radar_interval_minutes);
       setRadarPrepareKits(cfg.radar_prepare_kits);
-      setCommercialSafe(cfg.commercial_safe);
       setAiEnabled(cfg.ai_enabled);
       setAiPreset(cfg.ai_preset || "");
       setAiOnRadar(Boolean(cfg.ai_on_radar));
@@ -96,7 +94,6 @@ export function RuntimeSettingsCard({
         radar_enabled: radarEnabled,
         radar_interval_minutes: radarInterval,
         radar_prepare_kits: radarPrepareKits,
-        commercial_safe: commercialSafe,
         ai_enabled: aiProvider !== "none" && aiEnabled,
         ai_preset: aiPreset,
         ai_on_radar: aiOnRadar,
@@ -177,7 +174,6 @@ export function RuntimeSettingsCard({
     setAiTestResult(null);
     try {
       const updated = await api.updateRuntimeSettings({
-        commercial_safe: commercialSafe,
         ai_enabled: aiProvider !== "none" ? true : aiEnabled,
         ai_preset: aiPreset,
         ai_on_radar: aiOnRadar,
@@ -371,7 +367,6 @@ export function RuntimeSettingsCard({
         ollamaUrl={ollamaUrl}
         aiApiKey={aiApiKey}
         hasAiApiKey={settings.has_ai_api_key}
-        commercialSafe={commercialSafe}
         saving={saving}
         testingAi={testingAi}
         aiTestResult={aiTestResult}
@@ -384,7 +379,6 @@ export function RuntimeSettingsCard({
           if (patch.aiBaseUrl !== undefined) setAiBaseUrl(patch.aiBaseUrl);
           if (patch.ollamaUrl !== undefined) setOllamaUrl(patch.ollamaUrl);
           if (patch.aiApiKey !== undefined) setAiApiKey(patch.aiApiKey);
-          if (patch.commercialSafe !== undefined) setCommercialSafe(patch.commercialSafe);
           setAiTestResult(null);
         }}
         onTestAi={() => void handleTestAi()}

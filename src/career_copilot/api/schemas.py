@@ -22,8 +22,6 @@ from career_copilot.api.schemas_ops import (
     RunDetailResponse,
     RunListResponse,
     RunSummary,
-    SyncRunTriggerRequest,
-    SyncRunTriggerResponse,
 )
 
 
@@ -76,8 +74,6 @@ class StatusCounts(BaseModel):
     kits_total: int = Field(ge=0)
     applications_sent: int = Field(ge=0)
     applied_today: int = Field(ge=0)
-    planned_today: int = Field(ge=0)
-    unreconciled_submissions: bool = False
 
 
 class StatusResponse(BaseModel):
@@ -375,6 +371,4 @@ __all__ = [
     "StatusCounts",
     "StatusLastSummary",
     "StatusResponse",
-    "SyncRunTriggerRequest",
-    "SyncRunTriggerResponse",
 ]

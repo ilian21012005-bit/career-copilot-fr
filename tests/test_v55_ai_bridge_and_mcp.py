@@ -140,12 +140,10 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
                 self.assertNotIn("gemini_free", ids_safe)
                 self.assertIn("mistral", ids_safe)
 
-                bp = client.post(f"/api/v1/offers/{offer_id}/ai/bridge-prompt", headers=headers)
-                self.assertEqual(bp.status_code, 200)
-                bp_json = bp.json()
-                self.assertNotIn("Alex Martin", bp_json["prompt"])
-                self.assertNotIn("alex.martin@example.org", bp_json["prompt"])
-                self.assertGreaterEqual(len(bp_json["quick_links"]), 4)
+                cp = client.get(f"/api/v1/offers/{offer_id}/copy-prompt", headers=headers)
+                self.assertEqual(cp.status_code, 200)
+                cp_json = cp.json()
+                self.assertGreaterEqual(len(cp_json["quick_links"]), 4)
 
                 raw_reply = (
                     "Voici votre lettre :\n\n```markdown\n"
@@ -158,7 +156,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
                 applied = client.post(
                     f"/api/v1/offers/{offer_id}/ai/bridge-apply",
                     headers=headers,
-                    json={"raw_reply": raw_reply, "template": "classique_fr", "compile_pdf": True},
+                    json={"raw_reply": raw_reply, "compile_pdf": True},
                 )
                 self.assertEqual(applied.status_code, 200)
                 app_json = applied.json()
@@ -203,7 +201,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         offer_id = "demo-job-mediatheque-lyon"
         service = CareerApiService(data_dir=self.data_dir, profile_path=self.profile_path)
         with patch("career_copilot.api.kit_generator.compose_offer_with_ai") as mock_compose:
-            service.generate_offer_kit(offer_id, template="classique_fr", allow_ai=False)
+            service.generate_offer_kit(offer_id, allow_ai=False)
             mock_compose.assert_not_called()
 
     def test_compose_retry_on_rate_limit_field_fallback_and_cliche_warning(self) -> None:
@@ -235,7 +233,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
             url: str, payload: dict[str, object], **_kwargs: object
         ) -> tuple[int, dict[str, object]]:
             calls.append(f"{url}:{payload.get('model')}")
-            if payload.get("model") == "gemini-3.5-flash-lite":
+            if payload.get("model") == "gemini-2.5-flash-lite":
                 return (429, {"error": {"message": "Quota minute atteint"}})
             return (
                 200,
@@ -268,7 +266,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
 
         self.assertTrue(res["ok"])
         self.assertEqual(len(calls), 2)
-        self.assertEqual(res["model_used"], "gemini-3.1-flash-lite")
+        self.assertEqual(res["model_used"], "gemini-2.5-flash")
         self.assertIn("Alex Martin", res["letter"])
         self.assertIn("Entreprise Demo SARL", res["letter"])
         self.assertTrue(any("formule(s) générique(s)" in w.lower() for w in res["warnings"]))
@@ -318,7 +316,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         gem_cfg = {
             "provider": "openai_compat",
             "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
-            "model": "gemini-3.5-flash-lite",
+            "model": "gemini-2.5-flash-lite",
             "api_key": "demo-gem-placeholder",
             "ollama_url": "http://127.0.0.1:11434",
         }
@@ -330,7 +328,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
                     "data": [
                         {"id": "models/gemini-embedding-1"},
                         {"id": "models/gemini-2.5-flash-tts"},
-                        {"id": "models/gemini-3.5-flash-lite"},
+                        {"id": "models/gemini-2.5-flash-lite"},
                     ]
                 },
             ),
@@ -338,25 +336,28 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
             gem_models = discover_models_for_config(
                 gem_cfg, data_dir=self.data_dir, force_refresh=True
             )
-        self.assertEqual(gem_models[0], "gemini-3.5-flash-lite")
+        self.assertEqual(gem_models[0], "gemini-2.5-flash-lite")
         self.assertNotIn("gemini-embedding-1", gem_models)
         self.assertNotIn("gemini-2.5-flash-tts", gem_models)
 
         ant_cfg = {
             "provider": "anthropic",
             "base_url": "https://api.anthropic.com/v1/messages",
-            "model": "claude-haiku-5-5",
+            "model": "claude-3-5-haiku-latest",
             "api_key": "demo-ant-placeholder",
             "ollama_url": "http://127.0.0.1:11434",
         }
         with patch(
             "career_copilot.ai.models_cache.get_json",
-            return_value=(200, {"data": [{"id": "claude-haiku-5-5"}, {"id": "claude-sonnet-5-5"}]}),
+            return_value=(
+                200,
+                {"data": [{"id": "claude-3-5-haiku-latest"}, {"id": "claude-sonnet-4-5"}]},
+            ),
         ):
             ant_models = discover_models_for_config(
                 ant_cfg, data_dir=self.data_dir, force_refresh=True
             )
-        self.assertIn("claude-sonnet-5-5", ant_models)
+        self.assertIn("claude-sonnet-4-5", ant_models)
 
         # test_ai_connection auto-switches on 404 model_deprecated
         save_runtime_settings(
@@ -364,7 +365,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
             {
                 "commercial_safe": False,
                 "ai_preset": "gemini_free",
-                "ai_model": "gemini-2.5-flash-lite",
+                "ai_model": "gemini-2.0-flash",
                 "ai_enabled": True,
                 "ai_api_key": "demo-gem-placeholder",
             },
@@ -372,7 +373,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         with (
             patch(
                 "career_copilot.ai.models_cache.get_json",
-                return_value=(200, {"data": [{"id": "models/gemini-3.5-flash-lite"}]}),
+                return_value=(200, {"data": [{"id": "models/gemini-2.5-flash-lite"}]}),
             ),
             patch(
                 "career_copilot.ai.client.post_json",
@@ -381,7 +382,7 @@ class V55AiBridgeAndMcpTest(unittest.TestCase):
         ):
             t_res = ping_ai_connection(data_dir=self.data_dir)
         self.assertTrue(t_res["ok"])
-        self.assertEqual(t_res["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(t_res["model"], "gemini-2.5-flash-lite")
         self.assertIn("basculé automatiquement", t_res["detail"])
 
         offer = SimpleNamespace(

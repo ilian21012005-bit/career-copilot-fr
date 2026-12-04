@@ -101,9 +101,9 @@ def validate_https_url(value: Any, field_name: str) -> str:
     return text
 
 
-def parse_date_iso(value: Any, field_name: str, *, default: date) -> str:
+def parse_date_iso(value: Any, field_name: str, *, default: date | None = None) -> str:
     if value is None or value == "":
-        return default.isoformat()
+        return default.isoformat() if default is not None else ""
     if type(value) is date:
         return value.isoformat()
     if isinstance(value, Mapping) and "__date__" in value:

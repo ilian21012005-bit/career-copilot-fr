@@ -57,7 +57,10 @@ export function OffersView({
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showSecondary, setShowSecondary] = useState(false);
   const [dirtyLetter, setDirtyLetter] = useState(false);
-  const isDesktopRef = useRef(true);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" ? window.matchMedia("(min-width: 1024px)").matches : true,
+  );
+  const isDesktopRef = useRef(isDesktop);
   const pendingSelectIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -70,6 +73,7 @@ export function OffersView({
     const mq = window.matchMedia("(min-width: 1024px)");
     const sync = () => {
       isDesktopRef.current = mq.matches;
+      setIsDesktop(mq.matches);
     };
     sync();
     mq.addEventListener("change", sync);
@@ -383,16 +387,18 @@ export function OffersView({
             />
           </div>
 
-          <div className="hidden lg:block lg:overflow-hidden">
-            <OfferDetailPanel
-              offerId={selectedId}
-              candidateName={status?.candidate_name || ""}
-              onChanged={onRefreshAll}
-              onQuickDismiss={(cur: OfferDetail) => void handleDismissWithUndo(cur, true)}
-              onDirtyChange={setDirtyLetter}
-              notify={notify}
-            />
-          </div>
+          {isDesktop ? (
+            <div className="hidden lg:block lg:overflow-hidden">
+              <OfferDetailPanel
+                offerId={selectedId}
+                candidateName={status?.candidate_name || ""}
+                onChanged={onRefreshAll}
+                onQuickDismiss={(cur: OfferDetail) => void handleDismissWithUndo(cur, true)}
+                onDirtyChange={setDirtyLetter}
+                notify={notify}
+              />
+            </div>
+          ) : null}
         </div>
       )}
 

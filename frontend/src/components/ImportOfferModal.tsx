@@ -1,5 +1,4 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Bookmark, Copy } from "lucide-react";
 import { api } from "../lib/api";
 import type { BookmarkletDraft } from "../lib/types";
 import { Button, ModalShell } from "./UiPrimitives";
@@ -27,10 +26,6 @@ export function ImportOfferModal({
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const [showBookmarklet, setShowBookmarklet] = useState(false);
-  const [bookmarkletCode, setBookmarkletCode] = useState("");
-  const [bookmarkletBusy, setBookmarkletBusy] = useState(false);
-
   useEffect(() => {
     if (!open) {
       setUrl("");
@@ -39,7 +34,6 @@ export function ImportOfferModal({
       setCity("");
       setContract(defaultContract);
       setText("");
-      setShowBookmarklet(false);
       return;
     }
     setContract(defaultContract);
@@ -48,31 +42,6 @@ export function ImportOfferModal({
     if (initialDraft.title !== undefined) setTitle(initialDraft.title);
     if (initialDraft.text !== undefined) setText(initialDraft.text);
   }, [open, initialDraft, defaultContract]);
-
-  const handleLoadBookmarklet = async () => {
-    setShowBookmarklet((prev) => !prev);
-    if (bookmarkletCode) return;
-    setBookmarkletBusy(true);
-    try {
-      const origin = `${window.location.protocol}//${window.location.host}`;
-      const res = await api.getOfferBookmarklet(origin);
-      setBookmarkletCode(res.code);
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Bookmarklet indisponible.", "error");
-    } finally {
-      setBookmarkletBusy(false);
-    }
-  };
-
-  const handleCopyBookmarklet = async () => {
-    if (!bookmarkletCode) return;
-    try {
-      await navigator.clipboard.writeText(bookmarkletCode);
-      notify("Favori copié — crée un nouveau favori et colle-le comme URL.", "success");
-    } catch {
-      notify("Copie presse-papiers refusée — copie le code manuellement.", "error");
-    }
-  };
 
   const handleSubmit = async (ev: FormEvent) => {
     ev.preventDefault();
@@ -106,46 +75,6 @@ export function ImportOfferModal({
   return (
     <ModalShell open={open} title="Importer une offre" onClose={onClose}>
       <form onSubmit={handleSubmit} className="space-y-3">
-        <div className="flex items-center justify-between rounded border border-hairline bg-canvas px-3 py-2 text-xs">
-          <span className="text-ink-secondary">Importer depuis LinkedIn, WTTJ, Indeed en 1 clic</span>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            onClick={() => void handleLoadBookmarklet()}
-          >
-            <Bookmark className="h-3.5 w-3.5" />
-            Raccourci favori (1 clic)
-          </Button>
-        </div>
-
-        {showBookmarklet ? (
-          <div className="rounded border border-hairline bg-subtle/50 p-3 space-y-2 text-xs">
-            <p className="text-ink-secondary">
-              Copie ce code et colle-le dans l&apos;URL d&apos;un nouveau favori navigateur : sur
-              n&apos;importe quelle annonce, un clic ouvrira cet écran pré-rempli.
-            </p>
-            <div className="flex items-center gap-2">
-              <input
-                type="text"
-                readOnly
-                aria-label="Code du bookmarklet"
-                value={bookmarkletBusy ? "Génération…" : bookmarkletCode}
-                className="flex-1 rounded border border-hairline bg-surface px-2.5 py-1 font-mono text-[11px] text-ink"
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                disabled={!bookmarkletCode}
-                onClick={() => void handleCopyBookmarklet()}
-              >
-                <Copy className="h-3.5 w-3.5" />
-                Copier
-              </Button>
-            </div>
-          </div>
-        ) : null}
 
         <div>
           <label htmlFor="imp-url" className="block text-xs font-medium text-ink-secondary">

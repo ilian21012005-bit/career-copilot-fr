@@ -20,6 +20,7 @@ import {
 } from "../lib/setupDraft";
 import type {
   AiStatusResponse,
+  CvExtractedDraft,
   NotifyFn,
   SetupStatusResponse,
   SourcePluginStatus,
@@ -103,10 +104,37 @@ export function SetupView({
     }
   }, []);
 
-  const handleCvChanged = useCallback(() => {
-    void loadSetup(false);
-    onRefreshAll();
-  }, [loadSetup, onRefreshAll]);
+  const handleCvChanged = useCallback(
+    (extractedDraft?: CvExtractedDraft | null) => {
+      if (extractedDraft) {
+        setDraft((prev) => {
+          const nextCand = { ...prev.cand };
+          for (const [k, v] of Object.entries(extractedDraft.candidate || {})) {
+            if (v && !String((nextCand as Record<string, string>)[k] || "").trim()) {
+              (nextCand as Record<string, string>)[k] = v;
+            }
+          }
+          const incomingSkills = (extractedDraft.owned_skills || []).filter(
+            (s) => s && !prev.ownedSkills.includes(s),
+          );
+          const nextZones =
+            prev.zones.length === 0 && extractedDraft.zone ? [extractedDraft.zone] : prev.zones;
+          const nextPreset =
+            !prev.preset && extractedDraft.preset_id ? extractedDraft.preset_id : prev.preset;
+          return {
+            ...prev,
+            cand: nextCand,
+            ownedSkills: [...prev.ownedSkills, ...incomingSkills],
+            zones: nextZones,
+            preset: nextPreset,
+          };
+        });
+      }
+      void loadSetup(false);
+      onRefreshAll();
+    },
+    [loadSetup, onRefreshAll],
+  );
 
   const forceReloadAll = useCallback(() => {
     setPurgeVersion((v) => v + 1);

@@ -1,4 +1,4 @@
-"""v4.1 feature tests: setup experiences/projects & zone radii, RGPD export/purge, bookmarklet."""
+"""v4.1 feature tests: setup experiences/projects & zone radii, RGPD export/purge."""
 
 from __future__ import annotations
 
@@ -146,18 +146,3 @@ class V41FeaturesTest(unittest.TestCase):
         after = self.client.get("/api/v1/setup", headers=self.headers)
         self.assertEqual(after.status_code, 200)
         self.assertFalse(after.json()["configured"])
-
-    def test_bookmarklet_allows_loopback_and_rejects_external_origin(self) -> None:
-        ok = self.client.get(
-            "/api/v1/bookmarklet?origin=http://127.0.0.1:8888",
-            headers=self.headers,
-        )
-        self.assertEqual(ok.status_code, 200)
-        code = ok.json()["code"]
-        self.assertIn("http://127.0.0.1:8888/#import=", code)
-
-        bad = self.client.get(
-            "/api/v1/bookmarklet?origin=https://evil.example",
-            headers=self.headers,
-        )
-        self.assertEqual(bad.status_code, 400)

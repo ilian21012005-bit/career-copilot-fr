@@ -10,8 +10,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from career_copilot.paths import kits_root_dir
-from career_copilot.profile import get_profile
+from career_copilot.paths import PROFILE_FILENAME, kits_root_dir
+from career_copilot.profile import get_profile, load_profile
 from career_copilot.store import offers as offers_mod
 from career_copilot.store.connection import DatabaseHandle, now_iso
 
@@ -64,10 +64,15 @@ def file_fingerprint(path: Path | str | None) -> str | None:
         return None
 
 
-def profile_fingerprint(*, kit_schema_version: int = KIT_SCHEMA_VERSION) -> str | None:
+def profile_fingerprint(
+    *,
+    kit_schema_version: int = KIT_SCHEMA_VERSION,
+    profile_path: Path | None = None,
+) -> str | None:
     """Bind kits to active candidate profile data and schema version."""
     try:
-        profile_dict = get_profile().to_dict()
+        cfg = load_profile(profile_path) if profile_path is not None else get_profile()
+        profile_dict = cfg.to_dict()
         data: dict[str, Any] = {
             "kit_schema_version": kit_schema_version,
             "profile": profile_dict,
@@ -254,15 +259,16 @@ def validation_is_current(
         from career_copilot.letters.storage import validation_is_current as letter_valid
 
         letters_dir = handle.data_dir / "lettres"
+        profile_file = handle.data_dir / PROFILE_FILENAME
         deps = LetterDeps(
             folder=lambda: letters_dir,
-            get_profile=get_profile,
+            get_profile=lambda: load_profile(profile_file),
             ensure_private_directory=lambda p: None,
             protect_private_file=lambda p: None,
             write_private_text=lambda p, txt: None,
             read_offer_page=lambda _u: "",
             html_to_pdf=lambda _h, _p: None,
-            profile_fingerprint=profile_fingerprint,
+            profile_fingerprint=lambda: profile_fingerprint(profile_path=profile_file),
             ai_profile=lambda: "",
             name_override=lambda: "",
             sender_name=lambda: "",

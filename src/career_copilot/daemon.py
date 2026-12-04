@@ -293,9 +293,9 @@ def build_parser() -> argparse.ArgumentParser:
         help="Répertoire de données local (défaut : CAREER_COPILOT_DATA_DIR ou ./data).",
     )
     parser.add_argument(
-        "--send",
+        "--prepare-kits",
         action="store_true",
-        help="Active le drapeau auto_submit lors des cycles planifiés.",
+        help="Pré-génère les dossiers PDF lors des cycles planifiés (zéro envoi automatique).",
     )
     parser.add_argument(
         "--time",
@@ -356,7 +356,7 @@ def main(
     """Run the standalone scheduled daemon with clean SIGINT/SIGTERM shutdown."""
     args = build_parser().parse_args(argv)
     data_dir = args.data_dir.expanduser() if args.data_dir is not None else _default_data_dir()
-    auto_submit = bool(args.send or os.getenv("AUTOPILOT_SEND") == "1")
+    auto_submit = bool(args.prepare_kits)
     schedule = parse_schedule_times(args.time)
 
     lock_fh = _acquire_lock(data_dir)

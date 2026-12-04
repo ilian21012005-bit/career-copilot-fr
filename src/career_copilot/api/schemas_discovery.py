@@ -26,23 +26,6 @@ class OfferImportResponse(BaseModel):
     offer: dict[str, Any]
 
 
-class CvImportRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    raw_text: str = Field(default="", max_length=40000)
-    pdf_base64: str = Field(default="", max_length=7_500_000)
-    preset_hint: str = Field(default="", max_length=60)
-    apply: bool = False
-
-
-class CvImportResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    ok: bool = True
-    applied: bool = False
-    draft: dict[str, Any]
-
-
 class CitySuggestion(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -184,6 +167,7 @@ class CvVaultUploadRequest(BaseModel):
 class CvVaultUploadResponse(CvVaultSlotResponse):
     ok: bool = True
     profile_updated: bool = False
+    extracted_draft: dict[str, Any] | None = None
 
 
 class CvVaultDeleteResponse(BaseModel):
@@ -238,14 +222,6 @@ class RgpdPurgeResponse(BaseModel):
 
     ok: bool = True
     removed: list[str] = Field(default_factory=list)
-
-
-class BookmarkletResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    label: str
-    origin: str
-    code: str
 
 
 class RuntimeSettingsResponse(BaseModel):

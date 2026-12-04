@@ -89,8 +89,7 @@ def _add_runtime_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
     daemon_cmd = sub.add_parser("daemon", help="Démarrer le daemon planifié standalone.")
     daemon_cmd.add_argument(
         "--prepare-kits",
-        "--send",
-        dest="send",
+        dest="prepare_kits",
         action="store_true",
         help="Pré-générer les dossiers PDF lors des cycles planifiés (zéro envoi automatique).",
     )
@@ -108,11 +107,6 @@ def _add_runtime_subparsers(sub: argparse._SubParsersAction[argparse.ArgumentPar
         "--once",
         action="store_true",
         help="Exécuter un cycle standalone unique puis quitter.",
-    )
-    daemon_cmd.add_argument(
-        "--standalone",
-        action="store_true",
-        help="Drapeau conservé pour compatibilité.",
     )
     daemon_cmd.add_argument(
         "--every-minutes",
@@ -188,8 +182,8 @@ def _resolve_data_dir(cli_data_dir: Path | None) -> Path:
 
 def _run_daemon(args: argparse.Namespace) -> int:
     forward_args: list[str] = []
-    if args.send:
-        forward_args.append("--send")
+    if getattr(args, "prepare_kits", False):
+        forward_args.append("--prepare-kits")
     if args.time:
         forward_args.extend(["--time", str(args.time)])
     if args.skip_initial:

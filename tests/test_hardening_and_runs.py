@@ -18,7 +18,7 @@ from unittest import mock
 from career_copilot import cli as career_cli
 from career_copilot.api.app import FASTAPI_AVAILABLE, SECURITY_HEADERS, create_app
 from career_copilot.api.runs_service import ApiServiceError
-from career_copilot.api.schemas import DailyRunTriggerRequest, SyncRunTriggerRequest
+from career_copilot.api.schemas import DailyRunTriggerRequest
 from career_copilot.api.service import CareerApiService
 from career_copilot.profile import build_example_profile_v2
 from career_copilot.sources.providers import csp as csp_provider
@@ -41,11 +41,6 @@ class ApiRunsLifecycleTest(unittest.TestCase):
             service.trigger_daily_run(DailyRunTriggerRequest())
         self.assertEqual(daily_ctx.exception.status_code, 503)
         self.assertEqual(daily_ctx.exception.code, "runner_not_configured")
-
-        with self.assertRaises(ApiServiceError) as sync_ctx:
-            service.trigger_sync_run(SyncRunTriggerRequest(source="imap"))
-        self.assertEqual(sync_ctx.exception.status_code, 503)
-        self.assertEqual(sync_ctx.exception.code, "runner_not_configured")
         self.assertEqual(service.list_runs().runs, [])
 
     def test_daily_run_success_error_timeout_and_zero_409_deadlock(self) -> None:
@@ -95,11 +90,10 @@ class ApiRunsLifecycleTest(unittest.TestCase):
         finally:
             release.set()
 
-    def test_stale_running_row_is_reaped_and_sync_errors_and_timeouts_recover(self) -> None:
+    def test_stale_running_row_is_reaped_and_recovers(self) -> None:
         svc = CareerApiService(
             data_dir=self.base / "stale",
             daily_runner=lambda _rid, _auto: {"summary": "recovered"},
-            sync_runner=lambda _src: (_ for _ in ()).throw(ValueError("bad_imap")),
             run_timeout_seconds=0.1,
         )
         old_ts = (datetime.now().astimezone() - timedelta(hours=2)).isoformat(timespec="seconds")
@@ -112,10 +106,6 @@ class ApiRunsLifecycleTest(unittest.TestCase):
         self.assertTrue(svc.wait_for_runs(timeout=3.0))
         self.assertEqual(svc.get_run(1).status, "timed_out")
         self.assertEqual(svc.get_run(triggered.run_id).status, "succeeded")
-
-        sync_failed = svc.trigger_sync_run(SyncRunTriggerRequest(source="imap"))
-        self.assertEqual(sync_failed.status, "failed")
-        self.assertEqual(svc.get_run(sync_failed.run_id).error_code, "sync_failed")
 
 
 class HttpSecurityHeadersAndRunsHttpTest(unittest.TestCase):
@@ -141,9 +131,6 @@ class HttpSecurityHeadersAndRunsHttpTest(unittest.TestCase):
             daily_503 = client_nr.post("/api/v1/runs/daily", json={}, headers=headers)
             self.assertEqual(daily_503.status_code, 503)
             self.assertEqual(daily_503.json()["code"], "runner_not_configured")
-
-            sync_503 = client_nr.post("/api/v1/runs/sync", json={"source": "imap"}, headers=headers)
-            self.assertEqual(sync_503.status_code, 503)
 
             # Anti-DNS-rebinding Host validation
             bad_host = client_nr.get("/healthz", headers={"Host": "evil.attacker.example:8765"})

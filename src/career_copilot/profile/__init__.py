@@ -10,10 +10,8 @@ from .availability import (
     format_mobility_with_license,
 )
 from .model import (
-    DEFAULT_END_DATE,
     DEFAULT_JOB_RADIUS_KM,
     DEFAULT_PROFILE_PATH,
-    DEFAULT_START_DATE,
     DEFAULT_WEEKS,
     MAX_CUSTOM_EXCLUDES,
     MAX_CUSTOM_QUERIES,
@@ -60,10 +58,8 @@ from .validation import (
 
 __all__ = [
     "AVAILABILITY_SLOT_LABELS",
-    "DEFAULT_END_DATE",
     "DEFAULT_JOB_RADIUS_KM",
     "DEFAULT_PROFILE_PATH",
-    "DEFAULT_START_DATE",
     "DEFAULT_WEEKS",
     "LOG",
     "MAX_CUSTOM_EXCLUDES",

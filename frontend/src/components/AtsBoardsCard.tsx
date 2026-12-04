@@ -123,107 +123,26 @@ export function AtsBoardsCard({
   const hostEntries = Object.entries(discovered?.breakdown_by_host || {});
 
   return (
-    <section className="rounded-md border border-hairline bg-surface p-5 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
-        <div>
-          <h2 className="font-editorial text-xl font-medium text-ink">
-            Portails carrières directs &amp; Extension navigateur
-          </h2>
-          <p className="text-xs text-ink-secondary">
-            Collecte gratuite directement sur les sites carrières (SmartRecruiters, Greenhouse,
-            Ashby, Lever, Teamtailor, Recruitee). Laisse vide pour utiliser la liste FR vérifiée.
-          </p>
-        </div>
-        <Badge tone="ok">Accès direct gratuit</Badge>
-      </div>
-
-      {discovered && discovered.total_offers_scanned > 0 ? (
-        <div className="rounded-md border border-hairline bg-canvas p-3.5 space-y-2.5 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-semibold text-ink">Origine des offres en base</span>
-            <span className="font-mono text-[11px] text-ink-secondary">
-              {discovered.direct_ats_offers} portail(s) direct(s) · {discovered.aggregator_offers}{" "}
-              site(s) d&apos;annonces / {discovered.total_offers_scanned} total
-            </span>
-          </div>
-          {hostEntries.length > 0 ? (
-            <div className="flex flex-wrap gap-1.5">
-              {hostEntries.map(([host, count]) => (
-                <Badge key={host} mono>
-                  {host === "manual.local" ? "Import manuel" : host} ({count})
-                </Badge>
-              ))}
-            </div>
-          ) : null}
-          {newDetected.length > 0 ? (
-            <div className="border-t border-hairline pt-2 space-y-1.5">
-              <p className="text-[11px] text-ink-secondary">
-                Nouveaux portails recruteurs détectés dans tes offres (cliquables pour passer en
-                veille directe) :
+    <div className="space-y-5">
+      <section className="rounded-md border border-hairline bg-surface p-5 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+          <div className="flex items-center gap-2">
+            <Puzzle className="h-5 w-5 text-editorial" />
+            <div>
+              <h2 className="font-editorial text-xl font-medium text-ink">
+                Extension navigateur Co-pilot
+              </h2>
+              <p className="text-xs text-ink-secondary">
+                Pré-remplissage humain + CV PDF sur les portails carrières, avec Copie express 1 clic.
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                {newDetected.map((item) => (
-                  <Button
-                    key={`${item.provider}-${item.slug}`}
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    disabled={saving}
-                    onClick={() => void handleAddDiscovered(item)}
-                  >
-                    <PlusCircle className="h-3 w-3" />
-                    {item.slug} ({item.provider} · {item.offer_count})
-                  </Button>
-                ))}
-              </div>
             </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      <form onSubmit={handleSave} className="space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          {ATS_PROVIDERS.map(({ key, label }) => (
-            <div key={key}>
-              <label htmlFor={`ats-${key}`} className="block text-xs font-medium text-ink-secondary">
-                <Building2 className="mr-1 inline h-3.5 w-3.5 text-editorial" />
-                {label}
-              </label>
-              <input
-                id={`ats-${key}`}
-                type="text"
-                value={boards[key] || ""}
-                onChange={(e) => setBoards((prev) => ({ ...prev, [key]: e.target.value }))}
-                placeholder={defaults[key] || "identifiant:Entreprise, ..."}
-                className="mt-1 w-full rounded border border-hairline bg-canvas px-2.5 py-1.5 font-mono text-xs text-ink"
-              />
-            </div>
-          ))}
-        </div>
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void handleReset()}>
-            <RotateCcw className="h-3.5 w-3.5" />
-            Défauts FR vérifiés
-          </Button>
-          <Button type="submit" variant="secondary" size="sm" disabled={saving}>
-            <Save className="h-3.5 w-3.5" />
-            {saving ? "Enregistrement…" : "Enregistrer la liste d'entreprises"}
-          </Button>
-        </div>
-      </form>
-
-      <div className="rounded-md border border-hairline bg-canvas p-3.5 space-y-2 text-xs">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-            <Puzzle className="h-4 w-4 text-editorial" />
-            Extension Chrome / Brave / Firefox (Mode Co-pilot)
-          </span>
+          </div>
           <div className="flex flex-wrap gap-1.5">
-            <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyForExt("url")}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void handleCopyForExt("url")}>
               <Copy className="h-3 w-3" />
               Copier URL locale
             </Button>
-            <Button type="button" variant="ghost" size="sm" onClick={() => void handleCopyForExt("token")}>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void handleCopyForExt("token")}>
               <Copy className="h-3 w-3" />
               Copier la clé
             </Button>
@@ -241,10 +160,103 @@ export function AtsBoardsCard({
           </a>{" "}
           (ou charge le dossier <code className="font-mono">extension/</code> en mode développeur
           dans <code className="font-mono">chrome://extensions</code> /{" "}
-          <code className="font-mono">about:debugging</code>) : pré-remplissage + CV PDF sur les
-          portails carrières supportés et à la demande sur tous les sites, avec Copie express 1 clic.
+          <code className="font-mono">about:debugging</code>).
         </p>
-      </div>
-    </section>
+      </section>
+
+      <section className="rounded-md border border-hairline bg-surface p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline pb-3">
+          <div>
+            <h2 className="font-editorial text-xl font-medium text-ink">
+              Portails carrières directs
+            </h2>
+            <p className="text-xs text-ink-secondary">
+              Collecte gratuite directement sur les sites carrières (liste FR vérifiée par défaut).
+            </p>
+          </div>
+          <Badge tone="ok">Accès direct gratuit</Badge>
+        </div>
+
+        {discovered && discovered.total_offers_scanned > 0 ? (
+          <div className="rounded-md border border-hairline bg-canvas p-3.5 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-semibold text-ink">Origine des offres en base</span>
+              <span className="font-mono text-[11px] text-ink-secondary">
+                {discovered.direct_ats_offers} portail(s) direct(s) · {discovered.aggregator_offers}{" "}
+                site(s) d&apos;annonces / {discovered.total_offers_scanned} total
+              </span>
+            </div>
+            {hostEntries.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {hostEntries.map(([host, count]) => (
+                  <Badge key={host} mono>
+                    {host === "manual.local" ? "Import manuel" : host} ({count})
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+            {newDetected.length > 0 ? (
+              <div className="border-t border-hairline pt-2 space-y-1.5">
+                <p className="text-[11px] text-ink-secondary">
+                  Nouveaux portails recruteurs détectés dans tes offres :
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {newDetected.map((item) => (
+                    <Button
+                      key={`${item.provider}-${item.slug}`}
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      disabled={saving}
+                      onClick={() => void handleAddDiscovered(item)}
+                    >
+                      <PlusCircle className="h-3 w-3" />
+                      {item.slug} ({item.provider} · {item.offer_count})
+                    </Button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        <details className="rounded-md border border-hairline bg-canvas p-3.5 text-xs">
+          <summary className="cursor-pointer font-medium text-ink">
+            Sources avancées (entreprises suivies manuellement ·{" "}
+            {ATS_PROVIDERS.filter(({ key }) => Boolean((boards[key] || "").trim())).length} configurée(s))
+          </summary>
+          <form onSubmit={handleSave} className="mt-3 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              {ATS_PROVIDERS.map(({ key, label }) => (
+                <div key={key}>
+                  <label htmlFor={`ats-${key}`} className="block text-xs font-medium text-ink-secondary">
+                    <Building2 className="mr-1 inline h-3.5 w-3.5 text-editorial" />
+                    {label}
+                  </label>
+                  <input
+                    id={`ats-${key}`}
+                    type="text"
+                    value={boards[key] || ""}
+                    onChange={(e) => setBoards((prev) => ({ ...prev, [key]: e.target.value }))}
+                    placeholder={defaults[key] || "identifiant:Entreprise, ..."}
+                    className="mt-1 w-full rounded border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+                  />
+                </div>
+              ))}
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" disabled={saving} onClick={() => void handleReset()}>
+                <RotateCcw className="h-3.5 w-3.5" />
+                Défauts FR vérifiés
+              </Button>
+              <Button type="submit" variant="secondary" size="sm" disabled={saving}>
+                <Save className="h-3.5 w-3.5" />
+                {saving ? "Enregistrement…" : "Enregistrer la liste"}
+              </Button>
+            </div>
+          </form>
+        </details>
+      </section>
+    </div>
   );
 }

@@ -6,8 +6,6 @@ import re
 from typing import Any
 
 from career_copilot.profile import (
-    DEFAULT_END_DATE,
-    DEFAULT_START_DATE,
     DEFAULT_WEEKS,
     CandidateProfileConfig,
     get_profile,
@@ -102,9 +100,10 @@ def parse_duration_range(text: str) -> tuple[int | None, int | None, str]:
     return weeks, weeks, label
 
 
-def _cand_date_str(value: Any, fallback: Any) -> str:
-    raw = value or fallback
-    return raw.isoformat() if hasattr(raw, "isoformat") else str(raw)
+def _cand_date_str(value: Any) -> str:
+    if not value:
+        return ""
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
 def duration_verdict(
@@ -119,22 +118,22 @@ def duration_verdict(
     if lo is None:
         blob = f"{offer.description} {offer.missions} {offer.profile} {offer.benefits}"
         lo, hi, label = parse_duration_range(blob)
-    start_str = _cand_date_str(cand_dict.get("start"), DEFAULT_START_DATE)
-    end_str = _cand_date_str(cand_dict.get("end"), DEFAULT_END_DATE)
-    period = f"{start_str} au {end_str}"
+    start_str = _cand_date_str(cand_dict.get("start"))
+    end_str = _cand_date_str(cand_dict.get("end"))
     cand_weeks = int(cand_dict.get("weeks") or DEFAULT_WEEKS)
+    period = f"{start_str} au {end_str}" if (start_str and end_str) else ""
+    avail_detail = f"{period}, {cand_weeks} semaines" if period else f"{cand_weeks} semaines"
     notes: list[str] = []
     if lo is None:
         notes.append(
-            "durée et dates du stage à vérifier avec le recruteur "
-            f"(disponibilité : {period}, {cand_weeks} semaines)"
+            f"durée et dates du stage à vérifier avec le recruteur (disponibilité : {avail_detail})"
         )
         return False, "", notes
     notes.append(f"durée annoncée dans l’offre : {label} (~{lo}–{hi} sem.)")
     if lo > cand_weeks + 2:
         reason = (
             f"durée incompatible : l’offre annonce {label} (min ~{lo} sem.) "
-            f"alors que la convention est de {cand_weeks} semaines ({period})"
+            f"alors que la convention est de {avail_detail}"
         )
         notes.append(reason)
         return True, reason, notes

@@ -253,13 +253,9 @@ def _register_kit_and_document_routes(
         dependencies=auth_dep,
         tags=["offers", "kits"],
     )
-    def generate_offer_kit(
-        offer_id: str, template: str | None = None, allow_ai: bool = True
-    ) -> Any:
+    def generate_offer_kit(offer_id: str, allow_ai: bool = True) -> Any:
         try:
-            created, summary = service.generate_offer_kit(
-                offer_id, template=template, allow_ai=allow_ai
-            )
+            created, summary = service.generate_offer_kit(offer_id, allow_ai=allow_ai)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,
@@ -301,9 +297,7 @@ def _register_preview_routes(
         offer_id: str,
         kind: str,
         category: str | None = None,
-        template: str | None = None,
     ) -> Any:
-        _ = template
         try:
             payload = service.get_offer_preview_png(offer_id, kind, category=category)
         except ApiServiceError as exc:

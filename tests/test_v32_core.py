@@ -207,22 +207,18 @@ class DiscoveryApiV1Test(unittest.TestCase):
         self.assertEqual(put_res.status_code, 200)
         self.assertIn("stage SOC", put_res.json()["letter"])
 
-        # 3) Import CV raw text
-        cv_res = self.client.post(
-            "/api/v1/profile/import-cv",
-            json={
-                "raw_text": (
-                    "Alex Martin\nalex.martin@example.org\n06 00 00 00 00\n"
-                    "BUT 3 Informatique Paris — Linux Python Docker SIEM Réseau\n"
-                    "Administration Linux et supervision SOC durant un projet académique."
-                ),
-                "apply": False,
-            },
-            headers=self.headers,
+        # 3) Parse CV raw text locally (CV vault handles PDF upload)
+        from career_copilot.sources.cv_parser import parse_cv_to_profile_draft
+
+        cv_res = parse_cv_to_profile_draft(
+            raw_text=(
+                "Alex Martin\nalex.martin@example.org\n06 00 00 00 00\n"
+                "BUT 3 Informatique Paris — Linux Python Docker SIEM Réseau\n"
+                "Administration Linux et supervision SOC durant un projet académique."
+            ),
         )
-        self.assertEqual(cv_res.status_code, 200)
-        self.assertEqual(cv_res.json()["draft"]["candidate"]["name"], "Alex Martin")
-        self.assertIn("linux", cv_res.json()["draft"]["owned_skills"])
+        self.assertEqual(cv_res["draft"]["candidate"]["name"], "Alex Martin")
+        self.assertIn("linux", cv_res["draft"]["owned_skills"])
 
         # 4) Spontaneous search (mocked SIRENE HTTP call)
         fake_sirene = {

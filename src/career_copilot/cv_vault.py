@@ -142,29 +142,65 @@ def _inspect_pdf_bytes(pdf_bytes: bytes) -> tuple[int, str]:
     return pages, text[:_MAX_SAVED_TEXT_CHARS]
 
 
-def _auto_fill_missing_profile_fields(
-    profile_path: Path,
-    extracted_text: str,
-) -> bool:
-    """Fill ONLY missing identity/contact/skills fields from extracted CV text without clobbering."""
+def _extract_cv_profile_preview(extracted_text: str) -> dict[str, Any] | None:
+    """Extract normalized candidate fields, skills, preset, and resolved city zone from CV text."""
     if len(extracted_text.strip()) < 25:
-        return False
+        return None
     try:
         parsed = parse_cv_to_profile_draft(raw_text=extracted_text)
     except ValueError:
-        return False
+        return None
     draft = dict(parsed.get("draft") or {})
+    cand = {
+        str(k): str(v).strip()
+        for k, v in (draft.get("candidate") or {}).items()
+        if str(v or "").strip()
+    }
+    skills = [str(s).strip() for s in (draft.get("owned_skills") or ()) if str(s).strip()]
+    preset_id = str(draft.get("preset_id") or "").strip() if skills else ""
+    zone: dict[str, Any] | None = None
+    home_city = str(cand.get("home") or "").strip()
+    if home_city:
+        from career_copilot.geo.cities import lookup_city
+
+        matched = lookup_city(home_city)
+        if matched is not None:
+            zone = {
+                "name": str(matched.get("name") or home_city),
+                "lat": float(matched.get("lat") or 0.0),
+                "lon": float(matched.get("lon") or 0.0),
+                "km": 30,
+                "department": str(matched.get("department") or ""),
+                "insee": str(matched.get("insee") or ""),
+            }
+    if not cand and not skills and zone is None and not preset_id:
+        return None
+    return {
+        "candidate": cand,
+        "owned_skills": skills,
+        "preset_id": preset_id,
+        "zone": zone,
+    }
+
+
+def _auto_fill_missing_profile_fields(
+    profile_path: Path,
+    extracted_preview: dict[str, Any] | None,
+) -> bool:
+    """Fill ONLY missing identity/contact/skills fields from extracted CV draft without clobbering."""
+    if not extracted_preview:
+        return False
     existing = load_profile(profile_path)
     cur_cand = dict(existing.candidate or {})
 
     cand_patch: dict[str, Any] = {}
-    for key, val in (draft.get("candidate") or {}).items():
+    for key, val in (extracted_preview.get("candidate") or {}).items():
         if val and not str(cur_cand.get(key) or "").strip():
             cand_patch[key] = val
 
     # Never inherit the unconfigured default IT preset skills on a brand-new profile
     existing_skills = list(existing.owned_skills or ()) if existing.configured else []
-    extracted_skills = list(draft.get("owned_skills") or ())
+    extracted_skills = list(extracted_preview.get("owned_skills") or ())
     new_skills = [s for s in extracted_skills if s not in existing_skills]
     patch: dict[str, Any] = {}
     if cand_patch:
@@ -172,25 +208,11 @@ def _auto_fill_missing_profile_fields(
     if new_skills or not existing.configured:
         patch["skills"] = {"owned": [*existing_skills, *new_skills]}
     if not existing.configured:
-        if extracted_skills and draft.get("preset_id"):
-            patch["preset"] = draft["preset_id"]
+        if extracted_skills and extracted_preview.get("preset_id"):
+            patch["preset"] = extracted_preview["preset_id"]
         patch["preferences"] = {"min_score": 45}
-        home_city = str(cand_patch.get("home") or cur_cand.get("home") or "").strip()
-        if home_city:
-            from career_copilot.geo.cities import lookup_city
-
-            matched = lookup_city(home_city)
-            if matched is not None:
-                patch["zones"] = [
-                    {
-                        "name": str(matched.get("name") or home_city),
-                        "lat": float(matched.get("lat") or 0.0),
-                        "lon": float(matched.get("lon") or 0.0),
-                        "km": 30,
-                        "department": str(matched.get("department") or ""),
-                        "insee": str(matched.get("insee") or ""),
-                    }
-                ]
+        if isinstance(extracted_preview.get("zone"), dict):
+            patch["zones"] = [dict(extracted_preview["zone"])]
         # Never mark a blank profile as configured with fallback IT preset or Paris/Lyon/Bordeaux zones
         if "zones" not in patch or "preset" not in patch:
             return False
@@ -250,11 +272,16 @@ def save_uploaded_cv(
     manifest[cat] = entry
     _write_manifest(data_dir, manifest)
 
+    extracted_draft = (
+        _extract_cv_profile_preview(extracted_text)
+        if auto_fill_profile and extracted_text
+        else None
+    )
     profile_updated = False
-    if auto_fill_profile and profile_path is not None and extracted_text:
-        profile_updated = _auto_fill_missing_profile_fields(profile_path, extracted_text)
+    if auto_fill_profile and profile_path is not None and extracted_draft is not None:
+        profile_updated = _auto_fill_missing_profile_fields(profile_path, extracted_draft)
 
-    return {**entry, "profile_updated": profile_updated}
+    return {**entry, "profile_updated": profile_updated, "extracted_draft": extracted_draft}
 
 
 def list_uploaded_cvs(data_dir: Path) -> list[dict[str, Any]]:

@@ -47,20 +47,10 @@ class AiQuickLink(BaseModel):
     prefills: bool = False
 
 
-class AiBridgePromptResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    offer_id: str
-    prompt: str
-    masked_fields: list[str] = Field(default_factory=list)
-    quick_links: list[AiQuickLink] = Field(default_factory=list)
-
-
 class AiBridgeApplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     raw_reply: str = Field(min_length=20, max_length=12000)
-    template: str | None = Field(default=None, max_length=40)
     compile_pdf: bool = True
 
 
@@ -91,8 +81,6 @@ class OfferCopyPromptResponse(BaseModel):
 
 class AiEnhanceRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-    template: str | None = Field(default=None, max_length=40)
 
 
 class AiEnhanceResponse(BaseModel):

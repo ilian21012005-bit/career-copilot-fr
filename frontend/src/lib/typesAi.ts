@@ -85,9 +85,24 @@ export interface CvVaultListResponse {
   any_uploaded: boolean;
 }
 
+export interface CvExtractedDraft {
+  candidate?: Record<string, string>;
+  owned_skills?: string[];
+  preset_id?: string;
+  zone?: {
+    name: string;
+    lat: number;
+    lon: number;
+    km: number;
+    department?: string;
+    insee?: string;
+  } | null;
+}
+
 export interface CvVaultUploadResponse extends CvVaultSlot {
   ok: boolean;
   profile_updated: boolean;
+  extracted_draft?: CvExtractedDraft | null;
 }
 
 export interface OfferPreviewResponse {

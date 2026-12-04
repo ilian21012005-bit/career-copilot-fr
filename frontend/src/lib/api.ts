@@ -401,10 +401,6 @@ export const api = {
       method: "POST",
     }),
   getDiscoveredAts: () => apiRequest<DiscoveredAtsResponse>("/api/v1/sources/discovered-ats"),
-  getOfferBookmarklet: (origin: string) =>
-    apiRequest<{ label: string; origin: string; code: string }>(
-      `/api/v1/bookmarklet?origin=${encodeURIComponent(origin)}`,
-    ),
   exportRgpdData: () => apiRequest<Record<string, unknown>>("/api/v1/rgpd/export"),
   purgeRgpdData: () =>
     apiRequest<{ ok: boolean; removed: string[] }>("/api/v1/rgpd/purge", {

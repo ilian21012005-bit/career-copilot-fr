@@ -494,7 +494,7 @@ profileFillBtn.addEventListener("click", async () => {
     if (fillRes && fillRes.profileConfigured === false) {
       const targetUrl = (apiUrlInput.value || DEFAULT_BASE_URL).trim();
       setStatus(
-        `Profil non configuré sur ${targetUrl}. Enregistre ton profil ou vérifie le port local.`,
+        `Profil non configuré sur ${targetUrl}. Enregistre ton profil ou vérifie que Career Copilot est bien lancé.`,
         "err",
       );
     } else if (fieldsCount === 0 && !attachedCv) {

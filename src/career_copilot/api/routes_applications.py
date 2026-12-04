@@ -26,8 +26,6 @@ from career_copilot.api.schemas import (
     RunListResponse,
     SetupProfileUpdateRequest,
     SetupStatusResponse,
-    SyncRunTriggerRequest,
-    SyncRunTriggerResponse,
 )
 from career_copilot.api.service import CareerApiService
 
@@ -191,26 +189,6 @@ def _register_ops_and_run_routes(
         req = payload if payload is not None else DailyRunTriggerRequest()
         try:
             return service.trigger_daily_run(req)
-        except ApiServiceError as exc:
-            raise raise_http_error(
-                http_exception_cls,
-                status_code=exc.status_code,
-                detail=exc.detail,
-                code=exc.code,
-            ) from exc
-
-    @app.post(
-        "/api/v1/runs/sync",
-        response_model=SyncRunTriggerResponse,
-        dependencies=auth_dep,
-        tags=["runs"],
-    )
-    def trigger_sync_run(
-        payload: SyncRunTriggerRequest | None = None,
-    ) -> SyncRunTriggerResponse:
-        req = payload if payload is not None else SyncRunTriggerRequest()
-        try:
-            return service.trigger_sync_run(req)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls,

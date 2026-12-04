@@ -163,24 +163,13 @@ def build_quality_summary(handle: DatabaseHandle, data_dir: Path) -> QualitySumm
         )
 
     last_state = read_last_run_state(data_dir)
-    last_summary = last_state.get("last_summary")
-    lm_failed = int(last_summary.get("lm_failed") or 0) if isinstance(last_summary, dict) else 0
-    if lm_failed > 0:
-        issues.append(
-            QualityIssue(
-                kind="hellowork_lm_failure",
-                severity="warning",
-                detail=f"{lm_failed} lettre(s) IA en échec lors du dernier cycle",
-                count=lm_failed,
-            )
-        )
     cycle_age = _age_hours(last_state.get("last_run_at"))
     if cycle_age is not None and cycle_age > 36.0:
         issues.append(
             QualityIssue(
-                kind="hellowork_cycle_stale",
+                kind="cycle_stale",
                 severity="warning",
-                detail=f"Dernier cycle quotidien âgé de {cycle_age:.1f} h",
+                detail=f"Dernière collecte effectuée il y a {cycle_age:.1f} h",
                 count=1,
             )
         )
@@ -272,7 +261,12 @@ def build_analytics(handle: DatabaseHandle, data_dir: Path) -> AnalyticsResponse
                 "AND (a.status IN ('replied', 'interview') OR o.status IN ('replied', 'interview'))"
             ).fetchone()[0]
         )
-        kits_total = int(conn.execute("SELECT COUNT(*) FROM kits").fetchone()[0])
+        kits_total = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM kits k JOIN offers o ON o.id = k.offer_id "
+                "WHERE o.status IN ('new', 'shortlist', 'prepared', 'to_finish')"
+            ).fetchone()[0]
+        )
         status_rows = conn.execute(
             "SELECT status, COUNT(*) AS n FROM offers GROUP BY status ORDER BY n DESC"
         ).fetchall()

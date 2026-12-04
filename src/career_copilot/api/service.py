@@ -41,7 +41,6 @@ from career_copilot.api.runs_service import (
     get_run,
     list_runs,
     trigger_daily_run,
-    trigger_sync_run,
 )
 from career_copilot.api.schemas import (
     AnalyticsResponse,
@@ -74,8 +73,6 @@ from career_copilot.api.schemas import (
     StatusCounts,
     StatusLastSummary,
     StatusResponse,
-    SyncRunTriggerRequest,
-    SyncRunTriggerResponse,
 )
 from career_copilot.db.migrations import current_version
 from career_copilot.paths import PROFILE_FILENAME, resolve_db_path
@@ -88,8 +85,6 @@ from career_copilot.store import STATUSES, DatabaseHandle, now_iso
 from career_copilot.store import applications as apps_store
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
-from career_copilot.store import plan as plan_store
-from career_copilot.store import submissions as submissions_store
 
 
 class CareerApiService:
@@ -102,7 +97,6 @@ class CareerApiService:
         profile_path: Path | str | None = None,
         db_name: str | None = None,
         daily_runner: Callable[[int, bool], dict[str, Any] | None] | None = None,
-        sync_runner: Callable[[str], int] | None = None,
         run_timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
     ) -> None:
         self.data_dir = Path(data_dir)
@@ -112,7 +106,6 @@ class CareerApiService:
         )
         self.handle = DatabaseHandle.for_path(self.db_path, data_dir=self.data_dir)
         self._daily_runner = daily_runner
-        self._sync_runner = sync_runner
         self._run_timeout_seconds = float(run_timeout_seconds)
         self._workers_lock = threading.Lock()
         self._active_workers: set[threading.Thread] = set()
@@ -229,10 +222,6 @@ class CareerApiService:
                 kits_total=summary["dossiers"],
                 applications_sent=summary["candidatures"],
                 applied_today=summary["aujourd'hui"],
-                planned_today=plan_store.plan_count(self.handle),
-                unreconciled_submissions=submissions_store.has_unreconciled_submissions(
-                    self.handle
-                ),
             ),
             checked_at=now_iso(),
         )
@@ -339,7 +328,6 @@ class CareerApiService:
         self,
         offer_id: str,
         *,
-        template: str | None = None,
         allow_ai: bool = True,
     ) -> tuple[bool, KitSummary]:
         return generate_offer_kit(
@@ -347,7 +335,6 @@ class CareerApiService:
             self.data_dir,
             self.profile_file,
             offer_id,
-            template=template,
             allow_ai=allow_ai,
         )
 
@@ -415,14 +402,6 @@ class CareerApiService:
             timeout_seconds=self._run_timeout_seconds,
             register_worker=self._register_worker,
             unregister_worker=self._unregister_worker,
-        )
-
-    def trigger_sync_run(self, payload: SyncRunTriggerRequest) -> SyncRunTriggerResponse:
-        return trigger_sync_run(
-            self.handle,
-            source=payload.source,
-            runner=self._sync_runner,
-            timeout_seconds=self._run_timeout_seconds,
         )
 
     def get_interview_prep(self, offer_id: str) -> InterviewPrepBrief | None:

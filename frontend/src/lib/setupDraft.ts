@@ -95,9 +95,9 @@ export function buildCandidatePatch(cand: CandidateFormDraft): Record<string, un
     linkedin_url: cand.linkedin_url.trim(),
     github_url: cand.github_url.trim(),
     portfolio_url: cand.portfolio_url.trim(),
+    start: cand.start.trim(),
+    end: cand.end.trim(),
   };
-  if (cand.start.trim()) patch.start = cand.start.trim();
-  if (cand.end.trim()) patch.end = cand.end.trim();
   const parsedWeeks = Number(cand.weeks);
   if (Number.isFinite(parsedWeeks) && parsedWeeks >= 1 && parsedWeeks <= 156) {
     patch.weeks = Math.round(parsedWeeks);

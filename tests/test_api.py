@@ -28,7 +28,6 @@ from career_copilot.api.schemas import (
     ManualApplicationRequest,
     OfferStatusUpdate,
     SetupProfileUpdateRequest,
-    SyncRunTriggerRequest,
 )
 from career_copilot.api.service import CareerApiService
 from career_copilot.profile import build_example_profile_v2
@@ -170,7 +169,6 @@ class CareerApiContractTest(unittest.TestCase):
                 self._daily_gate.wait(timeout=5.0),
                 {"completed": True, "summary": "Cycle quotidien OK"},
             )[1],
-            sync_runner=lambda source: 3 if source == "imap" else 0,
         )
         offers_store.save_offer(self.service.handle, _StubOffer(), _StubScore())
         offers_store.save_offer(
@@ -241,7 +239,6 @@ class CareerApiContractTest(unittest.TestCase):
             ("GET", "/api/v1/analytics"),
             ("GET", "/api/v1/runs"),
             ("POST", "/api/v1/runs/daily"),
-            ("POST", "/api/v1/runs/sync"),
             ("GET", "/api/v1/runs/{run_id}"),
             ("GET", "/api/v1/interview-prep/{offer_id}"),
             ("GET", "/api/v1/setup"),
@@ -291,8 +288,7 @@ class CareerApiContractTest(unittest.TestCase):
         quality = self.stub.routes[("GET", "/api/v1/quality/summary")]()
         self.assertEqual(quality.metrics.offers, 3)
         kinds = {issue.kind for issue in quality.issues}
-        self.assertIn("hellowork_lm_failure", kinds)
-        self.assertIn("hellowork_cycle_stale", kinds)
+        self.assertIn("cycle_stale", kinds)
 
         with patch.object(self.service, "_schema_info", side_effect=sqlite3.OperationalError("io")):
             unhealthy = self.stub.routes[("GET", "/healthz")]()
@@ -601,7 +597,7 @@ class CareerApiContractTest(unittest.TestCase):
         self.assertEqual(analytics.kpis.applications_total, 1)
         self.assertEqual(analytics.freshness[0].label, "Collecte auto")
 
-        # Runs: daily 202 + duplicate 409 + sync + get_run + list_runs
+        # Runs: daily 202 + duplicate 409 + get_run + list_runs
         daily_res = self.stub.routes[("POST", "/api/v1/runs/daily")](
             DailyRunTriggerRequest(auto_submit=False)
         )
@@ -611,18 +607,11 @@ class CareerApiContractTest(unittest.TestCase):
         self.assertEqual(active_err.exception.status_code, 409)
         self.assertEqual(getattr(active_err.exception, "code", ""), "run_already_active")
 
-        sync_res = self.stub.routes[("POST", "/api/v1/runs/sync")](
-            SyncRunTriggerRequest(source="imap")
-        )
-        self.assertEqual(sync_res.status, "success")
-        self.assertEqual(sync_res.synced_messages, 3)
-
-        run_detail = self.stub.routes[("GET", "/api/v1/runs/{run_id}")](sync_res.run_id)
-        self.assertEqual(run_detail.kind, "sync")
-        self.assertEqual(run_detail.synced_messages, 3)
+        run_detail = self.stub.routes[("GET", "/api/v1/runs/{run_id}")](daily_res.run_id)
+        self.assertEqual(run_detail.kind, "daily")
 
         runs = self.stub.routes[("GET", "/api/v1/runs")](limit=8)
-        self.assertEqual(len(runs.runs), 2)
+        self.assertEqual(len(runs.runs), 1)
 
         with self.assertRaises(_StubHTTPException) as missing_run:
             self.stub.routes[("GET", "/api/v1/runs/{run_id}")](9999)

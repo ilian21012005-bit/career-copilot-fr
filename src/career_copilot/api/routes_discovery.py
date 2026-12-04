@@ -7,13 +7,11 @@ from typing import Any
 from career_copilot.ai.client import ai_status
 from career_copilot.api.ai_service import (
     apply_offer_bridge_reply,
-    build_offer_bridge_prompt,
     enhance_offer_with_ai_service,
     get_ai_presets_list,
     run_ai_connection_test,
 )
 from career_copilot.api.discovery_service import (
-    import_cv,
     import_offer,
     list_sources,
     predict_rome_metiers,
@@ -32,7 +30,6 @@ from career_copilot.api.schemas import OfferLetterResponse
 from career_copilot.api.schemas_ai import (
     AiBridgeApplyRequest,
     AiBridgeApplyResponse,
-    AiBridgePromptResponse,
     AiEnhanceRequest,
     AiEnhanceResponse,
     AiPresetListResponse,
@@ -40,11 +37,8 @@ from career_copilot.api.schemas_ai import (
 )
 from career_copilot.api.schemas_discovery import (
     AiStatusResponse,
-    BookmarkletResponse,
     CitySearchResponse,
     CopilotProfileResponse,
-    CvImportRequest,
-    CvImportResponse,
     DiscoveredAtsResponse,
     FranceTravailTestResponse,
     OfferImportRequest,
@@ -66,7 +60,6 @@ from career_copilot.api.schemas_discovery import (
 )
 from career_copilot.api.service import CareerApiService
 from career_copilot.api.settings_service import (
-    build_offer_bookmarklet,
     get_copilot_profile,
     get_discovered_ats,
     get_runtime_settings,
@@ -92,20 +85,6 @@ def _register_import_and_spontaneous_routes(
     def post_import_offer(payload: OfferImportRequest) -> OfferImportResponse:
         try:
             return import_offer(service, payload)
-        except ApiServiceError as exc:
-            raise raise_http_error(
-                http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
-            ) from exc
-
-    @app.post(
-        "/api/v1/profile/import-cv",
-        response_model=CvImportResponse,
-        dependencies=auth_dep,
-        tags=["setup"],
-    )
-    def post_import_cv(payload: CvImportRequest) -> CvImportResponse:
-        try:
-            return import_cv(service, payload)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
@@ -205,20 +184,6 @@ def _register_ai_routes(
         return run_ai_connection_test(service)
 
     @app.post(
-        "/api/v1/offers/{offer_id}/ai/bridge-prompt",
-        response_model=AiBridgePromptResponse,
-        dependencies=auth_dep,
-        tags=["ai", "offers"],
-    )
-    def post_offer_bridge_prompt(offer_id: str) -> AiBridgePromptResponse:
-        try:
-            return build_offer_bridge_prompt(service, offer_id)
-        except ApiServiceError as exc:
-            raise raise_http_error(
-                http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
-            ) from exc
-
-    @app.post(
         "/api/v1/offers/{offer_id}/ai/bridge-apply",
         response_model=AiBridgeApplyResponse,
         dependencies=auth_dep,
@@ -264,20 +229,6 @@ def _register_ai_routes(
     )
     def post_rescore_offers() -> RescoreOffersResponse:
         return rescore_offers(service)
-
-    @app.get(
-        "/api/v1/bookmarklet",
-        response_model=BookmarkletResponse,
-        dependencies=auth_dep,
-        tags=["offers", "discovery"],
-    )
-    def get_offer_bookmarklet(origin: str = "http://127.0.0.1:8765") -> BookmarkletResponse:
-        try:
-            return build_offer_bookmarklet(origin)
-        except ApiServiceError as exc:
-            raise raise_http_error(
-                http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code
-            ) from exc
 
 
 def _register_runtime_and_radar_routes(
