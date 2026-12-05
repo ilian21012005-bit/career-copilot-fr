@@ -15,6 +15,7 @@ from typing import Any
 
 from career_copilot import __version__
 from career_copilot.api.auth import BootstrapCodeStore, build_auth_dependency, load_api_token
+from career_copilot.api.browser import can_auto_open_browser
 from career_copilot.api.discovery_service import build_subprocess_daily_runner
 from career_copilot.api.radar import ContinuousRadar
 from career_copilot.api.routes_applications import (
@@ -406,9 +407,24 @@ def run_server(
         )
 
     app = create_app(data_dir=data_dir, enable_radar=True)
+    base_url = f"http://{display_host}:{chosen_port}/"
+    browser_timer: threading.Timer | None = None
     if open_browser:
-        code = app.state.bootstrap_codes.mint_code(ttl_seconds=60.0)
-        url = f"http://{display_host}:{chosen_port}/#code={code}"
-        print(f"Career Copilot prêt sur {url}", flush=True)
-        threading.Timer(0.6, webbrowser.open, args=(url,)).start()
-    uvicorn.run(app, host=host, port=chosen_port)
+        if can_auto_open_browser():
+            code = app.state.bootstrap_codes.mint_code(ttl_seconds=60.0)
+            launch_url = f"{base_url}#code={code}"
+            print(f"Career Copilot prêt sur {base_url}", flush=True)
+            browser_timer = threading.Timer(0.6, webbrowser.open, args=(launch_url,))
+            browser_timer.daemon = True
+            browser_timer.start()
+        else:
+            print(
+                f"Career Copilot prêt sur {base_url} "
+                "(ouverture automatique du navigateur ignorée en mode non interactif)",
+                flush=True,
+            )
+    try:
+        uvicorn.run(app, host=host, port=chosen_port)
+    finally:
+        if browser_timer is not None:
+            browser_timer.cancel()
