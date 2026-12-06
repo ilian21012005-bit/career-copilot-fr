@@ -12,11 +12,12 @@ from career_copilot.api.runs_service import ApiServiceError
 from career_copilot.cv_vault import (
     render_uploaded_cv_preview_png_by_id,
     resolve_cv_entry_for_offer,
+    resolve_offer_cv_category,
 )
-from career_copilot.letters.formatting import candidate_name, dateline, header_line
+from career_copilot.letters.formatting import candidate_name, dateline, header_line, subject_for
 from career_copilot.letters.pdf_render import render_letter_preview_png
 from career_copilot.letters.storage import LetterDeps, compose
-from career_copilot.letters.text_utils import is_alternance_text
+from career_copilot.letters.text_utils import is_alternance_text, short_title
 from career_copilot.profile import load_profile
 from career_copilot.store import DatabaseHandle
 from career_copilot.store import kits as kits_store
@@ -96,7 +97,11 @@ def _render_letter_preview(
         if not subject:
             subject = draft_subj
     if not subject:
-        subject = f"Candidature – {offer.title}"
+        subject = subject_for(
+            resolve_offer_cv_category(offer),
+            short_title(str(getattr(offer, "title", "") or "Poste")),
+            str(getattr(offer, "company", "") or "Entreprise"),
+        )
     cand = candidate_name(cfg)
     return render_letter_preview_png(
         candidate_name=cand,

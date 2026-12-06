@@ -16,6 +16,7 @@ from career_copilot.geo.cities import (
     is_foreign_location,
     is_valid_fr_postal_code,
     lookup_city,
+    normalize_city_label,
     search_cities,
 )
 from career_copilot.geo.distance import resolve_offer_location
@@ -156,6 +157,10 @@ _AMBIGUOUS_LOWERCASE_CITIES: frozenset[str] = frozenset(
     {"nice", "tours", "valence", "pau", "antony", "nancy"}
 )
 _NICE_TO_HAVE_RE = re.compile(r"^\s+to\s+have\b", re.I)
+_SALARY_OR_COUNT_UNIT_RE = re.compile(
+    r"^\s*(?:€|eur\b|euros?\b|brut|net|k\b|salari|collaborat|client|personn|employ)",
+    re.I,
+)
 
 
 def infer_fr_city(title: str, body: str = "") -> tuple[str, str]:
@@ -177,6 +182,9 @@ def infer_fr_city(title: str, body: str = "") -> tuple[str, str]:
     for postal_m in re.finditer(r"\b(\d{5})\b", text):
         code = postal_m.group(1)
         if not is_valid_fr_postal_code(code):
+            continue
+        after = text[postal_m.end() : postal_m.end() + 18]
+        if _SALARY_OR_COUNT_UNIT_RE.match(after):
             continue
         snippet = text[max(0, postal_m.start() - 25) : postal_m.end() + 25]
         if is_foreign_location(snippet):
@@ -364,12 +372,9 @@ def ingest_offers(
         scheme = urlsplit(url).scheme.lower()
         if not title or not url or scheme not in {"https", "http"}:
             continue
-        city = str(item.get("city") or item.get("location") or "").strip()
-        dept = str(item.get("department") or "").strip() or extract_department(city)
-        if not dept and city:
-            matched_city = lookup_city(city)
-            if matched_city:
-                dept = str(matched_city["department"])
+        raw_city = str(item.get("city") or item.get("location") or "").strip()
+        raw_dept = str(item.get("department") or "").strip() or extract_department(raw_city)
+        city, dept = normalize_city_label(raw_city, raw_dept)
         contract_raw = str(item.get("contract") or item.get("contract_type") or "").strip()
         if not contract_raw:
             contract_raw = (

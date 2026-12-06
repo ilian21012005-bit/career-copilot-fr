@@ -30,6 +30,8 @@ export function OfferLetterTab({
   aiEnabled,
   aiEnhancing,
   aiWarnings,
+  overrideCvId,
+  onOverrideCvIdChange,
   onGenerateDraft,
   onEnhanceDirect,
   onSaveLetter,
@@ -51,21 +53,24 @@ export function OfferLetterTab({
   aiEnabled: boolean;
   aiEnhancing: boolean;
   aiWarnings: string[];
+  overrideCvId: string | null;
+  onOverrideCvIdChange: (id: string | null) => void;
   onGenerateDraft: (cvId?: string) => void;
   onEnhanceDirect: (cvId?: string) => void;
-  onSaveLetter: () => Promise<boolean>;
+  onSaveLetter: (cvId?: string) => Promise<boolean>;
   onCleanBridgeLetter: (raw: string, cvId?: string) => void;
   onOpenCvPdf: (category?: string, cvId?: string) => void;
   onDownloadCvPdf: (category?: string, filename?: string, cvId?: string) => void;
-  onOpenLetterPdf: () => void;
-  onDownloadLetterPdf: () => void;
+  onOpenLetterPdf: (cvId?: string) => void;
+  onDownloadLetterPdf: (cvId?: string) => void;
   onCopyLetter: () => void;
   onNotify: (text: string, tone?: "info" | "success" | "error") => void;
 }) {
   const [cvSlots, setCvSlots] = useState<CvVaultSlot[]>([]);
   const [copyPrompt, setCopyPrompt] = useState<OfferCopyPromptResponse | null>(null);
+  const [copyPromptError, setCopyPromptError] = useState("");
+  const [copyPromptRetryKey, setCopyPromptRetryKey] = useState(0);
   const [suggestedCvId, setSuggestedCvId] = useState<string>("");
-  const [overrideCvId, setOverrideCvId] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const [previewKind, setPreviewKind] = useState<"cv" | "letter" | null>(null);
@@ -75,10 +80,10 @@ export function OfferLetterTab({
 
   useEffect(() => {
     setCopyPrompt(null);
+    setCopyPromptError("");
     setPreviewKind(null);
     setPreviewData(null);
     setPreviewError("");
-    setOverrideCvId(null);
     setSuggestedCvId("");
     let active = true;
     api
@@ -96,6 +101,7 @@ export function OfferLetterTab({
 
   useEffect(() => {
     const ctrl = new AbortController();
+    setCopyPromptError("");
     api
       .getOfferCopyPrompt(offer.id, overrideCvId ?? undefined, ctrl.signal)
       .then((res) => {
@@ -105,11 +111,22 @@ export function OfferLetterTab({
           setSuggestedCvId(res.resolved_cv_id || "");
         }
       })
-      .catch(() => {
-        // non-blocking
+      .catch((err) => {
+        if (ctrl.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) return;
+        setCopyPromptError(err instanceof Error ? err.message : "Impossible de préparer le prompt.");
       });
     return () => ctrl.abort();
-  }, [offer.id, overrideCvId]);
+  }, [offer.id, overrideCvId, copyPromptRetryKey]);
+
+  useEffect(() => {
+    if (isLetterDirty) {
+      setPreviewData((prev) => (prev?.kind === "letter" ? null : prev));
+    }
+  }, [isLetterDirty]);
+
+  useEffect(() => {
+    setPreviewData((prev) => (prev?.kind === "letter" ? null : prev));
+  }, [previewRefreshKey]);
 
   const uploadedSlots = cvSlots.filter((s) => s.uploaded);
   const activeCvId = overrideCvId ?? suggestedCvId ?? uploadedSlots[0]?.id ?? "";
@@ -164,11 +181,19 @@ export function OfferLetterTab({
   const handleCleanClick = async () => {
     const trimmed = letterText.trim();
     if (trimmed.length >= 20) {
+      if (trimmed.length > 25000) {
+        onNotify("Texte trop long (> 25 000 car.) : colle uniquement la réponse de l'IA.", "error");
+        return;
+      }
       onCleanBridgeLetter(trimmed, activeSlot?.id);
       return;
     }
     try {
       const clip = (await navigator.clipboard.readText()).trim();
+      if (clip.length > 25000) {
+        onNotify("Presse-papiers trop long (> 25 000 car.) : sélectionne la réponse de l'IA.", "error");
+        return;
+      }
       if (clip.length >= 20) {
         onCleanBridgeLetter(clip, activeSlot?.id);
         return;
@@ -200,7 +225,7 @@ export function OfferLetterTab({
         onNotify("Écris au moins 20 caractères avant de prévisualiser le PDF.", "error");
         return;
       }
-      const ok = await onSaveLetter();
+      const ok = await onSaveLetter(activeSlot?.id);
       if (!ok) return;
     }
     setPreviewKind("letter");
@@ -258,7 +283,7 @@ export function OfferLetterTab({
         uploadedSlots={uploadedSlots}
         activeSlot={activeSlot}
         suggestedCvId={suggestedCvId}
-        onSelectCvId={(id) => setOverrideCvId(id)}
+        onSelectCvId={(id) => onOverrideCvIdChange(id)}
         onDownloadCvPdf={onDownloadCvPdf}
         onOpenCvPdf={onOpenCvPdf}
         onPreviewCv={() => setPreviewKind("cv")}
@@ -268,6 +293,8 @@ export function OfferLetterTab({
         copyPrompt={copyPrompt}
         copiedPrompt={copiedPrompt}
         activeCvName={activeSlot?.name || activeSlot?.label}
+        error={copyPromptError}
+        onRetry={() => setCopyPromptRetryKey((k) => k + 1)}
         onCopyPrompt={() => void handleCopyOfferPrompt()}
         onQuickChatClick={handleQuickChatClick}
       />
@@ -322,7 +349,7 @@ export function OfferLetterTab({
           rows={11}
           value={letterText}
           onChange={(e) => onLetterChange(e.target.value)}
-          placeholder="Colle ici la lettre générée par ChatGPT/Claude (puis clique « Nettoyer & vérifier »), ou clique sur « Brouillon auto »…"
+          placeholder="Colle ici la réponse de Gemini / ChatGPT / Claude (même complète, la lettre sera isolée automatiquement puis clique « Nettoyer & vérifier »)…"
           className="w-full rounded-md border border-hairline bg-surface p-3 text-sm leading-relaxed text-ink"
         />
 
@@ -332,7 +359,7 @@ export function OfferLetterTab({
               {wordCount} mots · {wordTargetLabel}
             </Badge>
             {isLetterDirty ? <Badge tone="warn">Modifications non compilées</Badge> : null}
-            {previewData && previewData.kind === "letter" && previewData.pages > 0 ? (
+            {!isLetterDirty && previewData && previewData.kind === "letter" && previewData.pages > 0 ? (
               <Badge tone={previewData.pages === 1 ? "ok" : "warn"} mono>
                 {previewData.pages === 1 ? "1 page A4" : `${previewData.pages} pages`}
               </Badge>
@@ -342,7 +369,7 @@ export function OfferLetterTab({
             variant="primary"
             size="sm"
             disabled={busy || letterText.trim().length < 20}
-            onClick={() => void onSaveLetter()}
+            onClick={() => void onSaveLetter(activeSlot?.id)}
           >
             Enregistrer &amp; Compiler PDF
           </Button>
@@ -363,7 +390,7 @@ export function OfferLetterTab({
               variant="secondary"
               size="sm"
               disabled={busy || (!offer.has_kit && letterText.trim().length < 20)}
-              onClick={onDownloadLetterPdf}
+              onClick={() => onDownloadLetterPdf(activeSlot?.id)}
             >
               <Download className="h-3.5 w-3.5" />
               Télécharger PDF
@@ -372,7 +399,7 @@ export function OfferLetterTab({
               variant="ghost"
               size="sm"
               disabled={busy || (!offer.has_kit && letterText.trim().length < 20)}
-              onClick={onOpenLetterPdf}
+              onClick={() => onOpenLetterPdf(activeSlot?.id)}
             >
               <FileText className="h-3.5 w-3.5" />
               Ouvrir PDF

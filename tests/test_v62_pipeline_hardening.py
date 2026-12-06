@@ -372,9 +372,18 @@ class V62PipelineHardeningTest(unittest.TestCase):
             cfg = svc._profile()
 
             # Adversarial whitespace/newline payloads must complete near-instantly (no O(N²) ReDoS)
+            # and reject 2-char whitespace-padded junk cleanly with ValueError instead of crashing.
             t0 = time.monotonic()
             for payload in ("a" + "\n" * 11900 + "a", "a" + " " * 11900 + "a"):
-                clean_and_verify_bridge_reply(payload, cfg)
+                with self.assertRaises(ValueError):
+                    clean_and_verify_bridge_reply(payload, cfg)
+            valid_padded = (
+                "Madame, Monsieur,\n\n"
+                "Je candidate avec sérieux au poste proposé et je suis disponible dès cette semaine "
+                "pour rejoindre votre équipe sur le terrain.\n" + "\n" * 11000 + "Cordialement,"
+            )
+            cleaned_padded, _ = clean_and_verify_bridge_reply(valid_padded, cfg)
+            self.assertGreaterEqual(len(cleaned_padded), 100)
             self.assertLess(time.monotonic() - t0, 0.5)
 
             # Alternance interview pitch must NOT leak stage weeks or '.; ' punctuation

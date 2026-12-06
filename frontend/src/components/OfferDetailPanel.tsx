@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../lib/api";
+import { createOfferLetterActions } from "../lib/useOfferLetterActions";
 import {
   copyTextWithToast,
   declareOfferApplied,
@@ -54,8 +55,11 @@ export function OfferDetailPanel({
   const [loading, setLoading] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState("");
+  const [overrideCvId, setOverrideCvId] = useState<string | null>(null);
   const [confirmState, setConfirmState] = useState<ConfirmState>(null);
   const interviewAbortRef = useRef<AbortController | null>(null);
+  const activeOfferIdRef = useRef<string | null>(offerId);
+  activeOfferIdRef.current = offerId;
 
   useEffect(() => {
     api
@@ -107,6 +111,7 @@ export function OfferDetailPanel({
     interviewAbortRef.current?.abort();
     interviewAbortRef.current = null;
     setAiWarnings([]);
+    setOverrideCvId(null);
     setInterview(null);
     setLoadingInterview(false);
     setError("");
@@ -177,21 +182,21 @@ export function OfferDetailPanel({
     void executeStatusChange(status);
   };
 
-  const executeGenerateDraft = async (cvId?: string) => {
-    if (!offer) return;
-    setBusyAction(true);
-    try {
-      await api.generateKit(offer.id, false, cvId);
-      await loadData(offer.id);
-      setPreviewRefreshKey((k) => k + 1);
-      notify("Brouillon de lettre et PDF générés.", "success");
-      onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Erreur lors de la génération.", "error");
-    } finally {
-      setBusyAction(false);
-    }
-  };
+  const { executeGenerateDraft, handleCleanBridgeLetter, executeEnhanceDirect } =
+    createOfferLetterActions({
+      offer,
+      activeOfferIdRef,
+      loadData,
+      setOffer,
+      setLetterText,
+      setSavedLetter,
+      setAiWarnings,
+      setBusyAction,
+      setAiEnhancing,
+      setPreviewRefreshKey,
+      onChanged,
+      notify,
+    });
 
   const confirmIfDirty = (title: string, msg: string, label: string, fn: () => Promise<void>) => {
     if (!offer) return;
@@ -210,23 +215,38 @@ export function OfferDetailPanel({
       () => executeGenerateDraft(cvId),
     );
 
-  const handleSaveLetter = async (): Promise<boolean> => {
-    if (!offer || letterText.trim().length < 20) return false;
+  const handleSaveLetter = async (cvId?: string): Promise<boolean> => {
+    if (!offer) return false;
+    if (letterText.trim().length < 20) {
+      notify("Écris au moins 20 caractères avant d'enregistrer ou de compiler le PDF.", "error");
+      return false;
+    }
+    const targetId = offer.id;
+    const draftToSave = letterText;
     setBusyAction(true);
     try {
-      await api.updateOfferLetter(offer.id, null, letterText);
-      const refreshed = await api.getOffer(offer.id).catch(() => null);
+      const saved = await api.updateOfferLetter(targetId, null, draftToSave, cvId ?? overrideCvId ?? undefined);
+      if (activeOfferIdRef.current !== targetId) return false;
+      const refreshed = await api.getOffer(targetId).catch(() => null);
+      if (activeOfferIdRef.current !== targetId) return false;
       if (refreshed) setOffer(refreshed);
-      setSavedLetter(letterText);
+      setSavedLetter(draftToSave);
       setPreviewRefreshKey((k) => k + 1);
-      notify("Lettre sauvegardée et PDF compilé.", "success");
+      notify(
+        saved.pdf_ready === false
+          ? "Lettre enregistrée, mais la compilation PDF a échoué (vérifie le texte)."
+          : "Lettre sauvegardée et PDF compilé.",
+        saved.pdf_ready === false ? "info" : "success",
+      );
       onChanged();
-      return true;
+      return saved.pdf_ready !== false;
     } catch (err) {
-      notify(err instanceof Error ? err.message : "Échec d'enregistrement.", "error");
+      if (activeOfferIdRef.current === targetId) {
+        notify(err instanceof Error ? err.message : "Échec d'enregistrement.", "error");
+      }
       return false;
     } finally {
-      setBusyAction(false);
+      if (activeOfferIdRef.current === targetId) setBusyAction(false);
     }
   };
 
@@ -238,32 +258,6 @@ export function OfferDetailPanel({
   const downloadLetterPdf = async () => {
     if (!offer || (letterText !== savedLetter && !(await handleSaveLetter()))) return;
     await downloadOfferLetterPdf(offer.id, notify);
-  };
-
-  const handleCleanBridgeLetter = async (rawText: string, cvId?: string) => {
-    if (!offer) return;
-    setBusyAction(true);
-    setAiWarnings([]);
-    try {
-      const res = await api.applyBridgeLetter(offer.id, rawText, true, cvId);
-      const refreshed = await api.getOffer(offer.id).catch(() => null);
-      if (refreshed) setOffer(refreshed);
-      setLetterText(res.letter);
-      setSavedLetter(res.letter);
-      setAiWarnings(res.warnings || []);
-      setPreviewRefreshKey((k) => k + 1);
-      onChanged();
-      notify(
-        res.warnings.length > 0
-          ? "Lettre nettoyée et PDF compilé — relis les points signalés ci-dessous."
-          : "Lettre nettoyée, vérifiée (0 alerte) et PDF compilé.",
-        "success",
-      );
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Nettoyage impossible.", "error");
-    } finally {
-      setBusyAction(false);
-    }
   };
 
   const handleDeclareApplied = async () => {
@@ -282,31 +276,6 @@ export function OfferDetailPanel({
 
   const handleCopyLetter = () => {
     void copyTextWithToast(letterText, "Lettre copiée dans le presse-papiers.", notify);
-  };
-
-  const executeEnhanceDirect = async (cvId?: string) => {
-    if (!offer) return;
-    setAiEnhancing(true);
-    setAiWarnings([]);
-    try {
-      const res = await api.enhanceOfferWithAi(offer.id, cvId);
-      if (!res.ok) {
-        notify(res.detail || "Rédaction IA impossible.", "error");
-        return;
-      }
-      setLetterText(res.letter);
-      setSavedLetter(res.letter);
-      setAiWarnings(res.warnings || []);
-      const refreshed = await api.getOffer(offer.id).catch(() => null);
-      if (refreshed) setOffer(refreshed);
-      setPreviewRefreshKey((k) => k + 1);
-      onChanged();
-      notify(`Lettre générée (${res.model_used || "IA"}) et PDF compilé.`, "success");
-    } catch (err) {
-      notify(err instanceof Error ? err.message : "Erreur lors de l'appel IA.", "error");
-    } finally {
-      setAiEnhancing(false);
-    }
   };
 
   const handleEnhanceDirect = (cvId?: string) =>
@@ -413,9 +382,11 @@ export function OfferDetailPanel({
             aiEnabled={aiEnabled}
             aiEnhancing={aiEnhancing}
             aiWarnings={aiWarnings}
+            overrideCvId={overrideCvId}
+            onOverrideCvIdChange={setOverrideCvId}
             onGenerateDraft={(cvId) => void handleGenerateDraft(cvId)}
             onEnhanceDirect={(cvId) => void handleEnhanceDirect(cvId)}
-            onSaveLetter={() => handleSaveLetter()}
+            onSaveLetter={(cvId) => handleSaveLetter(cvId)}
             onCleanBridgeLetter={(raw, cvId) => void handleCleanBridgeLetter(raw, cvId)}
             onOpenCvPdf={(cat, cvId) => void openOfferCvPdf(offer.id, notify, cat, cvId)}
             onDownloadCvPdf={(cat, fname, cvId) =>

@@ -290,7 +290,12 @@ def evaluate(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> Score:
     if campaign == "job":
         return evaluate_student_job(offer, freshness_fn=score_freshness, cfg=profile)
 
-    missions_text = offer.missions or offer.description
+    missions_part = str(offer.missions or "").strip()
+    desc_part = str(offer.description or "").strip()
+    if missions_part and desc_part and desc_part not in missions_part:
+        missions_text = f"{missions_part} {desc_part}"
+    else:
+        missions_text = missions_part or desc_part
     text = " ".join(
         part for part in (offer.title, missions_text, offer.profile, offer.benefits) if part
     )

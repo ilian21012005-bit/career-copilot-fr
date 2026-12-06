@@ -112,6 +112,7 @@ class OfferLetterUpdateRequest(BaseModel):
 
     subject: str | None = Field(default=None, max_length=300)
     letter: str = Field(min_length=20, max_length=20000)
+    cv_id: str | None = Field(default=None, max_length=48)
 
 
 class SourcePluginStatus(BaseModel):

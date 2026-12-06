@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { KeyRound, ShieldCheck, Terminal } from "lucide-react";
 import { Button, ErrorBanner } from "./UiPrimitives";
 
@@ -20,14 +20,30 @@ export function AuthGate({
   busy: boolean;
   error: string;
 }) {
-  const [tokenInput, setTokenInput] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [localError, setLocalError] = useState("");
   const tokenHint = defaultTokenPathHint();
 
-  const handleSubmit = (ev: FormEvent) => {
+  const handleSubmit = (ev: FormEvent<HTMLFormElement>) => {
     ev.preventDefault();
-    if (!tokenInput.trim() || busy) return;
-    void onSubmitToken(tokenInput.trim());
+    if (busy) return;
+    const domValue = inputRef.current?.value || "";
+    const formValue = new FormData(ev.currentTarget).get("token");
+    const raw = (domValue || (typeof formValue === "string" ? formValue : "")).trim();
+    if (raw.length < 8) {
+      setLocalError(
+        raw.length === 0
+          ? "Colle ta clé d'accès locale avant de déverrouiller (ou lance « career-copilot start »)."
+          : "Clé d'accès trop courte : colle la clé complète stockée dans ton fichier local.",
+      );
+      inputRef.current?.focus();
+      return;
+    }
+    setLocalError("");
+    void onSubmitToken(raw);
   };
+
+  const displayError = localError || error;
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-canvas px-4 py-10">
@@ -58,28 +74,27 @@ export function AuthGate({
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-5 space-y-3">
-          {error ? <ErrorBanner message={error} /> : null}
+        <form onSubmit={handleSubmit} className="mt-5 space-y-3" noValidate>
+          {displayError ? <ErrorBanner message={displayError} /> : null}
           <div>
             <label htmlFor="cc-token" className="block text-sm font-medium text-ink">
               Clé d&apos;accès locale
             </label>
             <input
+              ref={inputRef}
               id="cc-token"
+              name="token"
               type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
+              defaultValue=""
+              onChange={() => {
+                if (localError) setLocalError("");
+              }}
               placeholder="Colle ta clé d'accès locale"
-              autoComplete="off"
+              autoComplete="current-password"
               className="mt-1.5 w-full rounded-md border border-hairline bg-canvas px-3 py-2 font-mono text-sm text-ink placeholder:text-ink-muted"
             />
           </div>
-          <Button
-            type="submit"
-            variant="primary"
-            className="w-full"
-            disabled={busy || tokenInput.trim().length < 8}
-          >
+          <Button type="submit" variant="primary" className="w-full" disabled={busy}>
             <KeyRound className="h-4 w-4" />
             {busy ? "Vérification…" : "Déverrouiller l'espace local"}
           </Button>

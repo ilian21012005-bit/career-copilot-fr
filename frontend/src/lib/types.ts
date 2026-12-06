@@ -99,6 +99,7 @@ export interface OfferLetterResponse {
   letter: string;
   updated_at: string | null;
   is_customized?: boolean;
+  pdf_ready?: boolean;
 }
 
 export interface KitSummary {

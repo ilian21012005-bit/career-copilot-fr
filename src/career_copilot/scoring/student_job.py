@@ -9,7 +9,7 @@ from career_copilot.geo.distance import locate_coordinates
 from career_copilot.profile import CandidateProfileConfig, get_profile
 from career_copilot.scoring.job_filters import (
     HOLIDAY_SEASONAL_SIGNALS,
-    PART_TIME_SIGNALS,
+    PART_TIME_LABELS,
     SCHEDULE_HINT_SIGNALS,
     excluded,
     has_bounded_token,
@@ -20,7 +20,9 @@ from career_copilot.scoring.job_filters import (
     missing_required_cert,
     strip_daily_hour_ranges,
     too_senior,
+    weekly_hours_matches,
 )
+from career_copilot.scoring.job_hours import NEGATED_PART_TIME_RE, NEGATED_SCHEDULE_DAY_RE
 from career_copilot.scoring.legal_checks import statutory_offer_notes
 from career_copilot.scoring.models import MAX_POINTS, Score
 from career_copilot.scoring.text import fold
@@ -162,14 +164,17 @@ def evaluate_student_job_contract(
         "contract_type": offer.contract,
         "source": getattr(offer, "apply_mode", "") or "manual",
     }
-    if any(w in f"{folded_contract} {folded_title}" for w in ("alternance", "apprentissage")):
+    if any(
+        w in f"{folded_contract} {folded_title}"
+        for w in ("alternance", "apprentissage", "contrat pro", "professionnalisation")
+    ):
         return 0, "alternance / apprentissage incompatible", True
     if any(has_bounded_token(folded_title, w) for w in ("stage", "stagiaire")):
         return 0, "stage incompatible avec la filière job étudiant", True
     cats = {str(c).strip().lower() for c in (avail.get("job_categories") or ()) if str(c).strip()}
     if (
         excluded(full_text, profile)
-        or too_senior(offer.title, profile)
+        or too_senior(full_text, profile)
         or matches_job_reject(folded_title, job_categories=cats)
     ):
         return 0, "poste écarté des critères job étudiant", True
@@ -184,15 +189,23 @@ def evaluate_student_job_contract(
         return 0, "contrat ou horaires incompatibles avec les disponibilités", True
     if not matches_job_title(offer.title, job_categories=cats):
         return 0, "intitulé hors job étudiant ciblé", True
-    sanitized_text = strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())
-    explicit_signals = (
-        *PART_TIME_SIGNALS,
-        *SCHEDULE_HINT_SIGNALS,
-        *HOLIDAY_SEASONAL_SIGNALS,
-        "etudiant",
-        "etudiante",
+    max_weekly_hours = float(avail.get("max_weekly_hours") or 24)
+    sanitized_text = strip_daily_hour_ranges(
+        f"{folded_title} {folded_text} {folded_contract}".strip()
     )
-    if any(has_bounded_token(sanitized_text, sig) for sig in explicit_signals):
+    clean_part_time_text = NEGATED_PART_TIME_RE.sub(" ", sanitized_text)
+    clean_schedule_text = NEGATED_SCHEDULE_DAY_RE.sub(" ", sanitized_text)
+    has_compatible_hours = any(
+        6.0 <= hrs <= max_weekly_hours for hrs in weekly_hours_matches(clean_part_time_text)
+    )
+    has_part_time_label = any(
+        has_bounded_token(clean_part_time_text, sig) for sig in PART_TIME_LABELS
+    )
+    has_schedule_or_seasonal = any(
+        has_bounded_token(clean_schedule_text, sig)
+        for sig in (*SCHEDULE_HINT_SIGNALS, *HOLIDAY_SEASONAL_SIGNALS, "etudiant", "etudiante")
+    )
+    if has_compatible_hours or has_part_time_label or has_schedule_or_seasonal:
         return 25, "contrat job étudiant / saisonnier / temps partiel compatible", False
     return 15, "job éligible (horaires temps partiel / étudiant à confirmer)", False
 
@@ -205,7 +218,12 @@ def evaluate_student_job(
 ) -> Score:
     """Evaluate a student job offer within active geographic radii."""
     profile = cfg if cfg is not None else get_profile()
-    missions_text = offer.missions or offer.description
+    missions_part = str(offer.missions or "").strip()
+    desc_part = str(offer.description or "").strip()
+    if missions_part and desc_part and desc_part not in missions_part:
+        missions_text = f"{missions_part} {desc_part}"
+    else:
+        missions_text = missions_part or desc_part
     full_text = " ".join(
         part for part in (offer.title, missions_text, offer.profile, offer.benefits) if part
     )

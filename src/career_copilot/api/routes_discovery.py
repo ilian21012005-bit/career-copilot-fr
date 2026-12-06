@@ -136,7 +136,7 @@ def _register_import_and_spontaneous_routes(
     )
     def put_offer_letter(offer_id: str, payload: OfferLetterUpdateRequest) -> OfferLetterResponse:
         try:
-            return update_offer_letter(service, offer_id, payload)
+            return update_offer_letter(service, offer_id, payload, cv_id=payload.cv_id)
         except ApiServiceError as exc:
             raise raise_http_error(
                 http_exception_cls, status_code=exc.status_code, detail=exc.detail, code=exc.code

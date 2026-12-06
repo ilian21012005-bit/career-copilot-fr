@@ -157,8 +157,18 @@ export async function apiRequest<T>(
     let detail = `Erreur HTTP ${res.status}`;
     let code = `http_${res.status}`;
     try {
-      const err = (await res.json()) as { detail?: string; code?: string };
-      if (err.detail) detail = err.detail;
+      const err = (await res.json()) as {
+        detail?: string | Array<{ msg?: string; loc?: Array<string | number> }>;
+        code?: string;
+      };
+      if (typeof err.detail === "string" && err.detail.trim()) {
+        detail = err.detail;
+      } else if (Array.isArray(err.detail) && err.detail.length > 0) {
+        const msgs = err.detail
+          .map((item) => (item && typeof item.msg === "string" ? item.msg.trim() : ""))
+          .filter(Boolean);
+        if (msgs.length > 0) detail = msgs.join(" · ");
+      }
       if (err.code) code = err.code;
     } catch {
       // non-json response
@@ -321,10 +331,10 @@ const httpApi = {
   },
   getOfferLetter: (id: string, signal?: AbortSignal) =>
     apiRequest<OfferLetterResponse>(`/api/v1/offers/${encodeURIComponent(id)}/letter`, { signal }),
-  updateOfferLetter: (id: string, subject: string | null, letter: string) =>
+  updateOfferLetter: (id: string, subject: string | null, letter: string, cvId?: string) =>
     apiRequest<OfferLetterResponse>(`/api/v1/offers/${encodeURIComponent(id)}/letter`, {
       method: "PUT",
-      body: { subject, letter },
+      body: { subject, letter, ...(cvId ? { cv_id: cvId } : {}) },
     }),
   getInterviewPrep: (id: string, signal?: AbortSignal) =>
     apiRequest<InterviewPrepBrief>(`/api/v1/interview-prep/${encodeURIComponent(id)}`, { signal }),

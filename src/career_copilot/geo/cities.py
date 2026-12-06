@@ -42,149 +42,25 @@ _CITY_ALIASES: dict[str, str] = {
     "aix marseille": "Marseille",
 }
 
-_FOREIGN_HARD_TOKENS: tuple[str, ...] = (
-    "united kingdom",
-    "uk",
-    "royaume uni",
-    "england",
-    "angleterre",
-    "scotland",
-    "ecosse",
-    "wales",
-    "united states",
-    "usa",
-    "etats unis",
-    "germany",
-    "deutschland",
-    "allemagne",
-    "spain",
-    "espana",
-    "espagne",
-    "italy",
-    "italia",
-    "italie",
-    "portugal",
-    "netherlands",
-    "pays bas",
-    "belgium",
-    "belgique",
-    "switzerland",
-    "suisse",
-    "luxembourg",
-    "ireland",
-    "irlande",
-    "poland",
-    "pologne",
-    "sweden",
-    "suede",
-    "denmark",
-    "danemark",
-    "norway",
-    "norvege",
-    "finland",
-    "finlande",
-    "austria",
-    "autriche",
-    "czech",
-    "romania",
-    "roumanie",
-    "canada",
-    "australia",
-    "australie",
-    "japan",
-    "japon",
-    "singapore",
-    "singapour",
-    "india",
-    "brazil",
-    "bresil",
-    "mexico",
-    "mexique",
-    "israel",
-    "uae",
-    "dubai",
-    "korea",
-    "coree",
-    "china",
-    "chine",
-    "hong kong",
-    "taiwan",
-    "etranger",
-    "texas",
-    "california",
-    "californie",
-    "new jersey",
-    "massachusetts",
-    "florida",
-    "floride",
-    "illinois",
-    "washington",
-    "colorado",
-    "virginia",
-    "ontario",
-    "quebec",
-    "alberta",
-    "british columbia",
-    "london",
-    "londres",
-    "berlin",
-    "munich",
-    "munchen",
-    "frankfurt",
-    "francfort",
-    "hamburg",
-    "hambourg",
-    "madrid",
-    "barcelona",
-    "barcelone",
-    "valencia",
-    "milan",
-    "milano",
-    "rome",
-    "roma",
-    "turin",
-    "amsterdam",
-    "rotterdam",
-    "brussels",
-    "bruxelles",
-    "zurich",
-    "geneva",
-    "geneve",
-    "dublin",
-    "lisbon",
-    "lisboa",
-    "lisbonne",
-    "warsaw",
-    "varsovie",
-    "krakow",
-    "prague",
-    "vienna",
-    "vienne",
-    "stockholm",
-    "copenhagen",
-    "copenhague",
-    "oslo",
-    "helsinki",
-    "new york",
-    "san francisco",
-    "boston",
-    "seattle",
-    "austin",
-    "chicago",
-    "denver",
-    "los angeles",
-    "atlanta",
-    "toronto",
-    "montreal",
-    "vancouver",
-    "tokyo",
-    "sydney",
-    "melbourne",
-    "bangalore",
-    "bengaluru",
-    "tel aviv",
-    "seoul",
+_FOREIGN_HARD_CSV = (
+    "united kingdom,uk,royaume uni,england,angleterre,scotland,ecosse,wales,"
+    "united states,usa,etats unis,germany,deutschland,allemagne,spain,espana,espagne,"
+    "italy,italia,italie,portugal,netherlands,pays bas,belgium,belgique,"
+    "switzerland,suisse,luxembourg,ireland,irlande,poland,pologne,sweden,suede,"
+    "denmark,danemark,norway,norvege,finland,finlande,austria,autriche,czech,"
+    "romania,roumanie,canada,australia,australie,japan,japon,singapore,singapour,"
+    "india,brazil,bresil,mexico,mexique,israel,uae,dubai,korea,coree,china,chine,"
+    "hong kong,taiwan,etranger,texas,california,californie,new jersey,massachusetts,"
+    "florida,floride,illinois,washington,colorado,virginia,ontario,quebec,alberta,"
+    "british columbia,london,londres,berlin,munich,munchen,frankfurt,francfort,"
+    "hamburg,hambourg,madrid,barcelona,barcelone,valencia,milan,milano,rome,roma,"
+    "turin,amsterdam,rotterdam,brussels,bruxelles,zurich,geneva,geneve,dublin,"
+    "lisbon,lisboa,lisbonne,warsaw,varsovie,krakow,prague,vienna,vienne,stockholm,"
+    "copenhagen,copenhague,oslo,helsinki,new york,san francisco,boston,seattle,"
+    "austin,chicago,denver,los angeles,atlanta,toronto,montreal,vancouver,tokyo,"
+    "sydney,melbourne,bangalore,bengaluru,tel aviv,seoul"
 )
+_FOREIGN_HARD_TOKENS: tuple[str, ...] = tuple(_FOREIGN_HARD_CSV.split(","))
 _FOREIGN_REGIONAL_TOKENS: tuple[str, ...] = (
     "emea",
     "dach",
@@ -267,6 +143,11 @@ def _clean_city_query(city: str) -> tuple[str, str]:
     m_20 = re.search(r"\b(20\d{3})\b", raw)
     m_5 = re.search(r"\b(\d{5})\b", raw)
     m_par = re.search(r"\((2[AB]|97[1-6]|98[4678]|\d{2})\)", raw, re.I)
+    m_edge = re.search(
+        r"^\s*(2[AB]|97[1-6]|98[4678]|\d{2})\s*[-–—]\s*|\s*[-–—]\s*(2[AB]|97[1-6]|98[4678]|\d{2})(?:\s*,|\s*$)",
+        raw,
+        re.I,
+    )
     if m_97:
         dept = m_97.group(1)[:3]
     elif m_20:
@@ -275,15 +156,17 @@ def _clean_city_query(city: str) -> tuple[str, str]:
         dept = m_5.group(1)[:2]
     elif m_par:
         dept = m_par.group(1).upper()
+    elif m_edge:
+        dept = (m_edge.group(1) or m_edge.group(2) or "").upper()
 
     text = raw.split(",")[0].strip()
     postal_tail = re.search(r"\b(\d{5})\s+([A-Za-zÀ-ÿ][A-Za-zÀ-ÿ'’\- ]{1,40})", raw)
     if postal_tail and is_valid_fr_postal_code(postal_tail.group(1)):
         text = postal_tail.group(2).split(",")[0].strip()
-    text = re.sub(r"^\d{5}\s*[-–]?\s*", "", text)
-    text = re.sub(r"^\d{2,3}\s*[-–]\s*", "", text)
-    text = re.sub(r"\s*[-–]\s*(?:2[ABab]|\d{2,3})\s*$", "", text)
-    text = re.sub(r"\s*\((?:2[ABab]|\d{2,5})\)\s*$", "", text)
+    text = re.sub(r"^\d{5}\s*[-–—]?\s*", "", text)
+    text = re.sub(r"^(?:2[AB]|97[1-6]|98[4678]|\d{2,3})\s*[-–—]\s*", "", text, flags=re.I)
+    text = re.sub(r"\s*[-–—]\s*(?:2[AB]|97[1-6]|98[4678]|\d{2,3}|\d{5})\s*$", "", text, flags=re.I)
+    text = re.sub(r"\s*\((?:2[AB]|97[1-6]|98[4678]|\d{2,5})\)\s*$", "", text, flags=re.I)
     text = re.sub(r"\s+\d{5}$", "", text).strip()
     text = re.sub(r"(?i)\bcedex(?:\s+[a-z0-9]{1,3})?\b", "", text).strip(" -")
     folded = _fold_geo(text)
@@ -291,6 +174,10 @@ def _clean_city_query(city: str) -> tuple[str, str]:
         return _CITY_ALIASES[folded], dept
     if re.match(r"^paris(?:\b|\s*\d)", folded):
         return "Paris", dept or "75"
+    if re.match(r"^lyon\s+(?:0?[1-9]|1\d)(?:er|e|eme)?$", folded):
+        return "Lyon", dept or "69"
+    if re.match(r"^marseille\s+(?:0?[1-9]|1[0-6])(?:er|e|eme)?$", folded):
+        return "Marseille", dept or "13"
     text = re.sub(r"(?i)\bst\b", "Saint", text)
     text = re.sub(r"(?i)\bste\b", "Sainte", text)
     return text.strip(), dept
@@ -394,14 +281,49 @@ def lookup_city(name: str, department: str = "") -> dict[str, Any] | None:
 
     if needle:
         fallback_match: dict[str, Any] | None = None
+        dept_prefix_match: dict[str, Any] | None = None
         for folded_name, postal, rec_dept, idx in index:
-            if folded_name != needle:
-                continue
-            rec = records[idx]
-            if dept and (rec_dept.upper() == dept or postal.startswith(dept)):
-                return dict(rec)
-            if fallback_match is None:
-                fallback_match = dict(rec)
-        if fallback_match is not None and not dept:
+            if folded_name == needle:
+                rec = records[idx]
+                if dept and (rec_dept.upper() == dept or postal.startswith(dept)):
+                    return dict(rec)
+                if fallback_match is None:
+                    fallback_match = dict(rec)
+            elif (
+                dept
+                and dept_prefix_match is None
+                and len(needle) >= 3
+                and folded_name.startswith(f"{needle} ")
+                and (rec_dept.upper() == dept or postal.startswith(dept))
+            ):
+                dept_prefix_match = dict(records[idx])
+        if dept:
+            if dept_prefix_match is not None:
+                return dept_prefix_match
+        elif fallback_match is not None:
             return fallback_match
     return _lookup_by_postal_code(str(name or ""), records, index)
+
+
+_REGION_CODE_SUFFIX_RE = re.compile(r",\s*(?:FR-)?[A-Z]\d\s*$", re.IGNORECASE)
+_NOISY_CITY_RE = re.compile(r"[,()0-9]|\bcedex\b|\s[-–—]\s", re.IGNORECASE)
+
+
+def normalize_city_label(
+    city: str,
+    department: str = "",
+    *,
+    canonical: bool = False,
+) -> tuple[str, str]:
+    """Return `(city_name, department)` stripping region-code/prefix noise and backfilling dept."""
+    raw = str(city or "").strip()
+    dept = str(department or "").strip().upper()
+    if not raw:
+        return "", dept
+    hit = lookup_city(raw, dept)
+    if hit is not None:
+        resolved_dept = dept or str(hit.get("department") or "").strip().upper()
+        use_hit_name = canonical or bool(_NOISY_CITY_RE.search(raw))
+        return (str(hit["name"]) if use_hit_name else raw), resolved_dept
+    cleaned = _REGION_CODE_SUFFIX_RE.sub("", raw).strip()
+    return cleaned or raw, dept

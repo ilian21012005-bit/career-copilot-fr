@@ -350,11 +350,11 @@ export function createDemoMockApi() {
       throw new Error("Aperçu PNG disponible dans l'application locale (mode démo statique).");
     },
     getOfferLetter: async (id: string) => ({ offer_id: id, letter: letters[id] || "", updated_at: letters[id] ? new Date().toISOString() : null, is_customized: Boolean(letters[id]) }),
-    updateOfferLetter: async (id: string, _subject: string | null, letter: string) => {
+    updateOfferLetter: async (id: string, _subject: string | null, letter: string, _cvId?: string) => {
       const o = getOfferOrThrow(id);
       letters[id] = letter;
       o.has_kit = true;
-      return { offer_id: id, letter, updated_at: new Date().toISOString(), is_customized: true };
+      return { offer_id: id, letter, updated_at: new Date().toISOString(), is_customized: true, pdf_ready: true };
     },
     getInterviewPrep: async (id: string): Promise<InterviewPrepBrief> => {
       const o = getOfferOrThrow(id);

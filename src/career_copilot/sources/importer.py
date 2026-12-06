@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from career_copilot.geo.cities import normalize_city_label
 from career_copilot.geo.distance import resolve_offer_location
 from career_copilot.net import NetworkPolicyError, public_network
 from career_copilot.profile import CandidateProfileConfig, load_profile
@@ -256,16 +257,24 @@ def import_offer_from_url_or_text(
         raw_city=raw_city,
         raw_text=raw_text,
     )
+    clean_city, clean_dept = normalize_city_label(raw_city, extract_department(raw_city))
+    effective_desc = raw_text[:8000] or raw_title
+    if (
+        raw_contract
+        and raw_contract not in ("stage", "alternance", "job", "job_etudiant")
+        and raw_contract not in fold(effective_desc)
+    ):
+        effective_desc = f"Contrat : {raw_contract}\n{effective_desc}"[:8000]
     offer = NormalizedOffer(
         id=oid,
         url=effective_url,
         title=raw_title[:200],
         company=company[:140],
-        city=raw_city[:120],
-        department=extract_department(raw_city),
+        city=clean_city[:120],
+        department=clean_dept,
         contract=contract,
         posted_at=datetime.now().astimezone().strftime("%Y-%m-%d"),
-        description=raw_text[:8000] or raw_title,
+        description=effective_desc,
         missions=raw_text[:4000],
         apply_mode=apply_mode,
         source="manual",

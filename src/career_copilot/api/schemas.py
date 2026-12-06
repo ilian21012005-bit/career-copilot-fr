@@ -154,6 +154,7 @@ class OfferLetterResponse(BaseModel):
     letter: str
     updated_at: str | None = None
     is_customized: bool = False
+    pdf_ready: bool = True
 
 
 class OfferStatusUpdate(BaseModel):

@@ -12,6 +12,7 @@ from career_copilot.api.daily_runner import (
     build_subprocess_daily_runner as build_subprocess_daily_runner,
 )
 from career_copilot.api.kit_generator import (
+    _row_to_offer_obj,
     _slug,
     render_letter_pdf_for_offer,
     sync_kit_after_letter_update,
@@ -40,13 +41,15 @@ from career_copilot.api.schemas_discovery import (
     SpontaneousSearchResponse,
 )
 from career_copilot.api.service import CareerApiService
+from career_copilot.cv_vault import resolve_offer_cv_category
 from career_copilot.fs_privacy import (
     ensure_private_directory,
     write_private_bytes,
     write_private_text,
 )
 from career_copilot.geo.cities import lookup_city, search_cities
-from career_copilot.letters.text_utils import url_key
+from career_copilot.letters.formatting import subject_for
+from career_copilot.letters.text_utils import short_title, url_key
 from career_copilot.paths import kits_root_dir
 from career_copilot.profile.rome_index import infer_rome_codes_from_titles, search_rome_offline
 from career_copilot.scoring.rescore import rescore_stored_offers
@@ -275,9 +278,13 @@ def update_offer_letter(
     json_path = lettres_dir / f"{lkey}.json"
     existing = _load_json_dict(json_path)
 
-    subject = (
-        payload.subject or str(existing.get("subject") or "") or f"Candidature – {title}"
-    ).strip()
+    offer_obj = _row_to_offer_obj(row)
+    default_subject = subject_for(
+        resolve_offer_cv_category(offer_obj),
+        short_title(title),
+        company,
+    )
+    subject = (payload.subject or str(existing.get("subject") or "") or default_subject).strip()
     letter_text = payload.letter.strip()
 
     existing.update(
@@ -356,6 +363,7 @@ def update_offer_letter(
         letter=letter_text,
         updated_at=now_iso(),
         is_customized=True,
+        pdf_ready=bool(compile_pdf and stored_letter.suffix.lower() == ".pdf"),
     )
 
 

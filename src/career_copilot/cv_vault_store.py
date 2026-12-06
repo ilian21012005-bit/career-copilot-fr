@@ -34,63 +34,17 @@ _TOKEN_RE = re.compile(r"[a-z0-9+#./]{2,}")
 _SHORT_TECH_TOKENS: frozenset[str] = frozenset(
     {"ia", "ai", "rh", "hr", "it", "bi", "ux", "ui", "qa", "js", "ts", "go", "ci", "cd", "c#"}
 )
-_CV_STOPWORDS: frozenset[str] = frozenset(
-    {
-        "les",
-        "des",
-        "une",
-        "pour",
-        "avec",
-        "dans",
-        "sur",
-        "par",
-        "aux",
-        "est",
-        "sont",
-        "stage",
-        "alternance",
-        "job",
-        "etudiant",
-        "poste",
-        "offre",
-        "mission",
-        "missions",
-        "profil",
-        "entreprise",
-        "equipe",
-        "experience",
-        "experiences",
-        "formation",
-        "diplome",
-        "master",
-        "licence",
-        "bachelor",
-        "ecole",
-        "universite",
-        "projet",
-        "projets",
-        "client",
-        "clients",
-        "gestion",
-        "autonomie",
-        "france",
-        "paris",
-        "lyon",
-        "bordeaux",
-        "cdi",
-        "cdd",
-        "the",
-        "and",
-        "for",
-        "with",
-        "from",
-        "you",
-        "your",
-        "our",
-        "are",
-        "this",
-        "that",
-    }
+_JOB_CONTRACT_MARKERS: frozenset[str] = frozenset(
+    {"job_etudiant", "job", "student_job", "cdi", "cdd", "temps_partiel", "saisonnier", "interim"}
+)
+_CV_STOPWORDS: frozenset[str] = (
+    frozenset({"les", "des", "une", "pour", "avec", "dans", "sur", "par", "aux", "est", "sont"})
+    | frozenset({"stage", "alternance", "job", "etudiant", "poste", "offre", "mission", "missions"})
+    | frozenset({"profil", "entreprise", "equipe", "experience", "experiences", "formation"})
+    | frozenset({"diplome", "master", "licence", "bachelor", "ecole", "universite", "projet"})
+    | frozenset({"projets", "client", "clients", "gestion", "autonomie", "france", "paris"})
+    | frozenset({"lyon", "bordeaux", "cdi", "cdd", "the", "and", "for", "with", "from", "you"})
+    | frozenset({"your", "our", "are", "this", "that"})
 )
 VAULT_LOCK = threading.RLock()
 
@@ -142,14 +96,19 @@ def resolve_offer_cv_category(offer: Any) -> str:
     contract_f = fold(str(getattr(offer, "contract", "") or ""))
     title_f = fold(str(getattr(offer, "title", "") or ""))
     mode_f = fold(str(getattr(offer, "apply_mode", "") or ""))
-    if (
-        contract_f in {"job_etudiant", "job", "student_job"}
-        or "job etudiant" in title_f
-        or mode_f.endswith("_job")
-    ):
-        return "job"
     if is_alternance_text(f"{contract_f} {title_f}"):
         return "alternance"
+    contract_norm = contract_f.replace(" ", "_")
+    if (
+        (
+            contract_norm in _JOB_CONTRACT_MARKERS
+            or "job etudiant" in title_f
+            or mode_f.endswith("_job")
+        )
+        and "stage" not in title_f
+        and "stagiaire" not in title_f
+    ):
+        return "job"
     return "stage"
 
 

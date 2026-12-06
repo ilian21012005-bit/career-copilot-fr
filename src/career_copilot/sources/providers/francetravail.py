@@ -176,19 +176,17 @@ def _normalize_ft_item(item: dict[str, Any], campaign: str) -> dict[str, Any]:
     )
     ats_match = extract_ats_from_url(url)
     profile_meta = _extract_profile_meta(item)
-    contract_parts = [
-        str(item.get(k) or "").strip()
-        for k in (
-            "typeContrat",
-            "typeContratLibelle",
-            "dureeTravailLibelle",
-            "dureeTravailLibelleConverti",
-        )
-        if item.get(k)
-    ]
-    contract_note = f"Contrat : {' · '.join(contract_parts)}" if contract_parts else ""
-    extra_blocks = [b for b in (description, contract_note, profile_meta) if b]
-    full_desc = "\n".join(extra_blocks)
+    contract_keys = (
+        "typeContrat",
+        "typeContratLibelle",
+        "dureeTravailLibelle",
+        "dureeTravailLibelleConverti",
+    )
+    contract_header = " · ".join(
+        dict.fromkeys(str(item.get(k) or "").strip() for k in contract_keys if item.get(k))
+    )
+    contract_note = f"Contrat : {contract_header}" if contract_header else ""
+    full_desc = "\n".join(b for b in (description, contract_note, profile_meta) if b)
     return {
         "id": f"ft-{offer_id}" if offer_id else "",
         "company": company,
@@ -199,6 +197,7 @@ def _normalize_ft_item(item: dict[str, Any], campaign: str) -> dict[str, Any]:
         "salary": _extract_salary(item),
         "profile": profile_meta,
         "description": full_desc,
+        "contract_type": contract_header,
         "contract": _infer_ft_contract(item, title, campaign),
         "latitude": place.get("latitude"),
         "longitude": place.get("longitude"),

@@ -24,6 +24,15 @@ from career_copilot.scoring.job_constants import (
     SENIOR_MARKERS,
     STUDENT_JOB_TITLE_MARKERS,
 )
+from career_copilot.scoring.job_hours import (
+    CHOICE_PART_OR_FULL_RE,
+    LONG_WEEKDAY_SPAN_RE,
+    NEGATED_PART_TIME_RE,
+    has_long_weekday_shift,
+    has_mandatory_sunday,
+    strip_daily_hour_ranges,
+    weekly_hours_matches,
+)
 from career_copilot.scoring.text import fold
 
 __all__ = [
@@ -41,6 +50,7 @@ __all__ = [
     "STUDENT_JOB_TITLE_MARKERS",
     "excluded",
     "has_bounded_token",
+    "has_long_weekday_shift",
     "has_mandatory_sunday",
     "incompatible_job_contract",
     "job_candidate_ok",
@@ -50,6 +60,7 @@ __all__ = [
     "missing_required_cert",
     "strip_daily_hour_ranges",
     "too_senior",
+    "weekly_hours_matches",
     "within_radius",
 ]
 
@@ -60,15 +71,6 @@ def _env_flag(name: str, default: str) -> bool:
 
 def has_bounded_token(folded_s: str, token: str) -> bool:
     return bool(re.search(r"(?<![a-z0-9])" + re.escape(token) + r"(?![a-z0-9])", folded_s))
-
-
-def strip_daily_hour_ranges(folded_s: str) -> str:
-    return re.sub(
-        r"(?<![a-z0-9])(?:[01]?\d|2[0-4])\s*h(?:\d{2})?\s*(?:-|–|/|a|au|jusqu'a)\s*"
-        r"(?:[01]?\d|2[0-4])\s*h(?:\d{2})?(?!\s*(?:/\s*(?:sem|hebdo)|par\s+semaine))(?![a-z0-9])",
-        " ",
-        folded_s,
-    )
 
 
 def _active_job_categories(cfg: CandidateProfileConfig | None) -> set[str]:
@@ -150,7 +152,7 @@ def matches_job_reject(folded_title: str, *, job_categories: set[str] | None = N
         folded_word = fold(word)
         if folded_word in skip_words:
             continue
-        if len(folded_word) <= 5 and " " not in folded_word:
+        if " " not in folded_word:
             if has_bounded_token(folded_title, folded_word):
                 return True
         elif folded_word in folded_title:
@@ -191,20 +193,6 @@ def matches_job_title(title: str, *, job_categories: set[str] | None = None) -> 
     return any(has_bounded_token(folded_title, sig) for sig in STUDENT_JOB_TITLE_MARKERS)
 
 
-def has_mandatory_sunday(folded_title: str, folded_text: str) -> bool:
-    """Detect explicit Sunday work requirements while ignoring negations."""
-    combined = f"{folded_title} {folded_text}".strip()
-    cleaned = re.sub(
-        r"\b(?:pas\s+(?:de\s+|le\s+)?|sauf\s+(?:le\s+)?|hors\s+|sans\s+|jamais\s+(?:le\s+)?|"
-        r"ferme\s+(?:le\s+)?|repos\s+(?:le\s+)?|non\s+travaille\s+(?:le\s+)?)dimanches?\b",
-        " ",
-        combined,
-    )
-    if re.search(r"\bdimanches?\b", cleaned):
-        return True
-    return bool(re.search(r"\b7\s*j\s*/\s*7\b|\b7\s*jours\s*sur\s*7\b", cleaned))
-
-
 def missing_required_cert(folded_text: str) -> bool:
     if "sans caces" not in folded_text and "caces non requis" not in folded_text:
         for marker in (
@@ -237,35 +225,8 @@ def missing_required_cert(folded_text: str) -> bool:
     )
 
 
-def _has_long_weekday_shift(folded_title: str, folded_text: str) -> bool:
-    combined = f"{folded_title} {folded_text}".strip()
-    if re.search(r"\b(?:du\s+)?lundi\s+(?:au|a|-)\s+(?:vendredi|jeudi)\b", combined):
-        return True
-    for match in re.finditer(
-        r"(?<![a-z0-9])(\d{1,2})\s*h(?:\s*(\d{2}))?\s*(?:-|–|a|au|jusqu'a)\s*"
-        r"(\d{1,2})\s*h(?:\s*(\d{2}))?(?![a-z0-9])",
-        combined,
-    ):
-        start_h, start_m = int(match.group(1)), int(match.group(2) or 0)
-        end_h, end_m = int(match.group(3)), int(match.group(4) or 0)
-        if (
-            5 <= start_h <= 12
-            and end_h <= 19
-            and (end_h * 60 + end_m) - (start_h * 60 + start_m) >= 360
-        ):
-            return True
-    return False
-
-
-def _weekly_hours_matches(sanitized_text: str) -> list[int]:
-    return [
-        int(match.group(1))
-        for match in re.finditer(
-            r"(?<![0-9:])\b([1-3]?\d|4[0-8])\s*h(?!\s*[-–/]\s*\d)"
-            r"(?:\s*/?\s*(?:semaine|sem|hebdo)|(?=\s|$|,|\.))(?![0-9])",
-            sanitized_text,
-        )
-    ]
+_has_long_weekday_shift = has_long_weekday_shift
+_weekly_hours_matches = weekly_hours_matches
 
 
 def incompatible_job_contract(
@@ -284,17 +245,18 @@ def incompatible_job_contract(
     )
     exclude_long_weekday = bool(avail_cfg.get("exclude_long_weekday_shifts", False))
     weekday_part_time = _env_flag("JOB_WEEKDAY_PART_TIME", "1")
-    max_weekly_hours = int(avail_cfg.get("max_weekly_hours") or 24)
+    max_weekly_hours = float(avail_cfg.get("max_weekly_hours") or 24)
 
     contract = fold(str(target.get("contract_type") or ""))
     sanitized_title = strip_daily_hour_ranges(folded_title)
     sanitized_text = strip_daily_hour_ranges(folded_text)
-    haystacks = (sanitized_title, sanitized_text, contract)
-    has_part_time = any(
-        has_bounded_token(hay, tok) for tok in PART_TIME_LABELS for hay in haystacks
-    ) or any(
-        6 <= hrs <= max_weekly_hours for hay in haystacks for hrs in _weekly_hours_matches(hay)
+    cleaned_haystacks = tuple(
+        NEGATED_PART_TIME_RE.sub(" ", hay) for hay in (sanitized_title, sanitized_text, contract)
     )
+    detected_hours = [hrs for hay in cleaned_haystacks for hrs in weekly_hours_matches(hay)]
+    has_part_time = any(
+        has_bounded_token(hay, tok) for tok in PART_TIME_LABELS for hay in cleaned_haystacks
+    ) or any(6.0 <= hrs <= max_weekly_hours for hrs in detected_hours)
     has_holiday_seasonal = any(
         has_bounded_token(hay, sig)
         for sig in HOLIDAY_SEASONAL_SIGNALS
@@ -303,28 +265,44 @@ def incompatible_job_contract(
     has_student_marker = any(
         has_bounded_token(folded_text, tok) for tok in ("etudiant", "etudiante")
     )
-    explicit_full_title = any(has_bounded_token(folded_title, fold(w)) for w in FULL_TIME) or (
-        contract in {fold(w) for w in ("full_time", "full-time", "temps plein", "temps complet")}
+    allows_part_time_choice = bool(CHOICE_PART_OR_FULL_RE.search(f"{folded_title} {folded_text}"))
+    explicit_full_title = any(
+        has_bounded_token(hay, fold(w)) for hay in (sanitized_title, contract) for w in FULL_TIME
     )
     explicit_full_text = (
-        (not has_part_time) and any(has_bounded_token(folded_text, fold(w)) for w in FULL_TIME)
-    ) or any(hrs > max_weekly_hours for hrs in _weekly_hours_matches(sanitized_text))
+        (not allows_part_time_choice)
+        and any(has_bounded_token(sanitized_text, fold(w)) for w in FULL_TIME)
+    ) or any(hrs > max_weekly_hours for hrs in detected_hours)
     is_full_time_hours = explicit_full_title or explicit_full_text
+
+    has_long_weekday = has_long_weekday_shift(folded_title, folded_text)
+    if (
+        not allow_full_time
+        and exclude_long_weekday
+        and not (allow_seasonal and has_holiday_seasonal)
+        and has_long_weekday
+        and (
+            not has_part_time
+            or LONG_WEEKDAY_SPAN_RE.search(f"{folded_title} {folded_text}") is not None
+        )
+    ):
+        return True
 
     is_permanent = (
         contract in {"permanent", "cdi"}
+        or has_bounded_token(contract, "cdi")
         or has_bounded_token(folded_title, "cdi")
         or (has_bounded_token(folded_text, "cdi") and not has_part_time)
     )
-    if is_permanent:
+    if is_permanent and not allow_full_time:
         return is_full_time_hours or not has_part_time
     if (
         not allow_full_time
-        and (exclude_long_weekday or not weekday_part_time)
+        and not weekday_part_time
         and not has_part_time
         and not (allow_seasonal and has_holiday_seasonal)
-        and (exclude_long_weekday or not has_student_marker)
-        and _has_long_weekday_shift(folded_title, folded_text)
+        and not has_student_marker
+        and has_long_weekday
     ):
         return True
     if not is_full_time_hours or allow_full_time:
@@ -345,7 +323,7 @@ def job_candidate_ok(
     folded_title = fold(title)
     folded_text = fold(f"{title} {body}".strip())
     cats = _active_job_categories(profile_cfg)
-    if excluded(f"{title} {body}", profile_cfg) or too_senior(title, profile_cfg):
+    if excluded(f"{title} {body}", profile_cfg) or too_senior(f"{title} {body}", profile_cfg):
         return False
     if matches_job_reject(folded_title, job_categories=cats):
         return False

@@ -46,7 +46,8 @@ KNOWN_TECH_SKILLS: tuple[str, ...] = (
     "sap",
     "salesforce",
     "power bi",
-    "tableau",
+    "tableau bi",
+    "tableau software",
     "graphql",
     "redis",
     "mongodb",
@@ -78,7 +79,14 @@ KNOWN_TECH_SKILLS: tuple[str, ...] = (
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", str(text or "").replace("’", "'")).strip().lower()
+    base = re.sub(r"\s+", " ", str(text or "").replace("’", "'")).strip().lower()
+    base = re.sub(r"\bvue\.js\b", "vuejs", base)
+    base = re.sub(r"\bnext\.js\b", "nextjs", base)
+    base = re.sub(r"\bpowerbi\b", "power bi", base)
+    base = re.sub(r"\bgitlab-ci\b", "gitlab ci", base)
+    base = re.sub(r"\bpython\s*3(?:\.\d+)?\b", "python", base)
+    base = re.sub(r"\bc\+\+\s*\d{2}\b", "c++", base)
+    return base
 
 
 def _skill_in_blob(skill: str, norm_blob: str) -> bool:
@@ -110,7 +118,7 @@ def find_unowned_skills(
     cv_text: str = "",
 ) -> tuple[str, ...]:
     """Detect known tech skills in ``text`` absent from the candidate profile and uploaded CV."""
-    if cfg is None and not cv_text:
+    if cfg is None and not str(cv_text or "").strip():
         return ()
     norm_text = _norm(text)
     if not norm_text:

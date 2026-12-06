@@ -6,12 +6,16 @@ export function OfferCopyPromptSection({
   copyPrompt,
   copiedPrompt,
   activeCvName,
+  error,
+  onRetry,
   onCopyPrompt,
   onQuickChatClick,
 }: {
   copyPrompt: OfferCopyPromptResponse | null;
   copiedPrompt: boolean;
   activeCvName?: string;
+  error?: string;
+  onRetry?: () => void;
   onCopyPrompt: () => void;
   onQuickChatClick: (label: string, prefills: boolean) => void;
 }) {
@@ -27,6 +31,20 @@ export function OfferCopyPromptSection({
         Copie l&apos;offre nettoyée + une consigne courte, puis colle-la dans ton chat habituel en
         glissant ton CV PDF{activeCvName ? ` (« ${activeCvName} »)` : ""}.
       </p>
+      {error ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded border border-warn/40 bg-surface px-2.5 py-1.5 text-xs text-warn">
+          <span>{error}</span>
+          {onRetry ? (
+            <button
+              type="button"
+              onClick={onRetry}
+              className="font-medium underline cursor-pointer hover:opacity-80"
+            >
+              Réessayer
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="primary" size="sm" disabled={!copyPrompt} onClick={onCopyPrompt}>
           {copiedPrompt ? <Check className="h-3.5 w-3.5" /> : <ClipboardCopy className="h-3.5 w-3.5" />}

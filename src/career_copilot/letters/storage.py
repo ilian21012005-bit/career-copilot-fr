@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from career_copilot.geo.cities import normalize_city_label
 from career_copilot.letters.bodies import job_body, stage_body
 from career_copilot.letters.extraction import lines, notes
 from career_copilot.letters.fit import compute_offer_fit
@@ -169,7 +170,18 @@ def compose(
     written = dateline(cfg)
     header = header_line(cfg, name_override=deps.name_override(), sender_name=deps.sender_name())
     short = short_title(title)
-    clean_city = city.split(",")[0].strip()
+    clean_city, _dept = normalize_city_label(city, canonical=True)
+    if clean_city.lower() in {
+        "",
+        "france",
+        "remote",
+        "teletravail",
+        "télétravail",
+        "ile-de-france",
+        "île-de-france",
+        "n/c",
+    }:
+        clean_city = ""
     place = f" à {clean_city}" if clean_city else ""
     subject = subject_for(resolved, short, company)
     if resolved in ("stage", "alternance"):

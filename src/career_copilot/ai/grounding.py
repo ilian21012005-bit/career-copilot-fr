@@ -34,7 +34,7 @@ BANNED_AI_CLICHES_FR: tuple[str, ...] = (
 
 def detect_ai_cliches(text: str) -> tuple[str, ...]:
     """Return banned French AI clichés spotted in generated text."""
-    low = str(text or "").lower()
+    low = _norm_audit_text(text)
     return tuple(c for c in BANNED_AI_CLICHES_FR if c in low)
 
 
@@ -75,8 +75,14 @@ def audit_letter_quality(
     words = re.findall(r"[a-zà-öø-ÿ0-9']+", norm)
     if _has_repeated_ngram(words, n=5):
         warnings.append("Formule répétée plusieurs fois dans la lettre.")
-    if re.search(r"disponible\s+temps\b|\)\)|\.{2}(?!\.)", raw):
+    if re.search(r"disponible\s+temps\b|\)\)|(?<!\.)\.{2}(?!\.)", raw):
         warnings.append("Anomalie de mise en forme ou de grammaire détectée.")
+    if re.search(r"(?:\(\s*[hf]\s*/\s*[hf]\s*\)|\b[hf]\s*/\s*[hf]\b)", raw, re.IGNORECASE):
+        warnings.append("Mention « H/F » copiée de l'annonce à retirer de la lettre.")
+    if re.search(
+        r"(?m)^[ \t]*(?:#{1,6}\s+|[-*_]{3,}\s*$|[^\n/\\]{1,120}\.pdf\s*$|\+\s*\d+\s*$)", raw
+    ):
+        warnings.append("Mise en forme Markdown ou citation résiduelle détectée dans la lettre.")
     if find_leftover_placeholders(raw):
         warnings.append("Balise non résolue détectée dans la lettre.")
     if cfg is not None or cv_text:

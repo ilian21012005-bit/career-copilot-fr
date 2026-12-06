@@ -102,6 +102,17 @@ def _is_header_block(text: str, cand_norm: str) -> bool:
     )
 
 
+_SALUTATION_SPLIT_RE = re.compile(r"^(?:madame,\s*monsieur|bonjour)\s*,?$", re.IGNORECASE)
+_CLOSING_FORMULA_RE = re.compile(
+    r"(?:cordialement|salutations|consid[ée]ration|respectueuses)\s*,?$",
+    re.IGNORECASE,
+)
+_SIG_PLACEHOLDER_RE = re.compile(
+    r"^\[(?:votre\s+nom|pr[ée]nom\s+nom|nom\s+pr[ée]nom|candidat_nom)\]$",
+    re.IGNORECASE,
+)
+
+
 def _split_letter_paragraphs(
     letter_text: str,
     *,
@@ -110,6 +121,7 @@ def _split_letter_paragraphs(
 ) -> list[str]:
     """Split letter body into clean paragraphs while stripping duplicated header/object/signature."""
     cand_norm = candidate_name.strip().casefold()
+    sig_targets = {s.strip().casefold() for s in (candidate_name, signature) if s.strip()}
     raw_blocks = [blk.strip() for blk in str(letter_text or "").replace("\r\n", "\n").split("\n\n")]
     out: list[str] = []
     for blk in raw_blocks:
@@ -128,7 +140,18 @@ def _split_letter_paragraphs(
                     lines.pop(0)
                     continue
                 break
-        out.append(" ".join(lines))
+        if len(lines) >= 2 and _SALUTATION_SPLIT_RE.fullmatch(lines[0]):
+            out.append(lines.pop(0))
+        if len(lines) >= 2:
+            tail = lines[-1].strip()
+            tail_low = tail.casefold()
+            if (
+                (sig_targets and tail_low in sig_targets)
+                or _SIG_PLACEHOLDER_RE.fullmatch(tail) is not None
+            ) and _CLOSING_FORMULA_RE.search(lines[-2]):
+                lines.pop()
+        if lines:
+            out.append(" ".join(lines))
 
     while len(out) > 1:
         head = out[0]
@@ -143,9 +166,10 @@ def _split_letter_paragraphs(
             continue
         break
 
-    sig_targets = {s.strip().casefold() for s in (candidate_name, signature) if s.strip()}
-    if len(out) > 1 and sig_targets and out[-1].strip().casefold() in sig_targets:
-        out.pop()
+    if len(out) > 1:
+        tail = out[-1].strip()
+        if (sig_targets and tail.casefold() in sig_targets) or _SIG_PLACEHOLDER_RE.fullmatch(tail):
+            out.pop()
     return out
 
 

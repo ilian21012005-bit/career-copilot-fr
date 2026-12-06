@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from career_copilot.geo.cities import lookup_city
+from career_copilot.geo.cities import lookup_city, normalize_city_label
 
 EARTH_RADIUS_KM = 6371.0088
 
@@ -78,12 +78,21 @@ def locate_coordinates(
     basins = [
         name for name, km in distances.items() if km <= radii.get(name, float(default_radius_km))
     ]
+    if basins:
+        best_basin = min(basins, key=lambda name: distances[name])
+        return {
+            "zone": best_basin,
+            "distance_km": distances[best_basin],
+            "status": "in_zone",
+            "distances": distances,
+            "basins": basins,
+        }
     return {
         "zone": str(zone["name"]),
         "distance_km": round(distance, 1),
-        "status": "in_zone" if basins else "out_zone",
+        "status": "out_zone",
         "distances": distances,
-        "basins": basins,
+        "basins": [],
     }
 
 
@@ -98,13 +107,19 @@ def resolve_offer_location(
     """Populate `latitude`, `longitude`, `zone`, `distance_km`, and `location_status` on `offer`."""
     lat = getattr(offer, "latitude", None)
     lon = getattr(offer, "longitude", None)
+    city = str(getattr(offer, "city", "") or "")
+    dept = str(getattr(offer, "department", "") or "")
+    matched = lookup_city(city, dept) if city else None
+    if city:
+        clean_city, clean_dept = normalize_city_label(city, dept)
+        if hasattr(offer, "city") and clean_city:
+            offer.city = clean_city
+        if not dept and clean_dept and hasattr(offer, "department"):
+            offer.department = clean_dept
     if lat is None or lon is None:
-        city = str(getattr(offer, "city", "") or "")
-        dept = str(getattr(offer, "department", "") or "")
         if geocoder is not None:
             point = geocoder(city, dept)
         else:
-            matched = lookup_city(city, dept)
             point = (float(matched["lat"]), float(matched["lon"])) if matched else None
         if point:
             lat, lon = point

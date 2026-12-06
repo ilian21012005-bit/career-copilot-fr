@@ -201,3 +201,10 @@ class WebUiIntegrityTest(unittest.TestCase):
             for asset_url in inspector.scripts + inspector.stylesheets:
                 asset_resp = client.get(asset_url)
                 self.assertEqual(asset_resp.status_code, 200, f"Asset introuvable : {asset_url}")
+
+    def test_auth_gate_unlock_button_never_blocks_browser_autofill(self) -> None:
+        auth_gate_src = (FRONTEND_SRC / "components" / "AuthGate.tsx").read_text(encoding="utf-8")
+        self.assertIn("disabled={busy}", auth_gate_src)
+        self.assertNotIn("tokenInput.trim().length", auth_gate_src)
+        self.assertIn('autoComplete="current-password"', auth_gate_src)
+        self.assertIn("inputRef.current?.value", auth_gate_src)

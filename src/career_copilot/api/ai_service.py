@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from career_copilot.ai.composer import (
     build_offer_copy_prompt,
     compose_offer_with_ai,
@@ -27,11 +29,22 @@ from career_copilot.cv_vault import (
     MIN_READABLE_CV_CHARS,
     read_cv_text_for_offer,
     resolve_cv_entry_for_offer,
+    resolve_offer_cv_category,
 )
+from career_copilot.letters.formatting import subject_for
+from career_copilot.letters.text_utils import short_title
 from career_copilot.runtime_settings import load_runtime_settings, save_runtime_settings
 from career_copilot.sources.catalog import is_commercial_edition
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
+
+
+def _default_offer_subject(offer: Any) -> str:
+    return subject_for(
+        resolve_offer_cv_category(offer),
+        short_title(str(getattr(offer, "title", "") or "Poste")),
+        str(getattr(offer, "company", "") or "Entreprise"),
+    )
 
 
 def _require_offer_and_draft(
@@ -49,7 +62,7 @@ def _require_offer_and_draft(
         letter_res = service.get_offer_letter(offer_id)
         current_letter = letter_res.letter
     kit = kits_store.kit_for(service.handle, offer_id) or {}
-    subject = str(kit.get("subject") or f"Candidature – {offer.title}")
+    subject = str(kit.get("subject") or _default_offer_subject(offer))
     return offer, subject, current_letter
 
 
@@ -126,7 +139,7 @@ def apply_offer_bridge_reply(
         raise ApiServiceError(404, "Offre introuvable", code="offer_not_found")
     offer = _row_to_offer_obj(row)
     kit = kits_store.kit_for(service.handle, offer_id) or {}
-    subject = str(kit.get("subject") or f"Candidature – {offer.title}")
+    subject = str(kit.get("subject") or _default_offer_subject(offer))
     cfg = service._profile()
     clean_cv_id = (cv_id or "").strip() or None
     try:

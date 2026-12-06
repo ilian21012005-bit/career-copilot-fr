@@ -7,7 +7,9 @@ from dataclasses import dataclass, field
 from typing import Any
 
 _LEFTOVER_RE = re.compile(
-    r"\[(?:CANDIDAT|ECOLE|ÉCOLE|ENT|ENTREPRISE|VILLE|NOM|PRENOM|PRÉNOM|TEL|TÉL|EMAIL|LIEN|ADRESSE|CP|TODO|À\s*compléter)[^\]]{0,32}\]",
+    r"\[(?:CANDIDAT|ECOLE|ÉCOLE|ENT|ENTREPRISE|VILLE|NOM|PRENOM|PRÉNOM|VOTRE|TEL|TÉL|EMAIL|LIEN|"
+    r"ADRESSE|CP|DATE|DUREE|DURÉE|CRENEAU|CRÉNEAU|DISPONIBILIT|HEURES?|TODO|"
+    r"[ÀA]\s*(?:compl[ée]ter|pr[ée]ciser))[^\]]{0,32}\]",
     re.IGNORECASE,
 )
 _GENERIC_EMAIL_RE = re.compile(r"\b[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}\b", re.IGNORECASE)

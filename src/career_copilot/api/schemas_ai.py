@@ -50,7 +50,7 @@ class AiQuickLink(BaseModel):
 class AiBridgeApplyRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    raw_reply: str = Field(min_length=20, max_length=12000)
+    raw_reply: str = Field(min_length=20, max_length=25000)
     compile_pdf: bool = True
     cv_id: str | None = Field(default=None, max_length=48)
 

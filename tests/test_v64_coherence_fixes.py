@@ -39,6 +39,7 @@ def _make_general_custom_profile(tmp_path: Path, *, gender: str = "feminin") -> 
         }}""",
         encoding="utf-8",
     )
+    p.chmod(0o600)
     return load_profile(p)
 
 
@@ -91,6 +92,7 @@ def test_feminine_agreement_and_non_retail_job_body(tmp_path: Path) -> None:
         }""",
         encoding="utf-8",
     )
+    p.chmod(0o600)
     cfg = load_profile(p)
     body = job_body(
         cfg,
