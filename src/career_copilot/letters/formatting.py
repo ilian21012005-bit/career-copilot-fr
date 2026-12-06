@@ -160,10 +160,23 @@ def is_candidate_bac3_or_less(cfg: CandidateProfileConfig) -> bool:
     )
 
 
+def safe_preset_label(cfg: CandidateProfileConfig) -> str:
+    """Return a letter-safe domain label without leaking UI placeholder text."""
+    if cfg.preset_id in {"general_custom", "student_job_only"}:
+        track = str((cfg.candidate or {}).get("track") or "").strip()
+        if track:
+            return track
+        custom = [str(t).strip() for t in (cfg.custom_stage_titles or ()) if str(t).strip()]
+        if custom:
+            return custom[0]
+        return ""
+    return str(cfg.preset.label or "").strip()
+
+
 def education_intro(cfg: CandidateProfileConfig) -> str:
     cand = cfg.candidate
     level = str(cand.get("level") or "").strip()
-    track = str(cand.get("track") or cfg.preset.label or "").strip()
+    track = str(cand.get("track") or safe_preset_label(cfg) or "").strip()
     school = str(cand.get("school") or "").strip()
     if level and track and fold(track).startswith(fold(level)):
         edu = track
@@ -188,6 +201,7 @@ _GENDER_FORMS: dict[str, dict[str, str]] = {
         "heureux": "heureux",
         "ravi": "ravi",
         "pret": "prêt",
+        "familier": "familier",
     },
     "feminin": {
         "etudiant": "Étudiante",
@@ -200,6 +214,7 @@ _GENDER_FORMS: dict[str, dict[str, str]] = {
         "heureux": "heureuse",
         "ravi": "ravie",
         "pret": "prête",
+        "familier": "familière",
     },
     "neutre": {
         "etudiant": "Étudiant·e",
@@ -212,6 +227,7 @@ _GENDER_FORMS: dict[str, dict[str, str]] = {
         "heureux": "ravi·e",
         "ravi": "ravi·e",
         "pret": "prêt·e",
+        "familier": "à l’aise",
     },
 }
 

@@ -28,6 +28,10 @@ _PRIORITIES_BY_PRESET: Mapping[str, str] = {
         "Comment s'organisent l'intégration sur le poste et la planification des créneaux "
         "lors des périodes de forte activité ?"
     ),
+    "general_custom": (
+        "Quels sont les dossiers, missions ou priorités clés sur lesquels "
+        "l'équipe attend un renfort dès les premières semaines ?"
+    ),
 }
 
 
@@ -42,7 +46,22 @@ def build_rh_questions(
 ) -> list[dict[str, str]]:
     """Build 5 behavioral/HR questions tailored to candidate context and target offer."""
     projets: Sequence[Mapping[str, str]] = ctx.get("projets_phares") or ()
-    formation = str(ctx.get("formation") or cfg.preset.label)
+    formation = str(ctx.get("formation") or "").strip()
+    if not formation:
+        formation = (
+            "mon parcours académique"
+            if cfg.preset_id in {"general_custom", "student_job_only"}
+            else cfg.preset.label
+        )
+    spec_label = str((cfg.candidate or {}).get("track") or "").strip() or (
+        str(cfg.custom_stage_titles[0]).strip()
+        if cfg.preset_id in {"general_custom", "student_job_only"} and cfg.custom_stage_titles
+        else (
+            "mon domaine de formation"
+            if cfg.preset_id in {"general_custom", "student_job_only"}
+            else cfg.preset.label
+        )
+    )
     p0_nom = project_label(projets, 0)
     p0_faits = str(projets[0].get("faits") or "") if projets else ""
     location_clause = (
@@ -62,7 +81,7 @@ def build_rh_questions(
             "question": f"Pourquoi postulez-vous spécifiquement chez {company} ?",
             "answer": (
                 f"Ce qui m'attire chez {company}, c'est la cohérence directe entre les enjeux du poste « {title} » "
-                f"et ma spécialisation ({cfg.preset.label}). Je souhaite m'investir sur des cas concrets à impact réel "
+                f"et ma spécialisation ({spec_label}). Je souhaite m'investir sur des cas concrets à impact réel "
                 f"au sein d'une équipe exigeante.{location_clause}"
             ),
             "key_project": f"Adéquation au poste chez {company}",
@@ -112,7 +131,7 @@ def build_recruiter_questions(
     """Build 3 strategic closing questions to ask the interviewer."""
     second_q = _PRIORITIES_BY_PRESET.get(
         "student_job_only" if is_job_offer else cfg.preset_id,
-        _PRIORITIES_BY_PRESET["it_infra_cyber"],
+        _PRIORITIES_BY_PRESET["general_custom"],
     )
     if is_job_offer or cfg.preset_id == "student_job_only":
         third_q = (

@@ -36,7 +36,8 @@ _FRENCH_NUMBER_WORDS: dict[str, int] = {
 
 
 _NON_DURATION_CONTEXT_RE = re.compile(
-    r"(?:il y a|creee?s?|fondee?s?|depuis|experience|essai|preavis|anciennete|age|naissance)\s*$"
+    r"\b(?:il y a|creee?s?|fondee?s?|depuis|experience|essai|preavis|anciennete|age|naissance)"
+    r"(?:\s*(?:de|d['’]?|:|souhaitee?|requise?|minimum|min\.?))*\s*$"
 )
 _NON_DURATION_AFTER_RE = re.compile(
     r"^\s*(?:d['’]?\s*experience|d['’]?\s*anciennete|d['’]?\s*essai|de\s+preavis|minimum\s+d['’]?\s*experience)"
@@ -53,24 +54,30 @@ def parse_duration_weeks(text: str) -> tuple[int | None, str]:
     """Extract announced internship length in weeks when the offer is explicit."""
     folded = fold(text)
     for m in re.finditer(
-        r"\b(?:de\s+)?(\d{1,2})\s*(?:a|à|-|–)\s*(\d{1,2})\s*(semaines?|mois)\b", folded
+        r"\b(?:de\s+)?(\d{1,2})\s*(?:a|à|-|–|to)\s*(\d{1,2})\s*(semaines?|mois|weeks?|months?)\b",
+        folded,
     ):
         if not _valid_duration_match(folded, m):
             continue
         lo, hi = sorted((int(m.group(1)), int(m.group(2))))
+        if lo == 0:
+            continue
         unit = m.group(3)
-        mul = 1 if unit.startswith("semaine") else 4
+        mul = 1 if unit.startswith(("semaine", "week")) else 4
         return lo * mul, f"{lo} à {hi} {unit}"
 
     for m in re.finditer(
-        r"\b(?:duree\s*(?:du stage\s*)?(?::|de|d\'?|est)?\s*)?(\d{1,2})\s*(semaines?|mois)\b",
+        r"\b(?:duree\s*(?:du stage\s*)?(?::|de|d\'?|est)?\s*)?"
+        r"(\d{1,2})\s*(semaines?|mois|weeks?|months?)\b",
         folded,
     ):
         if not _valid_duration_match(folded, m):
             continue
         n = int(m.group(1))
+        if n == 0:
+            continue
         unit = m.group(2)
-        weeks = n if unit.startswith("semaine") else n * 4
+        weeks = n if unit.startswith(("semaine", "week")) else n * 4
         return weeks, f"{n} {unit}"
 
     for m in re.finditer(
@@ -88,13 +95,16 @@ def parse_duration_range(text: str) -> tuple[int | None, int | None, str]:
     """Return `(min_weeks, max_weeks, label)` when a duration range is present."""
     folded = fold(text)
     for m in re.finditer(
-        r"\b(?:de\s+)?(\d{1,2})\s*(?:a|à|-|–)\s*(\d{1,2})\s*(semaines?|mois)\b", folded
+        r"\b(?:de\s+)?(\d{1,2})\s*(?:a|à|-|–|to)\s*(\d{1,2})\s*(semaines?|mois|weeks?|months?)\b",
+        folded,
     ):
         if not _valid_duration_match(folded, m):
             continue
         lo, hi = sorted((int(m.group(1)), int(m.group(2))))
+        if lo == 0:
+            continue
         unit = m.group(3)
-        mul = 1 if unit.startswith("semaine") else 4
+        mul = 1 if unit.startswith(("semaine", "week")) else 4
         return lo * mul, hi * mul, f"{lo} à {hi} {unit}"
     weeks, label = parse_duration_weeks(text)
     return weeks, weeks, label
@@ -156,6 +166,18 @@ def stage_schedule_notes(offer: Any, *, cfg: CandidateProfileConfig | None = Non
     return notes
 
 
+BUT_DEGREE_RE = re.compile(
+    r"(?<!dans le )(?<!le )(?<!pour )(?<!sans )(?<!quel )\b(?:"
+    r"b\.?u\.?t\.?\s*(?:[123](?:e|ere|eme)?\b|iut\b|informatique\b|cyber(?:securite)?\b|"
+    r"r\s*&\s*t\b|reseaux?\b|geii\b|gmp\b|gea\b|mmi\b|qlio\b|gim\b|stid\b|"
+    r"sciences?\s+des\s+donnees\b|genie\b|gestion\b|chimie\b|mesures\s+physiques\b|"
+    r"/\s*(?:licence|bachelor|dut|bts)\b|ou\s+(?:licence|bachelor|bac\s*\+\s*3)\b)"
+    r"|(?:niveau|formation|cursus|diplome(?:\s+de)?|profil)(?:\s*[:\-–]\s*|\s+)b\.?u\.?t\.?\b"
+    r"|(?:etudiant(?:e)?\s+en|titulaire\s+d['’]un|[123](?:e|ere|eme)?\s+annee\s+de|"
+    r"licence\s*/|bac\s*\+\s*3\s*/|dut\s*/|bts\s*/)\s+b\.?u\.?t\.?\b)"
+)
+
+
 def candidate_level_rank(cfg: CandidateProfileConfig | None = None) -> int:
     """Return estimated study level rank (1..5, default 3 = Bac+3)."""
     profile = cfg if cfg is not None else get_profile()
@@ -180,22 +202,76 @@ def candidate_level_rank(cfg: CandidateProfileConfig | None = None) -> int:
             ),
         ),
         (4, ("bac+4", "bac +4", "master 1", "master1", "m1", "master")),
-        (3, ("bac+3", "bac +3", "but 3", "but3", "licence", "bachelor", "l3", "but")),
-        (2, ("bac+2", "bac +2", "bts", "dut", "but 2", "but2", "l2", "deug")),
-        (1, ("bac+1", "bac +1", "but 1", "but1", "l1", "bac")),
+        (
+            3,
+            (
+                "bac+3",
+                "bac +3",
+                "but 3",
+                "but3",
+                "licence 3",
+                "licence",
+                "bachelor",
+                "l3",
+                "ifsi",
+                "diplome d'etat",
+                "diplome d etat",
+                "niveau 6",
+            ),
+        ),
+        (
+            2,
+            (
+                "bac+2",
+                "bac +2",
+                "bts",
+                "dut",
+                "but 2",
+                "but2",
+                "l2",
+                "deug",
+                "cpge",
+                "prepa",
+                "niveau 5",
+            ),
+        ),
+        (
+            1,
+            (
+                "bac+1",
+                "bac +1",
+                "but 1",
+                "but1",
+                "l1",
+                "licence 1",
+                "pass",
+                "las",
+                "cap",
+                "bep",
+                "bac pro",
+                "terminale",
+                "bac",
+            ),
+        ),
     )
     for rank, tokens in level_tiers:
         if any(tok in raw for tok in tokens):
             return rank
+    if raw == "but" or bool(BUT_DEGREE_RE.search(raw)):
+        return 3
     return 3
 
 
 def accepts_bac3(blob: str) -> bool:
-    return any(marker in blob for marker in BAC3_ACCEPTED) or bool(
-        re.search(
-            r"\blicence\b(?!\s+(?:de\s+|d['’])?(?:logiciel|logicielle|windows|office|microsoft|conducteur|conduire))"
-            r"|\bbut\b|\bbachelor\b|\bbac\s*\+\s*2\b|\bbac\s*\+\s*3\b",
-            blob,
+    return (
+        any(marker in blob for marker in BAC3_ACCEPTED)
+        or bool(BUT_DEGREE_RE.search(blob))
+        or bool(
+            re.search(
+                r"\blicence\b(?!\s+(?:de\s+|d['’])?(?:logiciel|logicielle|windows|office|microsoft|conducteur|conduire))"
+                r"|\bbachelor\b|\bbac\s*\+\s*2\b|\bbac\s*\+\s*3\b",
+                blob,
+            )
         )
     )
 
@@ -243,12 +319,12 @@ def off_target_hard(
         if m_f in RESEARCH_FOCUS_MARKERS:
             if has(title_f, m_f) or has(focus_f, m_f):
                 return f"hors cible ({preset.id}) : {marker}"
-        elif has(title_f, m_f) or m_f in title_f:
+        elif has(title_f, m_f):
             return f"hors cible ({preset.id}) : {marker}"
 
     for custom in profile.custom_exclude_keywords:
         c_f = fold(custom)
-        if c_f and (has(title_f, c_f) or c_f in title_f):
+        if c_f and has(title_f, c_f):
             return f"mot-clé exclu par le profil : {custom}"
 
     if not profile.allow_pure_software_dev:
@@ -301,7 +377,7 @@ def deep_fit_flags(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> 
     if exclusive_bac5_inge(blob, cfg=profile):
         flags.append("Bac+5 / fin d'études ingénieur sans ouverture Bac+3 (pénalité forte)")
     for marker in preset.off_target_soft:
-        if fold(marker) in blob:
+        if has(blob, marker):
             flags.append(f"orientation éloignée du preset ({preset.id}) : {marker}")
             break
     if preset.id == presets_mod.DEFAULT_PRESET_ID:

@@ -300,6 +300,7 @@ class SetupStatusResponse(BaseModel):
     job_availability: dict[str, Any] = Field(default_factory=dict)
     job_profile: dict[str, Any] = Field(default_factory=dict)
     document_prefs: dict[str, Any] = Field(default_factory=dict)
+    custom_stage_titles: list[str] = Field(default_factory=list)
     custom_exclude_keywords: list[str] = Field(default_factory=list)
     facts_count: int = Field(ge=0)
     skills_count: int = Field(ge=0)

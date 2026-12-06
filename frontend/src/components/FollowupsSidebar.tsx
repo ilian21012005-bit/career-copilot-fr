@@ -1,4 +1,4 @@
-import { CalendarClock, Check, Copy } from "lucide-react";
+import { CalendarClock, Check, Copy, Mail } from "lucide-react";
 import type { FollowupCandidate } from "../lib/types";
 import { Badge, Button } from "./UiPrimitives";
 
@@ -62,6 +62,13 @@ export function FollowupsSidebar({
                   <Copy className="h-3.5 w-3.5" />
                   Copier relance
                 </Button>
+                <a
+                  href={`mailto:?subject=${encodeURIComponent(`Relance candidature – ${item.title} – ${item.company}`)}&body=${encodeURIComponent(`Bonjour,\n\nJe me permets de revenir vers vous suite à ma candidature du ${item.applied_date} pour le poste « ${item.title} » chez ${item.company}.\nJe reste très motivé(e) pour échanger sur ce poste et disponible selon vos disponibilités.\n\nBien cordialement,`)}`}
+                  className="inline-flex items-center justify-center rounded-md border border-hairline bg-surface px-2 py-1 text-ink-secondary hover:bg-canvas hover:text-ink"
+                  title="Ouvrir un brouillon d'email de relance"
+                >
+                  <Mail className="h-3.5 w-3.5" />
+                </a>
                 {item.offer_id ? (
                   <Button
                     variant="ghost"

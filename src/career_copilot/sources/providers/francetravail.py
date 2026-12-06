@@ -13,7 +13,10 @@ from typing import Any
 from career_copilot.geo.cities import lookup_city
 from career_copilot.net import NetworkPolicyError, public_network
 from career_copilot.profile import CandidateProfileConfig
+from career_copilot.scoring.job_filters import has_bounded_token
+from career_copilot.scoring.text import fold
 from career_copilot.sources.ats_discovery import extract_ats_from_url, pick_best_offer_url
+from career_copilot.sources.common import stage_candidate_ok
 
 LOG = logging.getLogger("career_copilot.sources.francetravail")
 
@@ -109,6 +112,41 @@ def _extract_profile_meta(item: dict[str, Any]) -> str:
     return " · ".join(chunks)[:1000]
 
 
+def _infer_ft_contract(item: dict[str, Any], title: str, campaign: str) -> str:
+    type_contrat = str(item.get("typeContrat") or "").strip().upper()
+    nature_contrat = str(item.get("natureContrat") or "").strip()
+    nature_upper = nature_contrat.upper()
+    combined = fold(f"{title} {nature_contrat} {item.get('typeContratLibelle') or ''}")
+    combined_no_ml = re.sub(r"\bapprentissage\s+automatique\b", " ", combined)
+    is_alt = nature_upper in {"E2", "FS"} or any(
+        has_bounded_token(combined_no_ml, tok)
+        for tok in (
+            "alternance",
+            "alternant",
+            "alternante",
+            "apprentissage",
+            "apprenti",
+            "apprentie",
+            "professionnalisation",
+            "contrat pro",
+        )
+    )
+    is_stage = any(
+        has_bounded_token(combined, tok) for tok in ("stage", "stagiaire", "intern", "internship")
+    )
+    if campaign == "alternance":
+        if is_alt or (not type_contrat and not nature_contrat):
+            return "Alternance"
+        return type_contrat or nature_contrat
+    if campaign == "job":
+        return "job_etudiant"
+    if is_stage or (not type_contrat and not nature_contrat):
+        return "Stage"
+    if is_alt:
+        return "Alternance"
+    return type_contrat or nature_contrat
+
+
 def _normalize_ft_item(item: dict[str, Any], campaign: str) -> dict[str, Any]:
     title = str(item.get("intitule") or "").strip()
     description = str(item.get("description") or "")
@@ -138,7 +176,19 @@ def _normalize_ft_item(item: dict[str, Any], campaign: str) -> dict[str, Any]:
     )
     ats_match = extract_ats_from_url(url)
     profile_meta = _extract_profile_meta(item)
-    full_desc = f"{description}\n{profile_meta}".strip() if profile_meta else description
+    contract_parts = [
+        str(item.get(k) or "").strip()
+        for k in (
+            "typeContrat",
+            "typeContratLibelle",
+            "dureeTravailLibelle",
+            "dureeTravailLibelleConverti",
+        )
+        if item.get(k)
+    ]
+    contract_note = f"Contrat : {' · '.join(contract_parts)}" if contract_parts else ""
+    extra_blocks = [b for b in (description, contract_note, profile_meta) if b]
+    full_desc = "\n".join(extra_blocks)
     return {
         "id": f"ft-{offer_id}" if offer_id else "",
         "company": company,
@@ -149,9 +199,7 @@ def _normalize_ft_item(item: dict[str, Any], campaign: str) -> dict[str, Any]:
         "salary": _extract_salary(item),
         "profile": profile_meta,
         "description": full_desc,
-        "contract": "Alternance"
-        if campaign == "alternance"
-        else ("job_etudiant" if campaign == "job" else "Stage"),
+        "contract": _infer_ft_contract(item, title, campaign),
         "latitude": place.get("latitude"),
         "longitude": place.get("longitude"),
         "apply_mode": ats_match[0] if ats_match else "francetravail",
@@ -173,8 +221,31 @@ def _resolve_zone_insee(zone: dict[str, Any]) -> tuple[str, str]:
 
 def _build_queries(campaign: str, cfg: CandidateProfileConfig) -> tuple[str, ...]:
     if campaign == "job":
-        return ("employe polyvalent", "vendeur", "caissier")
-    base = tuple(cfg.adzuna_stage_queries[:3] or ("stage",))
+        cats = {
+            str(c).strip().lower()
+            for c in ((cfg.job_availability or {}).get("job_categories") or ())
+            if str(c).strip()
+        }
+        cat_queries: list[str] = []
+        if not cats or "retail" in cats:
+            cat_queries.extend(["employe polyvalent", "vendeur", "caissier"])
+        if "hospitality" in cats:
+            cat_queries.extend(["serveur", "equipier restauration"])
+        if "logistics" in cats:
+            cat_queries.extend(["preparateur de commandes", "manutentionnaire"])
+        if "events" in cats:
+            cat_queries.append("hote d accueil")
+        if "childcare_tutoring" in cats:
+            cat_queries.extend(["garde d enfant", "soutien scolaire"])
+        if "healthcare_social" in cats:
+            cat_queries.extend(["agent des services hospitaliers", "aide soignant"])
+        return tuple(dict.fromkeys(cat_queries or ["employe polyvalent", "vendeur"]))[:5]
+    ordered = tuple(
+        dict.fromkeys(
+            (*cfg.custom_stage_queries, *cfg.custom_stage_titles, *cfg.preset.adzuna_stage_queries)
+        )
+    )
+    base = ordered[:3] or ("stage",)
     if campaign != "alternance":
         return base
     alt_queries: list[str] = []
@@ -291,6 +362,12 @@ def search(
                         if not isinstance(item, dict):
                             continue
                         norm = _normalize_ft_item(item, campaign)
+                        if campaign in ("stage", "alternance"):
+                            expected = "Alternance" if campaign == "alternance" else "Stage"
+                            if norm["contract"] != expected:
+                                continue
+                            if not stage_candidate_ok(norm["title"], norm["description"], cfg):
+                                continue
                         if norm["id"] and norm["id"] not in seen_ids:
                             seen_ids.add(norm["id"])
                             results.append(norm)

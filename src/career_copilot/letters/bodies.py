@@ -126,7 +126,7 @@ def job_body(
         )
         for task in job_tasks(evidence_blob):
             confirmed_folded.add(fold(task))
-    retail_ctx = str(jp.get("retail_context") or "en commerce et relation client").strip()
+    retail_ctx = str(jp.get("retail_context") or "").strip()
     tasks = job_tasks(source)
     task_sentence = ""
     if tasks:
@@ -137,7 +137,7 @@ def job_body(
             ctx_suffix = f" {retail_ctx}" if retail_ctx else ""
             if to_learn:
                 parts.append(
-                    f"Déjà familier avec {join_fr(known)}{ctx_suffix}, je suis également "
+                    f"Déjà {gf['familier']} avec {join_fr(known)}{ctx_suffix}, je suis également "
                     f"{gf['pret']} à prendre en main {join_fr(to_learn)} dans le respect de vos consignes."
                 )
             else:

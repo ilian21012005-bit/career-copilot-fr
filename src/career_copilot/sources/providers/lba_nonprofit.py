@@ -13,7 +13,8 @@ from typing import Any
 
 from career_copilot.net import NetworkPolicyError, public_network
 from career_copilot.profile import CandidateProfileConfig
-from career_copilot.sources.common import UA, stable_id, strip_html
+from career_copilot.profile.rome_index import infer_rome_codes_from_titles
+from career_copilot.sources.common import UA, stable_id, stage_candidate_ok, strip_html
 
 LOG = logging.getLogger("career_copilot.sources.lba")
 
@@ -52,13 +53,15 @@ def nearest_lba_radius(km: float) -> int:
     return min(LBA_RADII, key=lambda r: (abs(r - value), r))
 
 
-def _valid_romes(romes: tuple[str, ...] | list[str]) -> list[str]:
+def _valid_romes(romes: tuple[str, ...] | list[str], *, allow_empty: bool = False) -> list[str]:
     valid: list[str] = []
     for raw in romes:
         code = str(raw or "").strip().upper()
         if ROME_RE.fullmatch(code) and code not in valid:
             valid.append(code)
-    return valid[:15] or ["M1802", "M1801", "M1805"]
+    if valid:
+        return valid[:15]
+    return [] if allow_empty else ["M1802", "M1801", "M1805"]
 
 
 def _extract_lba_entries(
@@ -212,7 +215,12 @@ def search(
     http_fetch = fetcher or (
         lambda u, h: public_network.fetch(u, headers=h, timeout=12.0, max_bytes=2 * 1024 * 1024)
     )
-    romes = _valid_romes(cfg.preset.rome_codes)
+    raw_romes = list(cfg.preset.rome_codes)
+    if not raw_romes and cfg.preset_id == "general_custom" and cfg.custom_stage_titles:
+        raw_romes = infer_rome_codes_from_titles(cfg.custom_stage_titles, limit=6)
+    romes = _valid_romes(raw_romes, allow_empty=(cfg.preset_id == "general_custom"))
+    if not romes:
+        return []
     offers: list[dict[str, Any]] = []
     seen: set[str] = set()
     for zone in cfg.zones[:3]:
@@ -221,7 +229,11 @@ def search(
             jobs, _ = _extract_lba_entries(payload)
             for item in jobs:
                 norm = _normalize_job_item(item)
-                if norm and norm["id"] not in seen:
+                if (
+                    norm
+                    and norm["id"] not in seen
+                    and stage_candidate_ok(norm["title"], norm["description"], cfg)
+                ):
                     seen.add(norm["id"])
                     offers.append(norm)
         except (NetworkPolicyError, OSError, ValueError) as exc:

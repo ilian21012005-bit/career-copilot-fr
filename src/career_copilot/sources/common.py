@@ -12,7 +12,12 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from career_copilot import __version__
-from career_copilot.geo.cities import lookup_city, search_cities
+from career_copilot.geo.cities import (
+    is_foreign_location,
+    is_valid_fr_postal_code,
+    lookup_city,
+    search_cities,
+)
 from career_copilot.geo.distance import resolve_offer_location
 from career_copilot.profile import CandidateProfileConfig
 from career_copilot.scoring.engine import evaluate
@@ -78,7 +83,9 @@ def stable_id(prefix: str, *parts: object) -> str:
 def strip_html(raw: str, limit: int = 8000) -> str:
     if not raw:
         return ""
-    text = re.sub(r"(?i)<(?:br\s*/?|/p|/li|/div|/h[1-6])>", "\n", raw)
+    # Pre-truncate unbounded HTML before regex passes to bound CPU/ReDoS cost
+    bounded_raw = raw[: max(limit * 8, 64_000)]
+    text = re.sub(r"(?i)<(?:br\s*/?|/p|/li|/div|/h[1-6])>", "\n", bounded_raw)
     text = re.sub(r"<[^>]+>", " ", text)
     text = html.unescape(text)
     lines = [re.sub(r"[ \t\r\f\v]+", " ", ln).strip() for ln in text.splitlines()]
@@ -88,6 +95,8 @@ def strip_html(raw: str, limit: int = 8000) -> str:
 
 def extract_department(text: str) -> str:
     raw = str(text or "")
+    if not raw.strip() or is_foreign_location(raw):
+        return ""
     for pat in (
         r"\b(97[1-6]\d{2})\b",
         r"\b(20\d{3})\b",
@@ -100,35 +109,79 @@ def extract_department(text: str) -> str:
         if match:
             val = match.group(1).upper()
             if len(val) == 5:
+                if not is_valid_fr_postal_code(val):
+                    continue
                 if val.startswith("97"):
                     return val[:3]
                 if val.startswith("20"):
                     return "2A" if val[:3] in ("200", "201") else "2B"
                 return val[:2]
+            if val.isdigit() and len(val) == 2 and not (1 <= int(val) <= 95):
+                continue
             return val
     return "75" if re.search(r"\bparis\b", fold(raw)) else ""
 
 
+_FR_MAJOR_CITIES_RE = re.compile(
+    r"\b("
+    r"Paris|Lyon|Marseille|Toulouse|Bordeaux|Lille|Nantes|Rennes|Montpellier|"
+    r"Strasbourg|Grenoble|Nice|Toulon|Angers|Dijon|Tours|Rouen|Caen|Reims|Metz|"
+    r"Nancy|Orléans|Orleans|Amiens|Brest|Limoges|Besançon|Besancon|Perpignan|Pau|Poitiers|"
+    r"La Rochelle|Aix-en-Provence|Annecy|Clermont-Ferrand|Saint-Étienne|Saint-Etienne|"
+    r"Villeurbanne|Cergy|Mulhouse|Colmar|Chambéry|Chambery|Valence|Avignon|Nîmes|Nimes|"
+    r"Le Havre|Le Mans|Angoulême|Angouleme|Bayonne|Biarritz|Niort|Vannes|Lorient|Quimper|"
+    r"Troyes|Chartres|Bourges|Auxerre|Dunkerque|Calais|Valenciennes|Arras|La Roche-sur-Yon|"
+    r"Saclay|Orsay|Massy|Palaiseau|Villebon-sur-Yvette|Vélizy-Villacoublay|Velizy|"
+    r"Courbevoie|Nanterre|Issy-les-Moulineaux|Boulogne-Billancourt|Versailles|Guyancourt|"
+    r"Montigny-le-Bretonneux|Levallois-Perret|Neuilly-sur-Seine|Montrouge|Malakoff|Puteaux|"
+    r"Suresnes|Saint-Denis|Saint-Ouen-sur-Seine|Créteil|Creteil|Bobigny|Ivry-sur-Seine|"
+    r"Aubervilliers|Colombes|Asnières-sur-Seine|Clichy|Antony|Clamart|Meudon|Rueil-Malmaison|"
+    r"Évry-Courcouronnes|Evry-Courcouronnes|Évry|Evry|Écully|Ecully|Vénissieux|Venissieux|"
+    r"Vaulx-en-Velin|Mérignac|Merignac|Pessac|Talence|Blagnac|Labège|Labege|"
+    r"Villeneuve-d'Ascq|Roubaix|Tourcoing|Saint-Herblain|Cesson-Sévigné|Cesson-Sevigne|"
+    r"Valbonne|Sophia Antipolis|Meylan|La Défense|La Defense|Saint-Quentin-en-Yvelines|"
+    r"Ajaccio|Bastia|Corte|Fort-de-France|Pointe-à-Pitre|Pointe-a-Pitre|Les Abymes|Cayenne|"
+    r"Saint-Pierre|Saint-Paul|Mamoudzou|Nouméa|Noumea|Papeete|"
+    r"Albi|Tarbes|Béziers|Beziers|Blois|Châteauroux|Chateauroux|Compiègne|Compiegne|"
+    r"Épinal|Epinal|Laval|Saint-Brieuc|Saint-Malo|Cholet|Beauvais|Belfort|Montbéliard|Montbeliard|"
+    r"Chalon-sur-Saône|Chalon-sur-Saone|Mâcon|Macon|Nevers|Roanne|Saint-Nazaire|"
+    r"Brive-la-Gaillarde|Périgueux|Perigueux|Agen|Cahors|Rodez|Carcassonne|Narbonne|"
+    r"Alès|Ales|Sète|Sete|Gap|Cannes|Antibes|Fréjus|Frejus"
+    r")\b",
+    re.I,
+)
+
+
+_AMBIGUOUS_LOWERCASE_CITIES: frozenset[str] = frozenset(
+    {"nice", "tours", "valence", "pau", "antony", "nancy"}
+)
+_NICE_TO_HAVE_RE = re.compile(r"^\s+to\s+have\b", re.I)
+
+
 def infer_fr_city(title: str, body: str = "") -> tuple[str, str]:
     """Infer a French city and department from title/description using offline communes."""
-    text = f"{title}\n{body[:1200]}"
-    m = re.search(
-        r"\b(Paris|Lyon|Marseille|Toulouse|Bordeaux|Lille|Nantes|Rennes|Montpellier|"
-        r"Strasbourg|Grenoble|Nice|Toulon|Angers|Dijon|Tours|Rouen|Caen|Reims|Metz|"
-        r"Nancy|Orléans|Amiens|Brest|Limoges|Besançon|Perpignan|Pau|Poitiers|"
-        r"La Rochelle|Saclay|Orsay|Massy|Palaiseau|Villebon-sur-Yvette|"
-        r"Vélizy-Villacoublay|Courbevoie|Nanterre|Issy-les-Moulineaux|"
-        r"Boulogne-Billancourt|Versailles|Guyancourt|Montigny-le-Bretonneux)\b",
-        text,
-        re.I,
-    )
-    if m:
-        hit = lookup_city(m.group(1))
+    text = f"{title}\n{body[:1500]}"
+    for m in _FR_MAJOR_CITIES_RE.finditer(text):
+        candidate = m.group(1)
+        cand_low = fold(candidate)
+        if cand_low in _AMBIGUOUS_LOWERCASE_CITIES and candidate.islower():
+            continue
+        if cand_low == "nice" and _NICE_TO_HAVE_RE.match(text[m.end() : m.end() + 16]):
+            continue
+        snippet = re.split(r"[/;\n|]", text[m.start() : m.end() + 25], maxsplit=1)[0]
+        if is_foreign_location(snippet):
+            continue
+        hit = lookup_city(candidate)
         if hit:
             return str(hit["name"]), str(hit["department"])
-    postal_m = re.search(r"\b(\d{5})\b", text)
-    if postal_m:
-        hits = search_cities(postal_m.group(1), limit=1)
+    for postal_m in re.finditer(r"\b(\d{5})\b", text):
+        code = postal_m.group(1)
+        if not is_valid_fr_postal_code(code):
+            continue
+        snippet = text[max(0, postal_m.start() - 25) : postal_m.end() + 25]
+        if is_foreign_location(snippet):
+            continue
+        hits = search_cities(code, limit=1)
         if hits:
             return str(hits[0]["name"]), str(hits[0]["department"])
     return "", ""
@@ -147,29 +200,12 @@ def is_ambiguous_location(loc: str) -> bool:
     }
 
 
-_FOREIGN_LOC_CSV = (
-    "united kingdom,uk,england,scotland,wales,united states,usa,us,germany,deutschland,allemagne,"
-    "spain,espana,espagne,italy,italia,portugal,netherlands,belgium,belgique,switzerland,suisse,"
-    "luxembourg,ireland,poland,sweden,denmark,norway,finland,austria,czech,romania,canada,"
-    "australia,japan,singapore,india,brazil,mexico,israel,uae,dubai,korea,china,hong kong,taiwan,"
-    "latam,apac,americas,north america,london,berlin,munich,munchen,frankfurt,hamburg,madrid,"
-    "barcelona,valencia,milan,milano,rome,roma,turin,amsterdam,rotterdam,brussels,bruxelles,"
-    "zurich,geneva,geneve,dublin,lisbon,lisboa,porto,warsaw,krakow,prague,vienna,stockholm,"
-    "copenhagen,oslo,helsinki,new york,san francisco,boston,seattle,austin,chicago,denver,"
-    "los angeles,atlanta,toronto,montreal,vancouver,tokyo,sydney,melbourne,bangalore,bengaluru,"
-    "tel aviv,seoul"
-)
-_FOREIGN_LOC_TOKENS: tuple[str, ...] = tuple(_FOREIGN_LOC_CSV.split(","))
-
-
 def is_non_france_location(location: str) -> bool:
     """Return True when ``location`` clearly targets an office outside France."""
     folded = fold(location)
     if not folded or is_ambiguous_location(location):
         return False
-    if has_bounded_token(folded, "france") or extract_department(location):
-        return False
-    return any(has_bounded_token(folded, tok) for tok in _FOREIGN_LOC_TOKENS)
+    return is_foreign_location(location)
 
 
 _ATS_SLUG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
@@ -218,7 +254,16 @@ def stage_candidate_ok(
     blob = f"{title} {body}".strip()
     if excluded(blob, cfg) or too_senior(title, cfg):
         return False
-    must_words = tuple(dict.fromkeys((*cfg.preset.stage_must, *cfg.custom_stage_titles)))
+    if cfg.preset_id == "general_custom":
+        must_words = tuple(
+            dict.fromkeys(
+                (*cfg.custom_stage_titles, *cfg.custom_stage_queries, *sorted(cfg.owned_skills))
+            )
+        )
+        if not must_words:
+            return True
+    else:
+        must_words = tuple(dict.fromkeys((*cfg.preset.stage_must, *cfg.custom_stage_titles)))
     combined = fold(blob)
     return any(has_bounded_token(combined, fold(w)) for w in must_words if w)
 
@@ -256,9 +301,11 @@ def matches_ats_campaign(
     body: str,
     campaign: str,
     cfg: CandidateProfileConfig,
+    *,
+    employment_type: str = "",
 ) -> bool:
     """Match an ATS job posting against ``stage``, ``alternance``, or ``job`` with bounded tokens."""
-    folded_title = fold(title)
+    folded_title = fold(f"{title} {employment_type}".strip())
     if campaign == "job":
         return job_candidate_ok(title, body, cfg=cfg)
     if campaign == "alternance":
@@ -301,6 +348,7 @@ def ingest_offers(
     *,
     campaign: str = "stage",
     skip_out_of_zone: bool = False,
+    skip_rejected: bool = False,
 ) -> int:
     """Normalize, resolve offline geo, score, and persist a batch of discovered offers."""
     handle.init()
@@ -363,6 +411,8 @@ def ingest_offers(
             use_zone_radii=use_zone_radii,
         )
         score_res = evaluate(offer, cfg=cfg)
+        if skip_rejected and score_res.rejected:
+            continue
         if skip_out_of_zone and score_res.rejected and score_res.location_status == "out_zone":
             continue
         offers_store.save_offer(handle, offer, score_res)

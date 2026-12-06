@@ -314,17 +314,19 @@ async function initPopup() {
     targetFrameId = 0;
     badgeEl.textContent = "Page carrière";
     badgeEl.classList.add("active");
-    prepareFillBtn.hidden = true;
+    prepareFillBtn.hidden = false;
+    prepareFillBtn.textContent = "Importer cette offre dans Career Copilot";
+    prepareFillBtn.disabled = !hasToken;
     letterOptWrap.hidden = true;
-    profileFillBtn.className = "btn btn-primary";
+    profileFillBtn.className = "btn btn-secondary";
     profileFillBtn.textContent = "Pré-remplir cette page (Profil + CV)";
     profileFillBtn.disabled = !hasToken;
     declareBtn.hidden = false;
     declareBtn.disabled = !hasToken;
     setStatus(
       hasToken
-        ? "Clique pour pré-remplir ce formulaire carrière, ou utilise Copie express ci-dessous."
-        : "Colle ta clé d'accès locale ci-dessus (Mon profil → Réglages avancés) pour activer le pré-remplissage.",
+        ? "Importe cette offre en 1 clic (WTTJ, Indeed, HelloWork, LinkedIn, 1jeune1solution…) ou pré-remplis le formulaire."
+        : "Colle ta clé d'accès locale ci-dessus (Mon profil → Réglages avancés) pour activer l'import et le pré-remplissage.",
     );
     return;
   }
@@ -432,17 +434,36 @@ saveBtn.addEventListener("click", async () => {
 });
 
 prepareFillBtn.addEventListener("click", async () => {
-  if (!currentTabId || !currentOffer) return;
+  if (!currentTabId) return;
   prepareFillBtn.disabled = true;
   setStatus("Import de l'offre + récupération de ton CV PDF…");
   try {
+    let offerPayload = currentOffer;
+    if (!offerPayload && isGenericPage) {
+      await ext.scripting.executeScript({
+        target: { tabId: currentTabId },
+        files: ["content.js"],
+      });
+      const extracted = await ext.tabs.sendMessage(
+        currentTabId,
+        { type: "EXTRACT_OFFER" },
+        { frameId: targetFrameId },
+      );
+      if (extracted && extracted.title) {
+        offerPayload = extracted;
+        currentOffer = extracted;
+      }
+    }
+    if (!offerPayload) {
+      throw new Error("Impossible d'extraire cette offre depuis la page active.");
+    }
     const selectedCv = cvSlotWrap.hidden
       ? storedPreferredCvId || storedPreferredCvCategory || "auto"
       : cvSlotSelect.value || "auto";
     const cvCategory = ["stage", "alternance", "job"].includes(selectedCv) ? selectedCv : "auto";
     const prep = await ext.runtime.sendMessage({
       type: "COPILOT_PREPARE_AND_FETCH",
-      offer: currentOffer,
+      offer: offerPayload,
       tabId: currentTabId,
       frameId: targetFrameId,
       cvId: selectedCv,

@@ -71,8 +71,12 @@ def _default_fetch(url: str, accept: str = "application/json") -> tuple[int, byt
     )
 
 
-def _enrich_city(city: str, title: str, desc: str) -> tuple[str, str]:
-    dept = extract_department(city)
+def _enrich_city(city: str, title: str, desc: str, postal_code: str = "") -> tuple[str, str]:
+    dept = extract_department(city) or extract_department(postal_code)
+    if postal_code and (not city or is_ambiguous_location(city) or not lookup_city(city, dept)):
+        postal_hit = lookup_city(postal_code)
+        if postal_hit:
+            return str(postal_hit["name"]), dept or str(postal_hit["department"])
     if is_ambiguous_location(city):
         inferred_city, inferred_dept = infer_fr_city(title, desc)
         if inferred_city:
@@ -203,12 +207,15 @@ def _is_likely_in_zone(
     lon: Any,
     campaign: str,
     cfg: CandidateProfileConfig,
+    postal_code: str = "",
 ) -> bool:
     zones = cfg.effective_job_zones if campaign == "job" else cfg.zones
     if not zones:
         return True
     if lat is None or lon is None:
         matched = lookup_city(raw_city) if raw_city else None
+        if not matched and postal_code:
+            matched = lookup_city(postal_code)
         if not matched:
             return True
         lat, lon = matched["lat"], matched["lon"]
@@ -258,9 +265,14 @@ def _append_board_items(
         matched_items.append((item, oid))
         if (
             provider == "smartrecruiters"
-            and sr_budget[0] < 15
+            and sr_budget[0] < 25
             and _is_likely_in_zone(
-                raw_city, item.get("latitude"), item.get("longitude"), campaign, cfg
+                raw_city,
+                item.get("latitude"),
+                item.get("longitude"),
+                campaign,
+                cfg,
+                str(item.get("postal_code") or "").strip(),
             )
         ):
             sr_budget[0] += 1
@@ -277,12 +289,16 @@ def _append_board_items(
         url = str(item.get("url") or "").strip()
         desc = str(item.get("description") or "")
         raw_city = str(item.get("city") or "").strip()
+        postal_code = str(item.get("postal_code") or "").strip()
         if idx in sr_futures:
             fut = sr_futures[idx]
             detail_desc = fut.result() if hasattr(fut, "result") else str(fut or "")
             if detail_desc:
-                desc = detail_desc
-        city, dept = _enrich_city(raw_city, title, desc)
+                meta_prefix = str(item.get("meta_desc") or "").strip()
+                desc = f"{meta_prefix}\n\n{detail_desc}" if meta_prefix else detail_desc
+                if not _matches_campaign(title, desc, campaign, cfg):
+                    continue
+        city, dept = _enrich_city(raw_city, title, desc, postal_code)
         results.append(
             {
                 "id": oid,

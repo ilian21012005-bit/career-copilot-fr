@@ -21,6 +21,7 @@ from career_copilot.scoring.job_filters import (
     strip_daily_hour_ranges,
     too_senior,
 )
+from career_copilot.scoring.legal_checks import statutory_offer_notes
 from career_copilot.scoring.models import MAX_POINTS, Score
 from career_copilot.scoring.text import fold
 
@@ -58,6 +59,40 @@ JOB_SKILL_GROUPS: tuple[tuple[tuple[str, ...], str, int], ...] = (
         ("dossier", "controle", "saisie", "administratif", "verification"),
         "Contrôle de dossiers & suivi administratif",
         6,
+    ),
+    (
+        (
+            "soutien scolaire",
+            "aide aux devoirs",
+            "cours particuliers",
+            "garde d enfant",
+            "babysitting",
+            "baby-sitting",
+            "periscolaire",
+            "animateur",
+            "animatrice",
+            "bafa",
+            "tutorat",
+        ),
+        "Soutien scolaire, garde d'enfants & animation",
+        8,
+    ),
+    (
+        (
+            "ash",
+            "agent de service hospitalier",
+            "ehpad",
+            "hopital",
+            "clinique",
+            "brancardier",
+            "aide-soignant",
+            "aide soignant",
+            "auxiliaire de vie",
+            "pharmacie",
+            "officine",
+        ),
+        "Santé, médico-social & accueil officine",
+        8,
     ),
 )
 
@@ -131,10 +166,11 @@ def evaluate_student_job_contract(
         return 0, "alternance / apprentissage incompatible", True
     if any(has_bounded_token(folded_title, w) for w in ("stage", "stagiaire")):
         return 0, "stage incompatible avec la filière job étudiant", True
+    cats = {str(c).strip().lower() for c in (avail.get("job_categories") or ()) if str(c).strip()}
     if (
         excluded(full_text, profile)
         or too_senior(offer.title, profile)
-        or matches_job_reject(folded_title)
+        or matches_job_reject(folded_title, job_categories=cats)
     ):
         return 0, "poste écarté des critères job étudiant", True
     extra_reject = avail.get("extra_reject_keywords") or ()
@@ -146,7 +182,7 @@ def evaluate_student_job_contract(
         return 0, "travail le dimanche requis (exclu par les disponibilités)", True
     if incompatible_job_contract(target_dict, folded_title, folded_text, avail=avail):
         return 0, "contrat ou horaires incompatibles avec les disponibilités", True
-    if not matches_job_title(offer.title):
+    if not matches_job_title(offer.title, job_categories=cats):
         return 0, "intitulé hors job étudiant ciblé", True
     sanitized_text = strip_daily_hour_ranges(f"{folded_title} {folded_text}".strip())
     explicit_signals = (
@@ -192,7 +228,10 @@ def evaluate_student_job(
     matched: list[str] = []
     skill_weight = 16 if not rejected_contract else 0
     for markers, label, weight in JOB_SKILL_GROUPS:
-        if any(m in folded_text for m in markers):
+        if any(
+            has_bounded_token(folded_text, m) if len(m) <= 4 else (m in folded_text)
+            for m in markers
+        ):
             skill_weight += weight
             if label not in matched:
                 matched.append(label)
@@ -213,6 +252,7 @@ def evaluate_student_job(
     if loc_status == "unknown":
         total = min(total, 79)
     reasons = [item for item in (contract_reason, place_reason, fresh_reason) if item]
+    reasons.extend(statutory_offer_notes(offer, campaign="job"))
     rejected = rejected_contract or rejected_place
     reject_reason = (
         contract_reason if rejected_contract else (place_reason if rejected_place else "")

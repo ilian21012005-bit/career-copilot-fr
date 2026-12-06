@@ -272,7 +272,12 @@ def run_discovery_scan(
                 raw_offers = plugin.fetch_offers(active_env, camp)
                 if raw_offers:
                     total_ingested += ingest_offers(
-                        handle, cfg, raw_offers, campaign=camp, skip_out_of_zone=True
+                        handle,
+                        cfg,
+                        raw_offers,
+                        campaign=camp,
+                        skip_out_of_zone=True,
+                        skip_rejected=True,
                     )
             except _DISCOVERY_ERRORS as exc:
                 errors.append(f"{plugin.id} ({camp}): {type(exc).__name__}")

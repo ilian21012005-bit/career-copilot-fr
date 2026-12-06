@@ -85,7 +85,7 @@ export function SkillsFactsCard({
                 addSkillTokens(skillDraft);
               }
             }}
-            placeholder="Ajouter : linux, docker, excel… (Entrée ou virgule)"
+            placeholder="Ajouter : gestion de projet, droit social, excel, soins, python… (Entrée)"
             className="flex-1 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink"
           />
           <Button type="button" variant="secondary" size="sm" onClick={() => addSkillTokens(skillDraft)}>
@@ -133,7 +133,7 @@ export function SkillsFactsCard({
                   addFact();
                 }
               }}
-              placeholder="Ex : Déploiement Docker/CI sur projet universitaire…"
+              placeholder="Ex : Rédaction de synthèses juridiques, gestion de projet ou accueil client…"
               className="flex-1 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink"
             />
             <Button type="button" variant="secondary" size="sm" onClick={addFact}>

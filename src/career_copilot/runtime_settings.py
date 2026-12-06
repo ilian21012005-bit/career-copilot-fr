@@ -36,6 +36,7 @@ _DEFAULT_SETTINGS: dict[str, Any] = {
     "ai_base_url": "",
     "ai_on_radar": False,
     "ollama_url": _DEFAULT_OLLAMA_URL,
+    "csp_index_url": "",
     "ats_boards": {},
 }
 _LINE_BREAK_RE = re.compile(r"[\r\n\x00]+")
@@ -178,6 +179,7 @@ def _read_settings_json(data_dir: Path) -> dict[str, Any]:
             merged["ollama_url"] = _clean_single_line(
                 loaded.get("ollama_url") or _DEFAULT_OLLAMA_URL, max_len=240
             )
+            merged["csp_index_url"] = _clean_single_line(loaded.get("csp_index_url"), max_len=300)
             merged["ats_boards"] = _clean_ats_boards(loaded.get("ats_boards"))
     return merged
 
@@ -200,6 +202,9 @@ def load_runtime_settings(data_dir: Path) -> dict[str, Any]:
         env.get("FT_CLIENT_SECRET") or env.get("FRANCE_TRAVAIL_CLIENT_SECRET") or ""
     ).strip()
     ai_key = str(env.get("CAREER_COPILOT_AI_API_KEY") or "").strip()
+    lba_key = str(env.get("LBA_API_KEY") or "").strip()
+    if not base.get("csp_index_url") and env.get("CSP_INDEX_URL"):
+        base["csp_index_url"] = _clean_single_line(env.get("CSP_INDEX_URL"), max_len=300)
 
     if not base["ai_model"] and env.get("CAREER_COPILOT_AI_MODEL"):
         base["ai_model"] = _clean_single_line(env.get("CAREER_COPILOT_AI_MODEL"), max_len=120)
@@ -227,6 +232,7 @@ def load_runtime_settings(data_dir: Path) -> dict[str, Any]:
         "has_ft_credentials": bool(ft_id and ft_secret),
         "ft_client_id_hint": _mask_hint(ft_id) if ft_id else "",
         "has_ai_api_key": bool(ai_key),
+        "has_lba_api_key": bool(lba_key),
     }
 
 
@@ -307,11 +313,59 @@ def _apply_settings_patch(current: dict[str, Any], patch: dict[str, Any]) -> boo
         current["radar_interval_minutes"] = _clamp_interval(patch["radar_interval_minutes"])
     if patch.get("ats_boards") is not None:
         current["ats_boards"] = _clean_ats_boards(patch["ats_boards"])
+    if patch.get("csp_index_url") is not None:
+        raw_csp = _clean_single_line(patch["csp_index_url"], max_len=300)
+        current["csp_index_url"] = _validate_ai_base_url(raw_csp) if raw_csp else ""
     _apply_ai_patch(current, patch)
     new_host = (urlsplit(str(current.get("ai_base_url") or "")).hostname or "").lower()
     return (str(current["ai_provider"]) != prev_provider) or (
         bool(prev_host or new_host) and new_host != prev_host
     )
+
+
+def _sync_secret_env(
+    env_map: dict[str, str],
+    current: dict[str, Any],
+    patch: dict[str, Any],
+    *,
+    endpoint_changed: bool = False,
+) -> None:
+    if patch.get("clear_ft_credentials"):
+        for k in (
+            "FT_CLIENT_ID",
+            "FT_CLIENT_SECRET",
+            "FRANCE_TRAVAIL_CLIENT_ID",
+            "FRANCE_TRAVAIL_CLIENT_SECRET",
+        ):
+            env_map.pop(k, None)
+    else:
+        ft_id = _clean_single_line(patch.get("ft_client_id"), max_len=200)
+        ft_secret = _clean_single_line(patch.get("ft_client_secret"), max_len=256)
+        if ft_id:
+            env_map["FT_CLIENT_ID"] = ft_id
+        if ft_secret:
+            env_map["FT_CLIENT_SECRET"] = ft_secret
+
+    if patch.get("clear_ai_api_key"):
+        env_map.pop("CAREER_COPILOT_AI_API_KEY", None)
+    else:
+        ai_key = _clean_single_line(patch.get("ai_api_key"), max_len=300)
+        if ai_key:
+            env_map["CAREER_COPILOT_AI_API_KEY"] = ai_key
+        elif endpoint_changed:
+            env_map.pop("CAREER_COPILOT_AI_API_KEY", None)
+
+    if patch.get("clear_lba_api_key"):
+        env_map.pop("LBA_API_KEY", None)
+    else:
+        lba_key = _clean_single_line(patch.get("lba_api_key"), max_len=300)
+        if lba_key:
+            env_map["LBA_API_KEY"] = lba_key
+    csp_url = str(current.get("csp_index_url") or "").strip()
+    if csp_url:
+        env_map["CSP_INDEX_URL"] = csp_url
+    else:
+        env_map.pop("CSP_INDEX_URL", None)
 
 
 def _sync_env_map(
@@ -347,31 +401,7 @@ def _sync_env_map(
             env_map[env_name] = val
         else:
             env_map.pop(env_name, None)
-
-    if patch.get("clear_ft_credentials"):
-        for k in (
-            "FT_CLIENT_ID",
-            "FT_CLIENT_SECRET",
-            "FRANCE_TRAVAIL_CLIENT_ID",
-            "FRANCE_TRAVAIL_CLIENT_SECRET",
-        ):
-            env_map.pop(k, None)
-    else:
-        ft_id = _clean_single_line(patch.get("ft_client_id"), max_len=200)
-        ft_secret = _clean_single_line(patch.get("ft_client_secret"), max_len=256)
-        if ft_id:
-            env_map["FT_CLIENT_ID"] = ft_id
-        if ft_secret:
-            env_map["FT_CLIENT_SECRET"] = ft_secret
-
-    if patch.get("clear_ai_api_key"):
-        env_map.pop("CAREER_COPILOT_AI_API_KEY", None)
-    else:
-        ai_key = _clean_single_line(patch.get("ai_api_key"), max_len=300)
-        if ai_key:
-            env_map["CAREER_COPILOT_AI_API_KEY"] = ai_key
-        elif endpoint_changed:
-            env_map.pop("CAREER_COPILOT_AI_API_KEY", None)
+    _sync_secret_env(env_map, current, patch, endpoint_changed=endpoint_changed)
 
 
 def save_runtime_settings(data_dir: Path, patch: dict[str, Any]) -> dict[str, Any]:

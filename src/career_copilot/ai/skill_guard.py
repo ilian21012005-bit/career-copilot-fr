@@ -64,6 +64,16 @@ KNOWN_TECH_SKILLS: tuple[str, ...] = (
     "aws",
     "azure",
     "gcp",
+    "haccp",
+    "afgsu",
+    "dalloz",
+    "lexisnexis",
+    "silae",
+    "sage",
+    "autocad",
+    "revit",
+    "solidworks",
+    "bafa",
 )
 
 

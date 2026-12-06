@@ -285,6 +285,7 @@ export interface SetupStatusResponse {
     flexible_with_timetable?: boolean;
     availability_note?: string;
     extra_reject_keywords?: string[];
+    job_categories?: string[];
   };
   job_profile?: {
     confirmed_tasks?: string[];
@@ -296,6 +297,7 @@ export interface SetupStatusResponse {
     letter_start_mode?: string;
     letter_closing_note?: string;
   };
+  custom_stage_titles?: string[];
   custom_exclude_keywords?: string[];
   facts_count: number;
   skills_count: number;
@@ -334,6 +336,14 @@ export interface CitySuggestion {
   label: string;
 }
 
+export interface RomeSuggestion {
+  code_rome: string;
+  label: string;
+  title: string;
+  domain: string;
+  score: number;
+}
+
 export interface SpontaneousCompany {
   source: string;
   siren: string;
@@ -369,11 +379,13 @@ export interface RuntimeSettingsResponse {
   ai_model: string;
   ai_base_url: string;
   ollama_url: string;
+  csp_index_url?: string;
   ats_boards?: Record<string, string>;
   ats_defaults?: Record<string, string>;
   has_ft_credentials: boolean;
   ft_client_id_hint: string;
   has_ai_api_key: boolean;
+  has_lba_api_key?: boolean;
 }
 
 export interface RuntimeSettingsUpdateRequest {
@@ -394,6 +406,9 @@ export interface RuntimeSettingsUpdateRequest {
   clear_ft_credentials?: boolean;
   ai_api_key?: string;
   clear_ai_api_key?: boolean;
+  lba_api_key?: string;
+  clear_lba_api_key?: boolean;
+  csp_index_url?: string;
 }
 
 export type * from "./typesAi";

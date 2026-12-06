@@ -295,6 +295,24 @@ def job_tasks(source: str) -> list[str]:
         ("tri ", "le tri de colis", "tri"),
         ("conditionnement", "le conditionnement des colis", "cond"),
         ("renfort", "le renfort d’équipe en magasin", "renfort"),
+        ("garde d'enfant", "la garde d’enfants", "childcare"),
+        ("garde d enfant", "la garde d’enfants", "childcare"),
+        ("baby-sitting", "la garde d’enfants", "childcare"),
+        ("babysitting", "la garde d’enfants", "childcare"),
+        ("soutien scolaire", "le soutien scolaire et l’aide aux devoirs", "tutoring"),
+        ("aide aux devoirs", "l’aide aux devoirs", "tutoring"),
+        ("cours particuliers", "les cours particuliers", "tutoring"),
+        ("bionettoyage", "le bionettoyage et l’hygiène hospitalière", "healthcare"),
+        (
+            "agent des services hospitaliers",
+            "le service hôtelier et l’hygiène hospitalière",
+            "healthcare",
+        ),
+        ("aide-soignant", "l’accompagnement et les soins de confort", "healthcare"),
+        ("aide soignant", "l’accompagnement et les soins de confort", "healthcare"),
+        ("reception", "l’accueil et la réception", "reception"),
+        ("hote d accueil", "l’accueil du public", "reception"),
+        ("serveur", "le service en salle", "salle"),
     )
     found: list[str] = []
     seen_groups: set[str] = set()

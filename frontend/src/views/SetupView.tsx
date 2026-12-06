@@ -293,6 +293,8 @@ export function SetupView({
             onChangeJobRadiusKm={(v) => setField("jobRadiusKm", v)}
             jobAvail={draft.jobAvail}
             onChangeJobAvail={(v) => setField("jobAvail", v)}
+            customTitles={draft.customTitles}
+            onChangeCustomTitles={(v) => setField("customTitles", v)}
             customExcludes={draft.customExcludes}
             onChangeCustomExcludes={(v) => setField("customExcludes", v)}
           />

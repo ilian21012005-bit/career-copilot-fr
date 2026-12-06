@@ -9,6 +9,7 @@ from collections.abc import Callable
 from typing import Any
 
 from career_copilot.net import NetworkPolicyError, public_network
+from career_copilot.sources.common import extract_department
 from career_copilot.sources.providers import francetravail, sirene
 
 LOG = logging.getLogger("career_copilot.sources.labonneboite")
@@ -84,7 +85,7 @@ def _normalize_lbb_item(
         return None
     city = str(item.get("city") or item.get("commune") or "").strip()
     postal = str(item.get("postcode") or item.get("postal_code") or "").strip()
-    dept = str(item.get("department") or postal[:2] or "").strip()
+    dept = str(item.get("department") or extract_department(postal) or "").strip()
     naf = str(item.get("naf") or item.get("naf_label") or "").strip()
     band = _headcount_to_band(
         item.get("headcount_min"),

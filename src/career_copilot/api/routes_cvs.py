@@ -32,6 +32,7 @@ from career_copilot.cv_vault import (
     save_uploaded_cv,
     update_uploaded_cv,
 )
+from career_copilot.scoring.rescore import rescore_stored_offers
 
 
 def _pdf_response(pdf_bytes: bytes, filename: str, response_cls: Any | None) -> Any:
@@ -174,6 +175,8 @@ def _register_legacy_category_routes(
             raise raise_http_error(
                 http_exception_cls, status_code=400, detail=str(exc), code="invalid_cv_pdf"
             ) from exc
+        if saved.get("profile_updated"):
+            rescore_stored_offers(service.handle, profile_path=service.profile_file)
         return CvVaultUploadResponse(ok=True, **saved)
 
     @app.delete(
@@ -288,6 +291,8 @@ def register_cv_vault_routes(
             raise raise_http_error(
                 http_exception_cls, status_code=400, detail=msg, code=code
             ) from exc
+        if saved.get("profile_updated"):
+            rescore_stored_offers(service.handle, profile_path=service.profile_file)
         return CvVaultUploadResponse(ok=True, **saved)
 
     # Register specific `/item/{cv_id}` routes BEFORE legacy `/{category}` routes

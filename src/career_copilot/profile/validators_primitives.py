@@ -9,7 +9,10 @@ from datetime import date
 from typing import Any
 from urllib.parse import urlparse
 
-from career_copilot.profile.availability import VALID_AVAILABILITY_SLOTS
+from career_copilot.profile.availability import (
+    VALID_AVAILABILITY_SLOTS,
+    VALID_JOB_CATEGORIES,
+)
 from career_copilot.profile.model import (
     MAX_URL_LEN,
     default_document_prefs,
@@ -277,6 +280,14 @@ def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
     )
     valid_set = set(VALID_AVAILABILITY_SLOTS)
     slots = [s for s in raw_slots if s in valid_set and (not exclude_sunday or s != "dimanche")]
+    raw_cats = validate_string_list(
+        raw_avail.get("job_categories"),
+        "job_availability.job_categories",
+        max_items=len(VALID_JOB_CATEGORIES),
+        max_item_len=32,
+    )
+    valid_cats = set(VALID_JOB_CATEGORIES)
+    job_categories = [c for c in raw_cats if c in valid_cats]
     return {
         "exclude_sunday": exclude_sunday,
         "part_time_only": require_bool(
@@ -308,6 +319,7 @@ def validate_job_availability(raw_avail: Any) -> dict[str, Any]:
             max_items=40,
             max_item_len=80,
         ),
+        "job_categories": job_categories,
         "slots": slots,
         "flexible_with_timetable": require_bool(
             raw_avail.get("flexible_with_timetable"),

@@ -38,6 +38,42 @@ CONTRASTIVE_STYLE_PAIR_FR = (
     "chez [ENT_1], j'ai déployé 12 VM Debian avec Ansible et structuré le durcissement SSH. »"
 )
 
+_CONTRASTIVE_BY_PRESET: dict[str, str] = {
+    "it_infra_cyber": CONTRASTIVE_STYLE_PAIR_FR,
+    "software_data": (
+        "❌ À bannir : « Passionné par le numérique, je souhaite rejoindre votre entreprise dynamique. »\n"
+        "✔️ Attendu : « Votre équipe fait évoluer ses API Python ; lors de mon projet à [ECOLE_1], "
+        "j'ai conçu un backend FastAPI testé et conteneurisé avec PostgreSQL. »"
+    ),
+    "engineering_industry": (
+        "❌ À bannir : « Motivé par l'innovation industrielle, je souhaite mettre à profit mon sérieux. »\n"
+        "✔️ Attendu : « Votre site pilote des démarches d'amélioration continue ; chez [ENT_1], "
+        "j'ai mené une analyse de causes et réduit les rebuts sur une ligne d'assemblage. »"
+    ),
+    "business_marketing": (
+        "❌ À bannir : « Dynamique et force de proposition, je veux rejoindre votre groupe leader. »\n"
+        "✔️ Attendu : « Vous développez votre acquisition B2B ; lors de ma mission chez [ENT_1], "
+        "j'ai structuré un tableau de bord CRM et piloté des campagnes suivies par KPI. »"
+    ),
+    "student_job_only": (
+        "❌ À bannir : « Sérieux et motivé, je suis prêt à m'investir pleinement dans votre équipe. »\n"
+        "✔️ Attendu : « Disponible les soirs et week-ends dès cette semaine, j'ai déjà assuré "
+        "l'accueil client et l'encaissement en période d'affluence chez [ENT_1]. »"
+    ),
+    "general_custom": (
+        "❌ À bannir : « C'est avec un vif intérêt que je vous soumets ma candidature pour "
+        "rejoindre votre structure reconnue et mettre à profit mon dynamisme. »\n"
+        "✔️ Attendu : « Vos missions portent sur le suivi de dossiers concrets ; lors de mon "
+        "parcours à [ECOLE_1] et chez [ENT_1], j'ai rédigé des notes de synthèse et assuré un suivi rigoureux. »"
+    ),
+}
+
+
+def contrastive_style_pair(cfg: Any) -> str:
+    """Return a domain-appropriate contrastive style example avoiding IT bias for non-IT users."""
+    preset_id = str(getattr(cfg, "preset_id", "") or "").strip()
+    return _CONTRASTIVE_BY_PRESET.get(preset_id, _CONTRASTIVE_BY_PRESET["general_custom"])
+
 
 def sanitize_offer_excerpt(offer: Any, *, max_chars: int = 3500) -> str:
     """Extract clean, HTML-free bounded text from an offer."""
@@ -205,7 +241,7 @@ def build_bridge_prompt(
             "RÈGLES STRICTES :",
             "1. N'invente AUCUNE compétence, chiffre, outil ni expérience absents du profil ci-dessous.",
             "2. Conserve EXACTEMENT les jetons entre crochets ([CANDIDAT_NOM], [ENT_1], [ECOLE_1]).",
-            CONTRASTIVE_STYLE_PAIR_FR,
+            contrastive_style_pair(cfg),
             "",
             f"Poste : {getattr(offer, 'title', '')} — Entreprise : {getattr(offer, 'company', '')} ({getattr(offer, 'city', '')})",
             "Profil candidat :",
@@ -224,7 +260,7 @@ def build_bridge_prompt(
 def clean_and_verify_bridge_reply(raw_reply: str, cfg: Any) -> tuple[str, list[str]]:
     """Strip chat boilerplate, rehydrate PII locally, and validate length/placeholders/clichés."""
     pmap = build_pseudonym_map(cfg)
-    text = str(raw_reply or "").strip()
+    text = str(raw_reply or "").strip()[:16_000]
     text = _CODE_FENCE_RE.sub("", text).strip()
     text = re.sub(r"\*\*([^*\n]+)\*\*", r"\1", text)
     text = _CHAT_PREAMBLE_RE.sub("", text).strip()

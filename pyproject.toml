@@ -49,6 +49,7 @@ dev = [
 
 [project.scripts]
 career-copilot = "career_copilot.cli:main"
+career-copilot-fr = "career_copilot.cli:main"
 career-copilot-api = "career_copilot.api.app:run_server"
 career-copilot-mcp = "career_copilot.mcp_stdio:main"
 
@@ -70,6 +71,7 @@ career_copilot = [
     "letters/fonts/LICENSES.txt",
     "letters/templates/*.typ",
     "profile/presets_data/*.json",
+    "profile/presets_data/*.json.gz",
     "web/templates/*.html",
     "web/static/*",
     "web/static/assets/*",

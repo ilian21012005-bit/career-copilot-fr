@@ -13,19 +13,32 @@ import subprocess
 from typing import Any
 
 from career_copilot.profile.presets_access import get_presets_module
-from career_copilot.scoring.text import fold
+from career_copilot.scoring.rules import BUT_DEGREE_RE
+from career_copilot.scoring.skills_matcher import TRANSVERSE_SKILLS
+from career_copilot.scoring.text import fold, has
 from career_copilot.sources.common import infer_fr_city
+from career_copilot.sources.cv_pdf_layout import (
+    extract_pypdf_page_text,
+    extract_text_via_pypdfium2,
+)
 
 LOG = logging.getLogger("career_copilot.sources.cv_parser")
 
 _LEVEL_PATTERNS: tuple[tuple[str, str], ...] = (
+    (r"\bdoctorat\b|\bphd\b|\bph\.d\b", "Doctorat / Bac+8"),
     (r"\bmaster\s*2\b|\bm2\b|\bbac\s*\+\s*5\b|\bpfe\b|\bcycle\s+ingenieur\b", "Master 2 / Bac+5"),
     (r"\bmaster\s*1\b|\bm1\b|\bbac\s*\+\s*4\b", "Master 1 / Bac+4"),
     (
-        r"\bbut\s*3\b|\blicence\s*3\b|\bl3\b|\bbachelor\b|\bbac\s*\+\s*3\b|\bbut\b",
+        r"\bifsi\b|\bdiplome\s+d['’]?etat\b|\bbut\s*3(?:e|eme)?\b|\b3(?:e|eme)?\s+annee\s+de\s+but\b|"
+        r"\blicence\s*3\b|\bl3\b|\bbachelor\b|\bbac\s*\+\s*3\b",
         "Bac+3 / Licence / BUT",
     ),
-    (r"\bbts\b|\bdut\b|\bbut\s*2\b|\bl2\b|\bbac\s*\+\s*2\b", "Bac+2 / BTS / BUT 2"),
+    (
+        r"\bbts\b|\bdut\b|\bbut\s*2\b|\blicence\s*2\b|\bl2\b|\bcpge\b|\bclasse\s+preparatoire\b|\bbac\s*\+\s*2\b",
+        "Bac+2 / BTS / BUT 2",
+    ),
+    (r"\bpass\b|\blas\b|\blicence\s*1\b|\bl1\b|\bbut\s*1\b|\bbac\s*\+\s*1\b", "Bac+1 / L1 / PASS"),
+    (r"\bcap\b|\bbep\b|\bbac\s+pro(?:fessionnel)?\b|\bterminale\b", "CAP / Bac Pro / Bac"),
 )
 
 _NAME_NOISE_WORDS: tuple[str, ...] = (
@@ -60,7 +73,7 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
             chunks: list[str] = []
             total_len = 0
             for page in reader.pages[:_MAX_PDF_PAGES]:
-                piece = page.extract_text() or ""
+                piece = extract_pypdf_page_text(page)
                 if piece:
                     chunks.append(piece)
                     total_len += len(piece)
@@ -82,6 +95,12 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
             LOG.debug("Extraction pypdf impossible: %s", type(exc).__name__)
     except ImportError as exc:
         LOG.debug("Extraction pypdf indisponible: %s", type(exc).__name__)
+
+    pdfium_text = extract_text_via_pypdfium2(
+        pdf_bytes, max_pages=_MAX_PDF_PAGES, max_chars=_MAX_EXTRACTED_CHARS
+    )
+    if pdfium_text:
+        return pdfium_text
 
     pdftotext_bin = shutil.which("pdftotext")
     if pdftotext_bin:
@@ -110,27 +129,93 @@ def extract_text_from_pdf_bytes(pdf_bytes: bytes) -> str:
     ].strip()
 
 
+_GENERIC_CV_SKILLS: frozenset[str] = TRANSVERSE_SKILLS | frozenset(
+    {
+        "redaction",
+        "synthese",
+        "analyse",
+        "organisation",
+        "autonomie",
+        "polyvalent",
+        "polyvalence",
+        "service",
+        "conseil",
+        "hygiene",
+        "accueil",
+        "relation client",
+    }
+)
+
+
+def _score_preset_match(
+    preset_obj: Any,
+    folded_text: str,
+    headline: str,
+    doc_freq: dict[str, int],
+) -> tuple[list[str], float]:
+    hits: list[str] = []
+    core_set = {fold(c) for c in (preset_obj.core_skills or ())}
+    raw_score = 0.0
+    core_hits = 0
+    specific_hits = 0
+    for sk, weight in preset_obj.skills_weights.items():
+        sk_f = fold(sk)
+        if not sk_f or not has(folded_text, sk_f):
+            continue
+        hits.append(sk)
+        if sk_f in _GENERIC_CV_SKILLS or len(sk_f) <= 1:
+            continue
+        specific_hits += 1
+        freq = doc_freq.get(sk_f, 1)
+        specificity = 0.5 if len(sk_f) <= 2 else (2.0 if freq == 1 else (1.0 if freq == 2 else 0.5))
+        raw_score += float(weight) * specificity
+        if sk_f in core_set:
+            core_hits += 1
+            raw_score += 3.5
+
+    sorted_hits = sorted(dict.fromkeys(hits))
+    if not preset_obj.skills_weights:
+        return sorted_hits, 0.0
+    headline_hits = sum(
+        1
+        for kw in (*preset_obj.stage_titles, *preset_obj.target_keywords)
+        if len(fold(kw)) >= 3 and fold(kw) not in _GENERIC_CV_SKILLS and has(headline, kw)
+    )
+    min_core = 2 if getattr(preset_obj, "id", "") == "student_job_only" else 1
+    if core_hits < min_core and headline_hits < 2 and specific_hits < 3:
+        return sorted_hits, 0.0
+    raw_score += min(15.0, float(headline_hits) * 3.0)
+    return sorted_hits, raw_score / (max(1, len(preset_obj.skills_weights)) ** 0.35)
+
+
 def detect_preset_and_skills(
     folded_text: str,
     preset_hint: str,
 ) -> tuple[str, list[str]]:
     """Detect the closest career preset and owned skills strictly from CV text."""
     presets_mod = get_presets_module()
-    best_preset_id = (
-        preset_hint if preset_hint in presets_mod.CAREER_PRESETS else presets_mod.DEFAULT_PRESET_ID
-    )
-    best_hits = 0
-    matched_skills_by_preset: dict[str, list[str]] = {}
-    for pid, preset_obj in presets_mod.CAREER_PRESETS.items():
-        hits: list[str] = []
+    has_valid_hint = preset_hint in presets_mod.CAREER_PRESETS
+    best_preset_id = preset_hint if has_valid_hint else presets_mod.DEFAULT_PRESET_ID
+    doc_freq: dict[str, int] = {}
+    for preset_obj in presets_mod.CAREER_PRESETS.values():
+        seen_in_preset: set[str] = set()
         for sk in preset_obj.skills_weights:
             sk_f = fold(sk)
-            if sk_f and re.search(rf"(?<![a-z0-9]){re.escape(sk_f)}(?![a-z0-9])", folded_text):
-                hits.append(sk)
-        matched_skills_by_preset[pid] = sorted(dict.fromkeys(hits))
-        if not preset_hint and len(hits) > best_hits:
-            best_hits = len(hits)
+            if sk_f and sk_f not in seen_in_preset:
+                seen_in_preset.add(sk_f)
+                doc_freq[sk_f] = doc_freq.get(sk_f, 0) + 1
+
+    headline = folded_text[:180]
+    best_score = 0.0
+    matched_skills_by_preset: dict[str, list[str]] = {}
+    for pid, preset_obj in presets_mod.CAREER_PRESETS.items():
+        hits, normalized_score = _score_preset_match(preset_obj, folded_text, headline, doc_freq)
+        matched_skills_by_preset[pid] = hits
+        if not has_valid_hint and normalized_score > best_score:
+            best_score = normalized_score
             best_preset_id = pid
+    if not has_valid_hint and best_score <= 0.0 and "general_custom" in presets_mod.CAREER_PRESETS:
+        return "general_custom", []
     return best_preset_id, matched_skills_by_preset.get(best_preset_id, [])
 
 
@@ -151,6 +236,8 @@ def _extract_level(folded_text: str) -> str:
     for pat, label in _LEVEL_PATTERNS:
         if re.search(pat, folded_text):
             return label
+    if BUT_DEGREE_RE.search(folded_text):
+        return "Bac+3 / Licence / BUT"
     return ""
 
 

@@ -232,6 +232,20 @@ _PRETTY_SKILL_MAP: dict[str, str] = {
     "reseaux": "Réseaux",
     "cybersecurite": "Cybersécurité",
     "securite": "Sécurité",
+    "rh": "RH",
+    "crm": "CRM",
+    "seo": "SEO",
+    "sea": "SEA",
+    "b2b": "B2B",
+    "b2c": "B2C",
+    "haccp": "HACCP",
+    "afgsu": "AFGSU",
+    "ifsi": "IFSI",
+    "btp": "BTP",
+    "cao": "CAO",
+    "dao": "DAO",
+    "erp": "ERP",
+    "tva": "TVA",
 }
 
 _TERRAIN_TOKENS: tuple[str, ...] = (

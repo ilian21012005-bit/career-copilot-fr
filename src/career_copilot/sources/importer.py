@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import re
 from datetime import datetime
@@ -61,7 +62,71 @@ def infer_imported_contract(
     return raw_contract
 
 
-def _fetch_remote_offer_text(raw_url: str, raw_title: str) -> tuple[str, str]:
+_JSONLD_RE = re.compile(r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>')
+
+
+def _iter_job_postings(node: Any) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    if isinstance(node, list):
+        for item in node[:20]:
+            found.extend(_iter_job_postings(item))
+    elif isinstance(node, dict):
+        raw_type = node.get("@type")
+        types = raw_type if isinstance(raw_type, list) else [raw_type]
+        if any(str(t or "").lower() == "jobposting" for t in types):
+            found.append(node)
+        graph = node.get("@graph")
+        if isinstance(graph, list):
+            found.extend(_iter_job_postings(graph))
+    return found
+
+
+def _extract_jsonld_job(html_str: str) -> dict[str, str]:
+    """Extract structured ``schema.org/JobPosting`` fields when present on an offer page."""
+    for match in _JSONLD_RE.finditer(html_str[:300_000]):
+        raw_blob = match.group(1).strip()
+        if not raw_blob or len(raw_blob) > 120_000:
+            continue
+        try:
+            parsed = json.loads(raw_blob)
+        except ValueError:
+            continue
+        postings = _iter_job_postings(parsed)
+        if not postings:
+            continue
+        jp = postings[0]
+        org = jp.get("hiringOrganization")
+        company = (
+            str(org.get("name") or "").strip() if isinstance(org, dict) else str(org or "").strip()
+        )
+        loc_raw = jp.get("jobLocation")
+        loc_obj = loc_raw[0] if isinstance(loc_raw, list) and loc_raw else loc_raw
+        addr = loc_obj.get("address") if isinstance(loc_obj, dict) else None
+        city = ""
+        if isinstance(addr, dict):
+            locality = str(addr.get("addressLocality") or "").strip()
+            postal = str(addr.get("postalCode") or "").strip()
+            city = f"{postal} {locality}".strip() if postal and locality else (locality or postal)
+        emp_raw = jp.get("employmentType")
+        emp_str = (
+            " ".join(str(x) for x in emp_raw) if isinstance(emp_raw, list) else str(emp_raw or "")
+        ).strip()
+        return {
+            "title": strip_html(str(jp.get("title") or ""), limit=180),
+            "company": strip_html(company, limit=120),
+            "city": strip_html(city, limit=100),
+            "employment_type": emp_str[:80],
+            "description": strip_html(str(jp.get("description") or ""), limit=6000),
+        }
+    return {}
+
+
+def _fetch_remote_offer_text(
+    raw_url: str,
+    raw_title: str,
+    raw_company: str = "",
+    raw_city: str = "",
+) -> tuple[str, str, str, str]:
     try:
         status, body = public_network.fetch(
             raw_url,
@@ -71,16 +136,25 @@ def _fetch_remote_offer_text(raw_url: str, raw_title: str) -> tuple[str, str]:
         )
         if status == 200 and body:
             html_str = body.decode("utf-8", errors="replace")
-            title = raw_title
+            ld = _extract_jsonld_job(html_str)
+            title = raw_title or ld.get("title") or ""
+            company = raw_company or ld.get("company") or ""
+            city = raw_city or ld.get("city") or ""
             if not title:
-                match = re.search(r"(?is)<title[^>]*>(.*?)</title>", html_str)
+                match = re.search(r"(?is)<title[^>]*>(.*?)</title>", html_str[:32_000])
                 if match:
                     title = strip_html(match.group(1), limit=180)
-            text = strip_html(html_str, limit=6000)
-            return title, text
+            emp_hint = ld.get("employment_type") or ""
+            ld_desc = ld.get("description") or ""
+            text = (
+                f"{emp_hint}\n{ld_desc}".strip()
+                if emp_hint and ld_desc
+                else (ld_desc or strip_html(html_str, limit=6000))
+            )
+            return title, text, company, city
     except _FETCH_ERRORS as exc:
         LOG.debug("Récupération distante ignorée (%s): %s", raw_url, type(exc).__name__)
-    return raw_title, ""
+    return raw_title, "", raw_company, raw_city
 
 
 def _resolve_existing_offer_match(
@@ -150,7 +224,9 @@ def import_offer_from_url_or_text(
             raise ValueError("Une URL HTTP/HTTPS publique valide est requise.")
 
     if raw_url and not raw_text and bool(payload.get("fetch_remote", False)):
-        raw_title, raw_text = _fetch_remote_offer_text(raw_url, raw_title)
+        raw_title, raw_text, raw_company, raw_city = _fetch_remote_offer_text(
+            raw_url, raw_title, raw_company, raw_city
+        )
 
     if not raw_title and raw_text:
         first_line = next((ln.strip() for ln in raw_text.splitlines() if len(ln.strip()) >= 4), "")

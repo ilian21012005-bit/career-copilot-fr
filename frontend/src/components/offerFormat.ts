@@ -50,6 +50,14 @@ export const PRESET_PROSPECT_DEFAULTS: Record<
       { label: "Commerce & Retail", query: "commerce vente" },
     ],
   },
+  general_custom: {
+    initial: "conseil juridique santé hôtellerie",
+    chips: [
+      { label: "Droit & Juridique", query: "cabinet avocat juridique" },
+      { label: "Santé & Pharmacie", query: "pharmacie clinique santé" },
+      { label: "Hôtellerie & Culture", query: "hôtel tourisme culture" },
+    ],
+  },
 };
 
 export function buildShortEmailMessage(
@@ -87,9 +95,9 @@ export function buildSpontaneousContactScript(
     return `Bonjour,\nJe suis actuellement à la recherche d'une alternance chez ${company.name} (${loc}).\n${aid} Pourrais-je vous transmettre mon CV 1 page ?`;
   }
   if (contract === "job_etudiant" || contract === "job") {
-    return `Bonjour,\nJe suis actuellement à la recherche d'un job étudiant chez ${company.name} (${loc}).\nJe suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) et motivé pour renforcer votre équipe. Pourrais-je vous transmettre mon CV 1 page ?`;
+    return `Bonjour,\nJe suis actuellement à la recherche d'un job étudiant chez ${company.name} (${loc}).\nJe suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) pour renforcer votre équipe. Pourrais-je vous transmettre mon CV 1 page ?`;
   }
-  return `Bonjour,\nJe suis actuellement à la recherche d'un stage chez ${company.name} (${loc}).\nJe serais ravi d'échanger sur mes compétences et de contribuer à vos projets. Pourrais-je vous transmettre mon CV 1 page ?`;
+  return `Bonjour,\nJe suis actuellement à la recherche d'un stage chez ${company.name} (${loc}).\nJe reste disponible pour échanger sur mes compétences et contribuer à vos projets. Pourrais-je vous transmettre mon CV 1 page ?`;
 }
 
 export function defaultContractFor(contracts?: string[] | null): string {
@@ -108,6 +116,41 @@ export function externalOfferUrl(offer: {
   if (!candidate.startsWith("https://")) return null;
   if (candidate.startsWith("https://manual.local/")) return null;
   return candidate;
+}
+
+export function exportApplicationsCsv(
+  applications: {
+    applied_at: string;
+    company: string;
+    title: string;
+    status: string;
+    channel: string;
+    url?: string;
+  }[],
+  formatChannel: (raw: string) => string,
+): void {
+  const safe = (v: unknown) => {
+    const s = String(v ?? "").replace(/\r?\n/g, " ").trim();
+    const guarded = /^[=+\-@\t]/.test(s) ? `'${s}` : s;
+    return `"${guarded.replace(/"/g, '""')}"`;
+  };
+  const header = ["Date", "Entreprise", "Poste", "Statut", "Canal", "URL"];
+  const rows = applications.map((a) => [
+    safe((a.applied_at || "").slice(0, 10)),
+    safe(a.company),
+    safe(a.title),
+    safe(a.status),
+    safe(formatChannel(a.channel)),
+    safe(a.url || ""),
+  ]);
+  const csv = "\uFEFF" + [header.join(";"), ...rows.map((r) => r.join(";"))].join("\r\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `suivi-candidatures-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
 }
 
 export function formatSourceLabel(url: string, applyMode?: string): SourceMeta {
@@ -254,4 +297,22 @@ export function isLikelyEsnOffer(offer: {
   }
   const blob = `${offer.title || ""} ${offer.description || ""}`;
   return ESN_DESC_RE.test(blob);
+}
+
+const VIGILANCE_REASON_RE =
+  /écart|ecart|\bhors\b|ce n'est pas|incompatib|durée et dates|duree et dates|à vérifier|a verifier|non confirmé|non confirme|vérification nécessaire|verification necessaire|vérification recommandée|verification recommandee|à confirmer|a confirmer|aucune compétence|aucune competence|bac\s*\+\s*5\s*demandé|bac\s*\+\s*4\/5\s*demandé|bac\s*\+\s*5\/ingé|bac\s*\+\s*5\s*\/\s*fin|bac\s*\+\s*5\/master|master\s*2?\s*demandé|niveau demandé au-dessus|doctorat|expérience exigée|experience exigee|expérience significative|experience significative|école d['’]ingénieur|ecole d['’]ingenieur|poursuite cdi|intitulé éloigné|intitule eloigne|mission éloignée|mission eloignee|orientation éloignée|orientation eloignee|poste hors périmètre|poste hors perimetre|mission grc|annonce ancienne|plus de deux semaines|plafonn|plafond|pénalité|penalite|poste écarté|poste ecarte|mot-clé exclu|mot-cle exclu|certification|dimanche|sans accord|imprécis|imprecis|\bexclu\b|stage écarté|stage ecarte|alternance écartée|alternance ecartee|job étudiant écarté|job etudiant ecarte|plus courte que la convention|au-delà de la convention|au-dela de la convention|négocier|negocier|gratification minimale|plafond légal|plafond legal|vérifier l'employeur|verifier l'employeur|statut indépendant|statut independant/i;
+
+export function partitionOfferReasons(reasons: string[]): {
+  positives: string[];
+  warnings: string[];
+} {
+  const positives: string[] = [];
+  const warnings: string[] = [];
+  for (const raw of reasons || []) {
+    const item = String(raw || "").trim();
+    if (!item) continue;
+    if (VIGILANCE_REASON_RE.test(item)) warnings.push(item);
+    else positives.push(item);
+  }
+  return { positives, warnings };
 }

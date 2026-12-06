@@ -39,6 +39,8 @@ export function RuntimeSettingsCard({
 
   const [ftClientId, setFtClientId] = useState("");
   const [ftClientSecret, setFtClientSecret] = useState("");
+  const [lbaApiKey, setLbaApiKey] = useState("");
+  const [cspIndexUrl, setCspIndexUrl] = useState("");
 
   const [aiEnabled, setAiEnabled] = useState(false);
   const [aiPreset, setAiPreset] = useState("");
@@ -75,6 +77,7 @@ export function RuntimeSettingsCard({
       setAiModel(cfg.ai_model);
       setAiBaseUrl(cfg.ai_base_url);
       setOllamaUrl(cfg.ollama_url || "http://127.0.0.1:11434");
+      setCspIndexUrl(cfg.csp_index_url || "");
     } catch {
       // non-fatal if older server lacks /settings
     } finally {
@@ -101,13 +104,16 @@ export function RuntimeSettingsCard({
         ai_model: aiModel.trim(),
         ai_base_url: aiProvider === "ollama" ? "" : aiBaseUrl.trim(),
         ollama_url: ollamaUrl.trim(),
+        csp_index_url: cspIndexUrl.trim(),
         ...(ftClientId.trim() ? { ft_client_id: ftClientId.trim() } : {}),
         ...(ftClientSecret.trim() ? { ft_client_secret: ftClientSecret.trim() } : {}),
+        ...(lbaApiKey.trim() ? { lba_api_key: lbaApiKey.trim() } : {}),
         ...(aiApiKey.trim() ? { ai_api_key: aiApiKey.trim() } : {}),
       });
       setSettings(updated);
       setFtClientId("");
       setFtClientSecret("");
+      setLbaApiKey("");
       setAiApiKey("");
       const [rStat, presetRes] = await Promise.all([
         api.getRadarStatus(),
@@ -365,6 +371,24 @@ export function RuntimeSettingsCard({
             placeholder={
               settings.has_ft_credentials ? "Nouveau Client Secret" : "Client Secret France Travail"
             }
+            className="rounded border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+          />
+          <input
+            type="password"
+            value={lbaApiKey}
+            onChange={(e) => setLbaApiKey(e.target.value)}
+            placeholder={
+              settings.has_lba_api_key
+                ? "Clé La Bonne Alternance configurée (laisser vide pour garder)"
+                : "Clé API La Bonne Alternance (optionnel)"
+            }
+            className="rounded border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
+          />
+          <input
+            type="url"
+            value={cspIndexUrl}
+            onChange={(e) => setCspIndexUrl(e.target.value)}
+            placeholder="URL micro-index Fonction Publique DGAFP (.json.gz, optionnel)"
             className="rounded border border-hairline bg-surface px-2.5 py-1.5 font-mono text-xs text-ink"
           />
         </div>

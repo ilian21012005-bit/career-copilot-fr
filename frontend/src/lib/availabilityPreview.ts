@@ -8,6 +8,7 @@ export interface JobAvailabilityDraft {
   flexible_with_timetable: boolean;
   availability_note: string;
   extra_reject_keywords: string[];
+  job_categories: string[];
 }
 
 export const QUICK_AVAILABILITY_SLOTS: { id: string; label: string }[] = [

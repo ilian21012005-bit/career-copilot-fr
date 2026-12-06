@@ -105,10 +105,13 @@ def _build_offer_filters(
     if eligible:
         clauses.append(
             "offers.status IN ('new', 'shortlist', 'prepared') "
+            "AND offers.score > 20 "
             "AND NOT EXISTS (SELECT 1 FROM applications a "
             "WHERE a.offer_id = offers.id AND a.status != 'withdrawn') "
             "AND NOT EXISTS (SELECT 1 FROM email_submission_claims c WHERE c.offer_id = offers.id)"
         )
+        if not location and not zone:
+            clauses.append("COALESCE(offers.location_status, 'unknown') = 'in_zone'")
     if require_kit:
         clauses.append("EXISTS (SELECT 1 FROM kits k WHERE k.offer_id = offers.id)")
     if exclude_capabilities:

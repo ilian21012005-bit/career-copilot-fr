@@ -14,22 +14,40 @@ def fold(text: str) -> str:
     return re.sub(r"\s+", " ", stripped).strip()
 
 
+_C_FALSE_BEFORE_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:permis|type|classe|niveau|groupe|annexe|option|categorie|"
+    r"vitamine|usb|port|cable|prise|batiment|hall|zone|section|ligne|serie|plan)\s*$"
+)
+_C_TOKEN_RE = re.compile(r"(?<![a-z0-9'’°\-])c(?![a-z0-9'’+#\-.])")
+
+
+def _contains_token(folded: str, needle: str) -> bool:
+    if not needle:
+        return False
+    if needle == "c":
+        for match in _C_TOKEN_RE.finditer(folded):
+            before = folded[max(0, match.start() - 24) : match.start()]
+            if _C_FALSE_BEFORE_RE.search(before):
+                continue
+            return True
+        return False
+    if len(needle) == 1:
+        return re.search(rf"(?<![a-z0-9'’]){re.escape(needle)}(?![a-z0-9'’])", folded) is not None
+    return re.search(rf"(^|[^a-z0-9]){re.escape(needle)}([^a-z0-9]|$)", folded) is not None
+
+
 def has(text: str, word: str) -> bool:
     """Return True when `word` appears as a whole token (case/accent-insensitive)."""
     needle = fold(word)
     if not needle:
         return False
-    return re.search(rf"(^|[^a-z0-9]){re.escape(needle)}([^a-z0-9]|$)", fold(text)) is not None
+    return _contains_token(fold(text), needle)
 
 
 def has_any(text: str, words: tuple[str, ...] | list[str]) -> bool:
     """Return True when any word in `words` appears as a whole token in `text`."""
     folded = fold(text)
-    return any(
-        re.search(rf"(^|[^a-z0-9]){re.escape(fold(word))}([^a-z0-9]|$)", folded) is not None
-        for word in words
-        if word
-    )
+    return any(_contains_token(folded, fold(word)) for word in words if word)
 
 
 def shorten(text: str, limit: int = 300) -> str:

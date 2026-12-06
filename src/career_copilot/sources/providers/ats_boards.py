@@ -104,9 +104,10 @@ def _smartrecruiters_desc(item: dict[str, Any], loc: dict[str, Any], title: str)
         obj = item.get(key)
         if isinstance(obj, dict) and obj.get("label"):
             parts.append(str(obj["label"]).strip())
-    region = str(loc.get("region") or "").strip()
-    if region:
-        parts.append(region)
+    for loc_key in ("region", "address"):
+        val = str(loc.get(loc_key) or "").strip()
+        if val:
+            parts.append(val)
     return " · ".join(p for p in parts if p)
 
 
@@ -124,14 +125,17 @@ def parse_smartrecruiters(slug: str, payload: Any) -> list[dict[str, Any]]:
             continue
         pid = str(item.get("id") or "").strip()
         title = str(item.get("name") or "").strip()
+        meta_desc = _smartrecruiters_desc(item, loc, title)
         out.append(
             {
                 "raw_id": pid,
                 "title": title,
                 "city": str(loc.get("city") or "").strip(),
+                "postal_code": str(loc.get("postalCode") or "").strip(),
                 "url": f"https://jobs.smartrecruiters.com/{slug}/{pid}",
                 "posted_at": str(item.get("releasedDate") or "").strip(),
-                "description": _smartrecruiters_desc(item, loc, title),
+                "description": meta_desc,
+                "meta_desc": meta_desc,
                 "latitude": loc.get("latitude"),
                 "longitude": loc.get("longitude"),
             }
@@ -206,7 +210,7 @@ def parse_ashby(_slug: str, payload: Any) -> list[dict[str, Any]]:
         postal: dict[str, Any] = postal_raw if isinstance(postal_raw, dict) else {}
         country = str(postal.get("addressCountry") or "").strip()
         if country and country.upper() not in {"FR", "FRANCE"} and "france" not in fold(city):
-            city = f"{city}, {country}" if city else country
+            continue
         out.append(
             {
                 "raw_id": str(item.get("id") or ""),
@@ -249,6 +253,36 @@ def parse_recruitee(_slug: str, payload: Any) -> list[dict[str, Any]]:
     return out
 
 
+def _extract_teamtailor_location(item: Any) -> tuple[str, bool]:
+    """Extract city/zip from Teamtailor `<tt:locations>` or `<location>` and report if non-FR."""
+    plain = (item.findtext("location") or "").strip()
+    if plain:
+        return plain, False
+    tt_locs = item.findall(".//{*}location")
+    if not tt_locs:
+        return "", False
+    cities: list[str] = []
+    saw_country = False
+    has_fr = False
+    for loc in tt_locs:
+        country = (loc.findtext("{*}country") or "").strip()
+        city_val = (loc.findtext("{*}city") or loc.findtext("{*}name") or "").strip()
+        zip_val = (loc.findtext("{*}zip") or "").strip()
+        if country:
+            saw_country = True
+            if country.lower() in {"fr", "france"}:
+                has_fr = True
+            else:
+                continue
+        if city_val:
+            piece = f"{zip_val} {city_val}".strip() if zip_val else city_val
+            if piece not in cities:
+                cities.append(piece)
+    if saw_country and not has_fr:
+        return "", True
+    return cities[0] if cities else "", False
+
+
 def parse_teamtailor_rss(raw_xml: bytes) -> list[dict[str, Any]]:
     """Parse Teamtailor RSS feed safely with XXE/DOCTYPE disabled."""
     if not raw_xml:
@@ -263,8 +297,10 @@ def parse_teamtailor_rss(raw_xml: bytes) -> list[dict[str, Any]]:
         link = (item.findtext("link") or "").strip()
         if not title or urlparse(link).scheme != "https":
             continue
+        city, is_non_fr = _extract_teamtailor_location(item)
+        if is_non_fr:
+            continue
         desc = strip_html(item.findtext("description") or "", limit=5000)
-        city = (item.findtext("location") or "").strip()
         out.append(
             {
                 "raw_id": (item.findtext("guid") or link).strip(),

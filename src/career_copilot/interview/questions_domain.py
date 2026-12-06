@@ -11,6 +11,7 @@ from career_copilot.interview.questions_tech import (
     questions_it_infra_cyber,
     questions_software_data,
 )
+from career_copilot.scoring.text import has
 
 
 def questions_business_marketing(projets: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
@@ -119,6 +120,57 @@ def questions_student_job(projets: Sequence[Mapping[str, str]]) -> list[dict[str
     ]
 
 
+def questions_general_custom(projets: Sequence[Mapping[str, str]]) -> list[dict[str, str]]:
+    """Return 5 universal non-IT interview questions grounded in candidate projects/experiences."""
+    return [
+        {
+            "question": "Qu'avez-vous retenu des missions principales du poste et comment votre formation y répond-elle ?",
+            "answer": (
+                "Je relie les deux missions clés de l'annonce à mes enseignements et réalisations concrètes, "
+                "en expliquant ce que je sais déjà prendre en main et ce que je souhaite approfondir sur le terrain."
+            ),
+            "key_project": project_label(projets, 0),
+            "pitfall": "Réciter la fiche de poste sans relier les besoins de l'équipe à une expérience réelle.",
+        },
+        {
+            "question": "Pouvez-vous présenter une réalisation ou un dossier concret dont vous êtes fier(e) (méthode STAR) ?",
+            "answer": (
+                "Je décris brièvement le contexte, l'objectif visé, les actions précises que j'ai menées seul(e) ou en équipe "
+                "et le résultat concret obtenu, en mentionnant les difficultés surmontées."
+            ),
+            "key_project": project_label(projets, 0),
+            "pitfall": "Rester dans les généralités (« je suis motivé et rigoureux ») sans exemple vérifiable.",
+        },
+        {
+            "question": "Comment organisez-vous vos priorités lorsque plusieurs dossiers ou urgences arrivent en même temps ?",
+            "answer": (
+                "Je recense les échéances et leur niveau d'impact, je clarifie les priorités avec mon tuteur en cas d'arbitrage, "
+                "et je fais un point d'avancement synthétique avant toute date limite critique."
+            ),
+            "key_project": project_label(projets, 1),
+            "pitfall": "Tout traiter dans l'ordre d'arrivée ou signaler un blocage trop tard.",
+        },
+        {
+            "question": "Comment travaillez-vous avec des interlocuteurs aux profils différents (équipe, clients, usagers, partenaires) ?",
+            "answer": (
+                "J'adapte mon niveau de détail à mon interlocuteur, je reformule les attentes clés par écrit après un échange "
+                "et je vérifie la qualité de mes livrables avant transmission."
+            ),
+            "key_project": project_label(projets, 1),
+            "pitfall": "Employer un jargon non adapté ou supposer que le besoin est compris sans reformulation.",
+        },
+        {
+            "question": "Que souhaitez-vous avoir accompli au bout des 30 premiers jours de ce stage ou de cette alternance ?",
+            "answer": (
+                "Avoir assimilé les procédures de l'équipe, pris en charge mes premiers dossiers avec suivi régulier "
+                "et identifié comment apporter une aide fiable au quotidien."
+            ),
+            "key_project": project_label(projets, 2),
+            "pitfall": "Ne poser aucune question sur l'encadrement ni sur les critères de réussite du poste.",
+        },
+    ]
+
+
 def select_technical_questions(
     cfg: Any,
     projets: Sequence[Mapping[str, str]],
@@ -128,11 +180,11 @@ def select_technical_questions(
 ) -> list[dict[str, str]]:
     """Select the 5 domain/technical interview questions matching preset and offer text."""
     is_pentest = any(
-        tok in t_lower
+        has(t_lower, tok)
         for tok in ("pentest", "intrusion", "red team", "offensive", "appsec", "owasp")
-    ) or (cfg.preset_id == "it_infra_cyber" and "audit" in t_lower)
+    ) or (cfg.preset_id == "it_infra_cyber" and has(t_lower, "audit"))
     is_soc = any(
-        tok in t_lower
+        has(t_lower, tok)
         for tok in (
             "soc",
             "siem",
@@ -142,10 +194,13 @@ def select_technical_questions(
             "détection d'incidents",
             "detection d'incidents",
         )
-    ) or (cfg.preset_id == "it_infra_cyber" and ("détection" in t_lower or "detection" in t_lower))
-    is_grc = any(tok in t_lower for tok in ("grc", "ebios", "iso 27001", "nis2", "rssi")) or (
+    ) or (
         cfg.preset_id == "it_infra_cyber"
-        and any(tok in t_lower for tok in ("gouvernance", "conformité", "conformite", "risque"))
+        and (has(t_lower, "détection") or has(t_lower, "detection"))
+    )
+    is_grc = any(has(t_lower, tok) for tok in ("grc", "ebios", "iso 27001", "nis2", "rssi")) or (
+        cfg.preset_id == "it_infra_cyber"
+        and any(has(t_lower, tok) for tok in ("gouvernance", "conformité", "conformite", "risque"))
     )
 
     if is_pentest or is_soc or is_grc:
@@ -160,4 +215,6 @@ def select_technical_questions(
         return questions_engineering_industry(projets)
     if cfg.preset_id == "business_marketing":
         return questions_business_marketing(projets)
-    return questions_it_infra_cyber(projets, is_pentest=False, is_soc=False, is_grc=False)
+    if cfg.preset_id == "it_infra_cyber":
+        return questions_it_infra_cyber(projets, is_pentest=False, is_soc=False, is_grc=False)
+    return questions_general_custom(projets)

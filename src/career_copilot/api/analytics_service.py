@@ -218,7 +218,8 @@ def build_followups(
             continue
         applied_raw = str(row["applied_at"] or "")
         last_fu = str(row["last_followup_at"] or "")
-        if last_fu and last_fu >= applied_raw:
+        last_fu_dt = _parse_iso(last_fu) if last_fu and last_fu >= applied_raw else None
+        if last_fu_dt is not None and (today_date - last_fu_dt.date()).days < threshold:
             continue
         applied_dt = _parse_iso(applied_raw)
         days_since = max(0, (today_date - applied_dt.date()).days) if applied_dt is not None else 0
@@ -357,6 +358,7 @@ def build_setup_status(cfg: CandidateProfileConfig, data_dir: Path) -> SetupStat
         job_availability=dict(cfg.job_availability or {}),
         job_profile=dict(cfg.job_profile or {}),
         document_prefs=dict(cfg.document_prefs or {}),
+        custom_stage_titles=[str(x) for x in cfg.custom_stage_titles],
         custom_exclude_keywords=[str(x) for x in cfg.custom_exclude_keywords],
         facts_count=len(cfg.facts),
         skills_count=len(cfg.owned_skills),

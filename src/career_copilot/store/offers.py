@@ -33,6 +33,81 @@ def event(
         )
 
 
+def _update_duplicate_offer(
+    conn: sqlite3.Connection,
+    data_dir: Any,
+    dup: sqlite3.Row,
+    offer: Any,
+    score: Any,
+    geo: tuple[Any, Any, str, Any, str],
+    stamp: str,
+) -> str:
+    dup_id = str(dup["id"])
+    offer.id = dup_id
+    old_url = str(dup["url"] or "")
+    incoming_direct = is_direct_ats_url(str(offer.url or ""))
+    existing_direct = is_direct_ats_url(old_url)
+    existing_desc = str(dup["description"] or "")
+    incoming_desc = str(offer.description or "")
+    enriched = len(incoming_desc) > len(existing_desc)
+    best_desc = incoming_desc if enriched else existing_desc
+    has_geo = geo[0] is not None and geo[1] is not None
+    if incoming_direct and not existing_direct:
+        preserve_letter_files_on_url_upgrade(data_dir, old_url, str(offer.url))
+        if enriched:
+            conn.execute(
+                "UPDATE offers SET url = ?, apply_mode = ?, description = ?, "
+                "score = ?, score_parts = ?, reasons = ?, gaps = ?, last_seen = ? WHERE id = ?",
+                (
+                    offer.url,
+                    offer.apply_mode,
+                    best_desc,
+                    score.value,
+                    json.dumps(score.parts, ensure_ascii=False),
+                    json.dumps(score.reasons, ensure_ascii=False),
+                    json.dumps(score.gaps, ensure_ascii=False),
+                    stamp,
+                    dup_id,
+                ),
+            )
+        else:
+            conn.execute(
+                "UPDATE offers SET url = ?, apply_mode = ?, description = ?, last_seen = ? "
+                "WHERE id = ?",
+                (offer.url, offer.apply_mode, best_desc, stamp, dup_id),
+            )
+    elif enriched:
+        conn.execute(
+            "UPDATE offers SET description = ?, score = ?, score_parts = ?, "
+            "reasons = ?, gaps = ?, last_seen = ? WHERE id = ?",
+            (
+                best_desc,
+                score.value,
+                json.dumps(score.parts, ensure_ascii=False),
+                json.dumps(score.reasons, ensure_ascii=False),
+                json.dumps(score.gaps, ensure_ascii=False),
+                stamp,
+                dup_id,
+            ),
+        )
+    else:
+        conn.execute(
+            "UPDATE offers SET description = ?, last_seen = ? WHERE id = ?",
+            (best_desc, stamp, dup_id),
+        )
+    dup_cols = set(dup.keys()) if hasattr(dup, "keys") else set()
+    dup_loc = (
+        str(dup["location_status"] or "unknown") if "location_status" in dup_cols else "unknown"
+    )
+    if has_geo and (enriched or dup_loc == "unknown"):
+        conn.execute(
+            "UPDATE offers SET latitude = ?, longitude = ?, zone = ?, distance_km = ?, "
+            "location_status = ? WHERE id = ?",
+            (*geo, dup_id),
+        )
+    return str(dup["status"])
+
+
 def save_offer(handle: DatabaseHandle, offer: Any, score: Any) -> str:
     """Insert or update an offer without overwriting its existing lifecycle status."""
     stamp = now_iso()
@@ -51,60 +126,7 @@ def save_offer(handle: DatabaseHandle, offer: Any, score: Any) -> str:
         if row is None:
             dup = find_cross_source_duplicate(conn, offer)
             if dup is not None:
-                dup_id = str(dup["id"])
-                offer.id = dup_id
-                old_url = str(dup["url"] or "")
-                incoming_direct = is_direct_ats_url(str(offer.url or ""))
-                existing_direct = is_direct_ats_url(old_url)
-                existing_desc = str(dup["description"] or "")
-                incoming_desc = str(offer.description or "")
-                enriched = len(incoming_desc) > len(existing_desc)
-                best_desc = incoming_desc if enriched else existing_desc
-                if incoming_direct and not existing_direct:
-                    preserve_letter_files_on_url_upgrade(handle.data_dir, old_url, str(offer.url))
-                    if enriched:
-                        conn.execute(
-                            "UPDATE offers SET url = ?, apply_mode = ?, description = ?, "
-                            "score = ?, score_parts = ?, reasons = ?, gaps = ?, last_seen = ? "
-                            "WHERE id = ?",
-                            (
-                                offer.url,
-                                offer.apply_mode,
-                                best_desc,
-                                score.value,
-                                json.dumps(score.parts, ensure_ascii=False),
-                                json.dumps(score.reasons, ensure_ascii=False),
-                                json.dumps(score.gaps, ensure_ascii=False),
-                                stamp,
-                                dup_id,
-                            ),
-                        )
-                    else:
-                        conn.execute(
-                            "UPDATE offers SET url = ?, apply_mode = ?, description = ?, last_seen = ? "
-                            "WHERE id = ?",
-                            (offer.url, offer.apply_mode, best_desc, stamp, dup_id),
-                        )
-                elif enriched:
-                    conn.execute(
-                        "UPDATE offers SET description = ?, score = ?, score_parts = ?, "
-                        "reasons = ?, gaps = ?, last_seen = ? WHERE id = ?",
-                        (
-                            best_desc,
-                            score.value,
-                            json.dumps(score.parts, ensure_ascii=False),
-                            json.dumps(score.reasons, ensure_ascii=False),
-                            json.dumps(score.gaps, ensure_ascii=False),
-                            stamp,
-                            dup_id,
-                        ),
-                    )
-                else:
-                    conn.execute(
-                        "UPDATE offers SET description = ?, last_seen = ? WHERE id = ?",
-                        (best_desc, stamp, dup_id),
-                    )
-                return str(dup["status"])
+                return _update_duplicate_offer(conn, handle.data_dir, dup, offer, score, geo, stamp)
             conn.execute(
                 """
                 INSERT INTO offers (id, url, title, company, city, department, contract,

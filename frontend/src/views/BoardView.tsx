@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Download, Plus, Trash2 } from "lucide-react";
 import { FollowupsSidebar } from "../components/FollowupsSidebar";
 import { ManualApplicationModal } from "../components/ManualApplicationModal";
-import { defaultContractFor } from "../components/offerFormat";
+import { defaultContractFor, exportApplicationsCsv } from "../components/offerFormat";
 import {
   Button,
   ConfirmModal,
@@ -113,6 +113,11 @@ export function BoardView({
     }
   };
 
+  const handleExportCsv = () => {
+    exportApplicationsCsv(applications, formatChannelLabel);
+    notify("Export CSV téléchargé (format Excel / école / CFA).", "success");
+  };
+
   const handleAckFollowup = async (item: FollowupCandidate) => {
     if (!item.offer_id) return;
     try {
@@ -186,10 +191,18 @@ export function BoardView({
             Suis tes candidatures envoyées, passe tes entretiens et copie une relance J+7 en 1 clic.
           </p>
         </div>
-        <Button variant="primary" size="sm" onClick={() => setManualOpen(true)}>
-          <Plus className="h-4 w-4" />
-          Déclarer une candidature
-        </Button>
+        <div className="flex items-center gap-2">
+          {applications.length > 0 ? (
+            <Button variant="secondary" size="sm" onClick={handleExportCsv}>
+              <Download className="h-4 w-4" />
+              Exporter CSV
+            </Button>
+          ) : null}
+          <Button variant="primary" size="sm" onClick={() => setManualOpen(true)}>
+            <Plus className="h-4 w-4" />
+            Déclarer une candidature
+          </Button>
+        </div>
       </div>
 
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-3">

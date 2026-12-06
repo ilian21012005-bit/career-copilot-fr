@@ -28,6 +28,7 @@ export function SirenePanel({
   const [contractTouched, setContractTouched] = useState(false);
   const [searchedContract, setSearchedContract] = useState(defaultContract);
   const [pmeOnly, setPmeOnly] = useState(defaultContract === "alternance");
+  const [includeEi, setIncludeEi] = useState(false);
   const [degreeLevel, setDegreeLevel] = useState<"bac3_5" | "bac2" | "cap_bac">("bac3_5");
   const [creatingKey, setCreatingKey] = useState("");
   const [suggestions, setSuggestions] = useState<CitySuggestion[]>([]);
@@ -152,6 +153,7 @@ export function SirenePanel({
         city: city.trim(),
         include_lba: targetContract === "alternance",
         pme_only: pmeOnly,
+        include_employing_ei: includeEi,
         degree_level: degreeLevel,
         contract: targetContract as "stage" | "alternance" | "job_etudiant",
         limit: 15,
@@ -207,7 +209,7 @@ export function SirenePanel({
                 setQueryTouched(true);
                 setQuery(e.target.value);
               }}
-              placeholder="ex : cybersécurité, devops, librairie"
+              placeholder="ex : cabinet avocat, pharmacie, hôtel, informatique"
               className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
             />
           </div>
@@ -304,6 +306,10 @@ export function SirenePanel({
               <strong>PME &lt; 250 salariés uniquement</strong>
               {targetContract === "alternance" ? " (éligibles aides alternance)" : ""}
             </span>
+          </label>
+          <label className="flex items-center gap-2 text-ink cursor-pointer">
+            <input type="checkbox" checked={includeEi} onChange={(e) => setIncludeEi(e.target.checked)} />
+            <span>Inclure cabinets, pharmacies &amp; artisans employeurs (EI)</span>
           </label>
           {targetContract === "alternance" ? (
             <div className="flex items-center gap-2">

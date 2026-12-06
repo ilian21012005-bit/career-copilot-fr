@@ -150,7 +150,8 @@ def find_cross_source_duplicate(conn: sqlite3.Connection, offer: Any) -> sqlite3
     if len(first_token) >= 3:
         try:
             candidates = conn.execute(
-                "SELECT o.id, o.url, o.title, o.company, o.city, o.department, o.description, o.status "
+                "SELECT o.id, o.url, o.title, o.company, o.city, o.department, "
+                "o.description, o.status, o.location_status "
                 "FROM offers o JOIN offers_fts ON offers_fts.rowid = o.rowid "
                 "WHERE offers_fts MATCH ? LIMIT 40",
                 (f"company : {first_token}*",),
@@ -159,8 +160,8 @@ def find_cross_source_duplicate(conn: sqlite3.Connection, offer: Any) -> sqlite3
             candidates = []
     if not candidates:
         candidates = conn.execute(
-            "SELECT id, url, title, company, city, department, description, status FROM offers "
-            "WHERE LOWER(TRIM(company)) = LOWER(TRIM(?)) LIMIT 40",
+            "SELECT id, url, title, company, city, department, description, status, location_status "
+            "FROM offers WHERE LOWER(TRIM(company)) = LOWER(TRIM(?)) LIMIT 40",
             (str(offer.company),),
         ).fetchall()
     for row in candidates:

@@ -31,6 +31,8 @@ from career_copilot.api.schemas_discovery import (
     RomeoPredictionItem,
     RomeoPredictRequest,
     RomeoPredictResponse,
+    RomeSearchResponse,
+    RomeSuggestion,
     SourceListResponse,
     SourcePluginStatus,
     SpontaneousCompany,
@@ -46,6 +48,7 @@ from career_copilot.fs_privacy import (
 from career_copilot.geo.cities import lookup_city, search_cities
 from career_copilot.letters.text_utils import url_key
 from career_copilot.paths import kits_root_dir
+from career_copilot.profile.rome_index import infer_rome_codes_from_titles, search_rome_offline
 from career_copilot.scoring.rescore import rescore_stored_offers
 from career_copilot.sources.catalog import (
     is_commercial_edition,
@@ -79,6 +82,13 @@ def search_cities_offline(q: str, *, limit: int = 10) -> CitySearchResponse:
     """Search offline French communes dataset by name or postal/dept code."""
     return CitySearchResponse(
         query=q, items=[CitySuggestion(**item) for item in search_cities(q, limit=limit)]
+    )
+
+
+def search_rome_metiers_offline(q: str, *, limit: int = 8) -> RomeSearchResponse:
+    """Search offline France Travail ROME 4.0 job titles and codes."""
+    return RomeSearchResponse(
+        query=q, items=[RomeSuggestion(**item) for item in search_rome_offline(q, limit=limit)]
     )
 
 
@@ -122,6 +132,7 @@ def _merge_spontaneous_sources(
         and not comm_safe
         and lba_nonprofit.enabled(env, ("alternance",))
         and zone
+        and rome_codes
     ):
         seen_names = {c["name"].lower() for c in companies}
         for extra in lba_nonprofit.search_spontaneous(env, zone, tuple(rome_codes)):
@@ -144,8 +155,6 @@ def search_spontaneous(
     city_info = lookup_city(payload.city.strip(), dept) if payload.city.strip() else None
     if city_info and not dept:
         dept = str(city_info.get("department") or "")
-    if city_info and not postal and dept not in {"75", "69", "13"}:
-        postal = str(city_info.get("postal_code") or "")
 
     companies = sirene.search_companies(
         query=payload.query,
@@ -153,6 +162,7 @@ def search_spontaneous(
         postal_code=postal,
         naf_code=payload.naf_code,
         pme_only=payload.pme_only,
+        include_employing_ei=payload.include_employing_ei,
         degree_level=payload.degree_level,
         contract=payload.contract,
         limit=payload.limit,
@@ -174,6 +184,13 @@ def search_spontaneous(
         for pred in romeo.predict_metiers(env, title=payload.query, max_results=3):
             code = str(pred.get("code_rome") or "")
             if code and code not in rome_codes:
+                rome_codes.insert(0, code)
+    offline_hints = ([payload.query.strip()] if payload.query.strip() else []) + list(
+        cfg.custom_stage_titles
+    )
+    if offline_hints and (not rome_codes or payload.query.strip()):
+        for code in infer_rome_codes_from_titles(offline_hints, limit=4):
+            if code not in rome_codes:
                 rome_codes.insert(0, code)
 
     _merge_spontaneous_sources(
@@ -208,11 +225,21 @@ def predict_rome_metiers(
                 source="romeo_v2",
                 items=[RomeoPredictionItem(**hit) for hit in hits],
             )
-    fallback = [
-        RomeoPredictionItem(code_rome=code, label=cfg.preset.label, score=0.5)
-        for code in list(cfg.preset.rome_codes)[: payload.max_results]
-    ]
-    return RomeoPredictResponse(ok=True, source="preset_fallback", items=fallback)
+    if cfg.preset.rome_codes:
+        fallback = [
+            RomeoPredictionItem(code_rome=code, label=cfg.preset.label, score=0.5)
+            for code in list(cfg.preset.rome_codes)[: payload.max_results]
+        ]
+        return RomeoPredictResponse(ok=True, source="preset_fallback", items=fallback)
+    offline_hits = search_rome_offline(payload.title, limit=payload.max_results)
+    return RomeoPredictResponse(
+        ok=True,
+        source="rome_offline",
+        items=[
+            RomeoPredictionItem(code_rome=h["code_rome"], label=h["label"], score=h["score"])
+            for h in offline_hits
+        ],
+    )
 
 
 def _load_json_dict(path: Path) -> dict[str, Any]:

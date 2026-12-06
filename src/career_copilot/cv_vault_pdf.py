@@ -82,7 +82,7 @@ def extract_cv_profile_preview(extracted_text: str) -> dict[str, Any] | None:
         if str(v or "").strip()
     }
     skills = [str(s).strip() for s in (draft.get("owned_skills") or ()) if str(s).strip()]
-    preset_id = str(draft.get("preset_id") or "").strip() if skills else ""
+    preset_id = str(draft.get("preset_id") or "").strip() if skills else "general_custom"
     zone: dict[str, Any] | None = None
     home_city = str(cand.get("home") or "").strip()
     if home_city:
@@ -104,7 +104,10 @@ def extract_cv_profile_preview(extracted_text: str) -> dict[str, Any] | None:
 
 
 def auto_fill_missing_profile_fields(
-    profile_path: Path, extracted_preview: dict[str, Any] | None
+    profile_path: Path,
+    extracted_preview: dict[str, Any] | None,
+    *,
+    category: str = "",
 ) -> bool:
     """Fill ONLY missing identity/contact/skills fields from extracted CV draft without clobbering."""
     if not extracted_preview:
@@ -127,6 +130,14 @@ def auto_fill_missing_profile_fields(
     if not existing.configured:
         if extracted_skills and extracted_preview.get("preset_id"):
             patch["preset"] = extracted_preview["preset_id"]
+        elif category == "job":
+            patch["preset"] = "student_job_only"
+        elif extracted_preview.get("preset_id"):
+            patch["preset"] = extracted_preview["preset_id"]
+        else:
+            patch["preset"] = "general_custom"
+        if category in {"stage", "alternance", "job"}:
+            patch["contracts"] = [category]
         patch["preferences"] = {"min_score": 45}
         if isinstance(extracted_preview.get("zone"), dict):
             patch["zones"] = [dict(extracted_preview["zone"])]
@@ -139,7 +150,11 @@ def auto_fill_missing_profile_fields(
 
 
 def apply_cv_auto_fill(
-    extracted_text: str, auto_fill_profile: bool, profile_path: Path | None
+    extracted_text: str,
+    auto_fill_profile: bool,
+    profile_path: Path | None,
+    *,
+    category: str = "",
 ) -> tuple[bool, dict[str, Any] | None]:
     """Extract preview draft and optionally auto-fill missing fields in `profile_path`."""
     extracted_draft = (
@@ -147,12 +162,40 @@ def apply_cv_auto_fill(
     )
     profile_updated = False
     if auto_fill_profile and profile_path is not None and extracted_draft is not None:
-        profile_updated = auto_fill_missing_profile_fields(profile_path, extracted_draft)
+        profile_updated = auto_fill_missing_profile_fields(
+            profile_path, extracted_draft, category=category
+        )
     return profile_updated, extracted_draft
 
 
+def _render_png_pypdfium2(pdf_path: Path) -> bytes | None:
+    try:
+        import importlib
+        import io
+
+        pdfium = importlib.import_module("pypdfium2")
+    except ImportError:
+        return None
+    try:
+        doc = pdfium.PdfDocument(str(pdf_path))
+        if len(doc) == 0:
+            return None
+        page = doc[0]
+        bitmap = page.render(scale=130 / 72)
+        pil_img = bitmap.to_pil()
+        buf = io.BytesIO()
+        pil_img.save(buf, format="PNG")
+        data = buf.getvalue()
+        return data if data.startswith(b"\x89PNG\r\n\x1a\n") else None
+    except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
+        return None
+
+
 def render_pdf_preview_png(pdf_path: Path, pages: int) -> tuple[bytes, int] | None:
-    """Render page 1 of `pdf_path` as PNG bytes via `pdftoppm` if available."""
+    """Render page 1 of `pdf_path` as PNG bytes via `pypdfium2` or `pdftoppm`."""
+    pypdfium_png = _render_png_pypdfium2(pdf_path)
+    if pypdfium_png is not None:
+        return pypdfium_png, max(1, pages)
     pdftoppm_bin = shutil.which("pdftoppm")
     if not pdftoppm_bin:
         return None

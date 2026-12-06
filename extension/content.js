@@ -167,8 +167,53 @@ function detectExternalFormIframe() {
   return "";
 }
 
+function extractJsonLdJobPosting() {
+  const scripts = document.querySelectorAll('script[type="application/ld+json"]');
+  const stack = [];
+  for (const sc of scripts) {
+    try {
+      const parsed = JSON.parse(sc.textContent || "");
+      if (Array.isArray(parsed)) stack.push(...parsed);
+      else if (parsed && typeof parsed === "object") stack.push(parsed);
+    } catch {
+      // ignore malformed JSON-LD blocks
+    }
+  }
+  while (stack.length) {
+    const node = stack.shift();
+    if (!node || typeof node !== "object") continue;
+    const rawType = node["@type"];
+    const types = Array.isArray(rawType) ? rawType : [rawType];
+    if (types.some((t) => String(t || "").toLowerCase() === "jobposting")) {
+      const org = node.hiringOrganization;
+      const company =
+        typeof org === "string"
+          ? org
+          : org && typeof org === "object"
+            ? String(org.name || org.legalName || "")
+            : "";
+      const loc = Array.isArray(node.jobLocation) ? node.jobLocation[0] : node.jobLocation;
+      const addr = loc && typeof loc === "object" ? loc.address : null;
+      const city =
+        addr && typeof addr === "object"
+          ? String(addr.addressLocality || addr.addressRegion || "")
+          : "";
+      const desc = String(node.description || "").replace(/<[^>]+>/g, " ");
+      return {
+        title: cleanText(String(node.title || ""), 190),
+        company: cleanText(company, 120),
+        city: cleanText(city, 80),
+        text: cleanText(desc, 15000),
+      };
+    }
+    if (Array.isArray(node["@graph"])) stack.push(...node["@graph"]);
+  }
+  return null;
+}
+
 function extractOfferFromDom() {
   const platform = detectPlatform();
+  const ld = extractJsonLdJobPosting();
   const headings = queryAllDeep(
     document,
     ".posting-headline h2, h1, [data-test='job-title'], .job-title",
@@ -180,20 +225,26 @@ function extractOfferFromDom() {
   });
   const titleFromDoc = document.title.split(/\s[-|·]\s/)[0] || document.title;
   const title = cleanText(
-    (firstHeading && readElementTextDeep(firstHeading)) || titleFromDoc,
+    (ld && ld.title) || (firstHeading && readElementTextDeep(firstHeading)) || titleFromDoc,
     190,
   );
 
-  let company = "";
-  const parts = window.location.pathname.split("/").filter(Boolean);
-  if (platform === "smartrecruiters") {
-    company = extractSmartRecruitersCompany(parts);
-  } else if (platform === "greenhouse" || platform === "lever" || platform === "ashby") {
-    company = parts[0] || "";
-  } else if (platform === "teamtailor" || platform === "recruitee") {
-    company = window.location.hostname.split(".")[0] || "";
+  let company = (ld && ld.company) || "";
+  if (!company) {
+    const parts = window.location.pathname.split("/").filter(Boolean);
+    if (platform === "smartrecruiters") {
+      company = extractSmartRecruitersCompany(parts);
+    } else if (platform === "greenhouse" || platform === "lever" || platform === "ashby") {
+      company = parts[0] || "";
+    } else if (platform === "teamtailor" || platform === "recruitee") {
+      company = window.location.hostname.split(".")[0] || "";
+    }
+    company = company.replace(/[-_]+/g, " ").trim();
   }
-  company = company.replace(/[-_]+/g, " ").trim();
+  if (!company) {
+    const ogSite = document.querySelector('meta[property="og:site_name"]');
+    company = cleanText(ogSite ? ogSite.getAttribute("content") || "" : "", 120);
+  }
 
   const mainEl =
     document.querySelector("main, [role='main'], .posting, .content, article") || document.body;
@@ -201,13 +252,17 @@ function extractOfferFromDom() {
   if (text.length < 120 && document.body) {
     text = cleanText(collectDeepText(document.body).join(" "), 15000);
   }
+  if (ld && ld.text && ld.text.length > text.length) {
+    text = ld.text;
+  }
 
   return {
-    supported: Boolean(platform),
-    platform,
+    supported: Boolean(platform || ld),
+    platform: platform || (ld ? "jsonld" : ""),
     url: window.location.href,
     title,
     company,
+    city: (ld && ld.city) || "",
     text,
     externalFormUrl: detectExternalFormIframe(),
   };

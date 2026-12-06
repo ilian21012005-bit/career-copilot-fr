@@ -127,6 +127,7 @@ export const DEFAULT_JOB_AVAILABILITY: JobAvailabilityDraft = {
   flexible_with_timetable: false,
   availability_note: "",
   extra_reject_keywords: [],
+  job_categories: [],
 };
 
 export function hydrateDocumentPrefs(sRes: SetupStatusResponse): DocumentPrefsDraft {
@@ -161,6 +162,7 @@ export function hydrateJobAvailability(sRes: SetupStatusResponse): JobAvailabili
     extra_reject_keywords: Array.isArray(ja.extra_reject_keywords)
       ? ja.extra_reject_keywords
       : [],
+    job_categories: Array.isArray(ja.job_categories) ? ja.job_categories : [],
   };
 }
 
@@ -177,6 +179,7 @@ export interface SetupFormDraft {
   contracts: string[];
   minScore: number;
   dailyTarget: number;
+  customTitles: string[];
   customExcludes: string[];
   zones: SetupStatusResponse["zones"];
   jobZones: SetupStatusResponse["job_zones"];
@@ -195,8 +198,9 @@ export const DEFAULT_SETUP_FORM_DRAFT: SetupFormDraft = {
   facts: [],
   preset: "it_infra_cyber",
   contracts: ["stage", "alternance"],
-  minScore: 55,
+  minScore: 45,
   dailyTarget: 5,
+  customTitles: [],
   customExcludes: [],
   zones: [],
   jobZones: [],
@@ -219,6 +223,7 @@ export function hydrateSetupFormDraft(sRes: SetupStatusResponse): SetupFormDraft
     contracts: sRes.contracts,
     minScore: isFresh ? 45 : sRes.min_score,
     dailyTarget: sRes.daily_target,
+    customTitles: isFresh ? [] : sRes.custom_stage_titles || [],
     customExcludes: sRes.custom_exclude_keywords || [],
     zones: isFresh ? [] : sRes.zones,
     jobZones: isFresh ? [] : sRes.job_zones || [],
@@ -254,6 +259,7 @@ export function buildSetupUpdatePayload(parts: SetupFormDraft, safeDailyMax: num
       min_score: parts.minScore,
       daily_target: parts.dailyTarget,
       daily_max: safeDailyMax,
+      custom_stage_titles: parts.customTitles,
       custom_exclude_keywords: parts.customExcludes,
     },
     job_availability: parts.jobAvail,

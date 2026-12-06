@@ -19,6 +19,7 @@ from career_copilot.api.discovery_service import (
     rgpd_export,
     rgpd_purge,
     search_cities_offline,
+    search_rome_metiers_offline,
     search_spontaneous,
     update_offer_letter,
 )
@@ -52,6 +53,7 @@ from career_copilot.api.schemas_discovery import (
     RgpdPurgeResponse,
     RomeoPredictRequest,
     RomeoPredictResponse,
+    RomeSearchResponse,
     RuntimeSettingsResponse,
     RuntimeSettingsUpdateRequest,
     SourceListResponse,
@@ -98,6 +100,15 @@ def _register_import_and_spontaneous_routes(
     )
     def get_geo_cities(q: str = "", limit: int = 10) -> CitySearchResponse:
         return search_cities_offline(q, limit=limit)
+
+    @app.get(
+        "/api/v1/rome/search",
+        response_model=RomeSearchResponse,
+        dependencies=auth_dep,
+        tags=["discovery"],
+    )
+    def get_rome_search(q: str = "", limit: int = 8) -> RomeSearchResponse:
+        return search_rome_metiers_offline(q, limit=limit)
 
     @app.post(
         "/api/v1/spontaneous/search",

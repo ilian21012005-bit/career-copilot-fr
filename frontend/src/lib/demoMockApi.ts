@@ -140,6 +140,7 @@ export function createDemoMockApi() {
       followups = followups.filter((f) => f.offer_id !== offerId);
       return { ok: true, offer_id: offerId, acknowledged_at: new Date().toISOString() };
     },
+    listRuns: async (_limit = 5) => ({ runs: [] }),
     getRun: async (runId: number) => ({
       id: runId,
       run_id: runId,
@@ -175,7 +176,15 @@ export function createDemoMockApi() {
       if (params.zone) filtered = filtered.filter((o) => o.zone === params.zone);
       if (params.status) filtered = filtered.filter((o) => o.status === params.status);
       if (params.minScore && params.minScore > 0) filtered = filtered.filter((o) => o.score >= params.minScore!);
-      if (params.eligible) filtered = filtered.filter((o) => o.status !== "ignored" && o.status !== "rejected");
+      if (params.eligible) {
+        filtered = filtered.filter(
+          (o) =>
+            o.status !== "ignored" &&
+            o.status !== "rejected" &&
+            o.location_status === "in_zone" &&
+            o.score > 20,
+        );
+      }
       filtered.sort((a, b) => b.score - a.score);
       const offset = params.offset || 0;
       const sliced = filtered.slice(offset, offset + (params.limit ?? 50));
@@ -396,6 +405,14 @@ export function createDemoMockApi() {
     searchCities: async (q: string) => ({
       query: q,
       items: DEMO_CITIES.filter((c) => c.label.toLowerCase().includes(q.toLowerCase().trim())),
+    }),
+    searchRome: async (q: string) => ({
+      query: q,
+      items: [
+        { code_rome: "K1903", label: "Juriste", title: "Juriste", domain: "Services à la personne et à la collectivité", score: 0.95 },
+        { code_rome: "J1506", label: "Infirmier / Infirmière en soins généraux (IDE)", title: "Infirmier en soins généraux", domain: "Santé", score: 0.92 },
+        { code_rome: "G1703", label: "Réceptionniste", title: "Réceptionniste", domain: "Hôtellerie-Restauration", score: 0.9 },
+      ].filter((r) => !q.trim() || `${r.code_rome} ${r.label} ${r.title}`.toLowerCase().includes(q.toLowerCase().trim())),
     }),
     searchSpontaneous: async (payload: { query: string; city: string }) => {
       const cityLower = (payload.city || "").toLowerCase();

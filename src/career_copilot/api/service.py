@@ -428,6 +428,9 @@ class CareerApiService:
         return build_setup_status(self._profile(), self.data_dir)
 
     def update_setup(self, payload: SetupProfileUpdateRequest) -> SetupStatusResponse:
+        from career_copilot.scoring.rescore import rescore_stored_offers
+
         raw = payload.model_dump(exclude_none=True)
         save_profile_payload(raw, path=self.profile_file)
+        rescore_stored_offers(self.handle, profile_path=self.profile_file)
         return self.get_setup()

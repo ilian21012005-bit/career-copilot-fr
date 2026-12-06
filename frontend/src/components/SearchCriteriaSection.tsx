@@ -2,14 +2,16 @@ import { useState, type SetStateAction } from "react";
 import { Plus, X } from "lucide-react";
 import type { SetupZone } from "../lib/types";
 import { JobSettingsSection, type JobAvailabilityDraft } from "./JobSettingsSection";
+import { RomeTitlePicker } from "./RomeTitlePicker";
 import { Button } from "./UiPrimitives";
 import { ZonePickerField } from "./ZonePickerField";
 
 export const PRESET_OPTIONS = [
-  { id: "it_infra_cyber", label: "IT · Systèmes, Réseaux & Cybersécurité" },
-  { id: "software_data", label: "Développement Logiciel, Web & Data / IA" },
-  { id: "engineering_industry", label: "Ingénierie Industrielle, Embarqué & Supply Chain" },
+  { id: "general_custom", label: "Autre domaine · Recherche libre (Droit, Santé, Hôtellerie, Lettres…)" },
   { id: "business_marketing", label: "Business, Marketing, Gestion & Finance" },
+  { id: "engineering_industry", label: "Ingénierie Industrielle, Embarqué & Supply Chain" },
+  { id: "software_data", label: "Développement Logiciel, Web & Data / IA" },
+  { id: "it_infra_cyber", label: "IT · Systèmes, Réseaux & Cybersécurité" },
   { id: "student_job_only", label: "Job étudiant uniquement" },
 ];
 
@@ -30,6 +32,8 @@ export function SearchCriteriaSection({
   onChangeJobRadiusKm,
   jobAvail,
   onChangeJobAvail,
+  customTitles = [],
+  onChangeCustomTitles,
   customExcludes = [],
   onChangeCustomExcludes,
 }: {
@@ -49,6 +53,8 @@ export function SearchCriteriaSection({
   onChangeJobRadiusKm: (km: number) => void;
   jobAvail: JobAvailabilityDraft;
   onChangeJobAvail: (avail: SetStateAction<JobAvailabilityDraft>) => void;
+  customTitles?: string[];
+  onChangeCustomTitles?: (next: string[]) => void;
   customExcludes?: string[];
   onChangeCustomExcludes?: (next: string[]) => void;
 }) {
@@ -102,27 +108,38 @@ export function SearchCriteriaSection({
             </div>
           </div>
 
-          {wantsAcademic ? (
-            <div>
-              <label htmlFor="setup-preset" className="block text-xs font-medium text-ink-secondary">
-                Domaine visé <span className="text-sienna">*</span>
-              </label>
-              <select
-                id="setup-preset"
-                value={preset}
-                onChange={(e) => onPresetChange(e.target.value)}
-                className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
-              >
-                <option value="">— Choisis ton domaine —</option>
-                {PRESET_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
+            {wantsAcademic ? (
+              <div>
+                <label htmlFor="setup-preset" className="block text-xs font-medium text-ink-secondary">
+                  Domaine visé <span className="text-sienna">*</span>
+                </label>
+                <select
+                  id="setup-preset"
+                  value={preset}
+                  onChange={(e) => onPresetChange(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-hairline bg-canvas px-3 py-1.5 text-sm text-ink"
+                >
+                  <option value="">— Choisis ton domaine —</option>
+                  {PRESET_OPTIONS.map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
+          </div>
+
+          {wantsAcademic && onChangeCustomTitles ? (
+            <div className="border-t border-hairline pt-3">
+              <RomeTitlePicker
+                inputId="setup-custom-titles"
+                label={`Métiers ou spécialités visés${preset === "general_custom" ? " (recommandé en mode libre · ROME 4.0)" : " (optionnel · ROME 4.0)"}`}
+                titles={customTitles}
+                onChangeTitles={onChangeCustomTitles}
+              />
             </div>
           ) : null}
-        </div>
 
         <div className="border-t border-hairline pt-4">
           <ZonePickerField
@@ -193,7 +210,7 @@ export function SearchCriteriaSection({
                         addExclude();
                       }
                     }}
-                    placeholder="Ex : sap, salesforce, php, commercial… (Entrée)"
+                    placeholder="Ex : nuit, porte-à-porte, commercial terrain… (Entrée)"
                     className="flex-1 rounded border border-hairline bg-canvas px-2.5 py-1.5 text-xs text-ink"
                   />
                   <Button type="button" variant="secondary" size="sm" onClick={addExclude}>

@@ -4,6 +4,15 @@ from __future__ import annotations
 
 from typing import Any
 
+VALID_JOB_CATEGORIES: tuple[str, ...] = (
+    "retail",
+    "hospitality",
+    "logistics",
+    "events",
+    "childcare_tutoring",
+    "healthcare_social",
+)
+
 VALID_AVAILABILITY_SLOTS: tuple[str, ...] = (
     "lundi_matin",
     "lundi_aprem",
@@ -328,6 +337,7 @@ def default_job_availability(default_hours: int = 24) -> dict[str, Any]:
         "max_weekly_hours": default_hours,
         "exclude_long_weekday_shifts": False,
         "extra_reject_keywords": [],
+        "job_categories": [],
         "slots": [],
         "flexible_with_timetable": False,
         "availability_note": "",
@@ -351,6 +361,7 @@ def default_document_prefs() -> dict[str, Any]:
 __all__ = [
     "AVAILABILITY_SLOT_LABELS",
     "VALID_AVAILABILITY_SLOTS",
+    "VALID_JOB_CATEGORIES",
     "compress_slots_fr",
     "default_document_prefs",
     "default_job_availability",

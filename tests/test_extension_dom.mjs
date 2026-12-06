@@ -98,6 +98,34 @@ test("sanitizePdfFilename & filenameFromDisposition prevent traversal and CRLF",
   assert.equal(ctx.filenameFromDisposition("", "fallback.pdf"), "fallback.pdf");
 });
 
+test("extractJsonLdJobPosting parses schema.org JobPosting from generic career pages", () => {
+  const src = readFileSync(resolve(EXT_DIR, "content.js"), "utf8");
+  const cleanTextFn = extractFunction(src, "cleanText");
+  const ldFn = extractFunction(src, "extractJsonLdJobPosting");
+  const jsonLd = JSON.stringify({
+    "@context": "https://schema.org",
+    "@type": "JobPosting",
+    title: "Stage Juriste Droit Social (H/F)",
+    hiringOrganization: { "@type": "Organization", name: "Cabinet Brestois" },
+    jobLocation: {
+      "@type": "Place",
+      address: { "@type": "PostalAddress", addressLocality: "Brest" },
+    },
+    description: "<p>Stage de 4 mois en droit du travail.</p>",
+  });
+  const ctx = {
+    document: {
+      querySelectorAll: () => [{ textContent: jsonLd }],
+    },
+  };
+  vm.runInNewContext(`${cleanTextFn}\n${ldFn}`, ctx);
+  const res = ctx.extractJsonLdJobPosting();
+  assert.equal(res.title, "Stage Juriste Droit Social (H/F)");
+  assert.equal(res.company, "Cabinet Brestois");
+  assert.equal(res.city, "Brest");
+  assert.match(res.text, /Stage de 4 mois en droit du travail/);
+});
+
 test("popup.js and background.js enforce explicit frameId targeting and 2000-char URLs", () => {
   const popupSrc = readFileSync(resolve(EXT_DIR, "popup.js"), "utf8");
   const bgSrc = readFileSync(resolve(EXT_DIR, "background.js"), "utf8");

@@ -1,0 +1,45 @@
+name: Build DGAFP Student Micro-Index
+
+on:
+  schedule:
+    - cron: "15 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: "dgafp-student-index"
+  cancel-in-progress: true
+
+jobs:
+  build-index:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install runtime dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install requests lxml
+
+      - name: Stream DGAFP CSV into student micro-index (< 3 MiB)
+        run: |
+          python scripts/build_dgafp_student_index.py --output dgafp-student-index.json.gz
+          python -c "import gzip, json, pathlib; p = pathlib.Path('dgafp-student-index.json.gz'); size = p.stat().st_size; assert size < 3 * 1024 * 1024, f'index too large: {size}'; data = json.loads(gzip.decompress(p.read_bytes())); assert data.get('version') == 1 and isinstance(data.get('items'), list); print('verified items:', len(data['items']), 'bytes:', size)"
+
+      - name: Upload micro-index artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dgafp-student-index
+          path: dgafp-student-index.json.gz
+          retention-days: 14

@@ -1,10 +1,16 @@
 import type { OfferDetail } from "../lib/types";
-import { formatRelativeAge, scoreTier } from "./offerFormat";
+import { formatRelativeAge, partitionOfferReasons, scoreTier } from "./offerFormat";
 import { Badge } from "./UiPrimitives";
 
 export function OfferDetailsBody({ offer }: { offer: OfferDetail }) {
   const tier = scoreTier(offer.score);
   const age = formatRelativeAge(offer.first_seen || offer.posted_at);
+  const { positives, warnings } = partitionOfferReasons(offer.reasons);
+  const attentionItems = [
+    ...warnings,
+    ...offer.gaps.map((g) => `Compétence non déclarée : ${g}`),
+  ];
+  const badgeTone = offer.score <= 20 ? "warn" : positives.length > 0 ? "ok" : "neutral";
   return (
     <>
       <div className="rounded-md border border-hairline bg-canvas p-3 space-y-2">
@@ -19,8 +25,8 @@ export function OfferDetailsBody({ offer }: { offer: OfferDetail }) {
               </Badge>
             ) : null}
             {age ? <Badge mono>{age}</Badge> : null}
-            <Badge tone={offer.reasons.length > 0 ? "ok" : "neutral"} mono>
-              {offer.reasons.length} atout(s) · {offer.gaps.length} écart(s)
+            <Badge tone={badgeTone} mono>
+              {positives.length} atout(s) · {attentionItems.length} alerte(s)
             </Badge>
           </div>
         </div>
@@ -30,9 +36,9 @@ export function OfferDetailsBody({ offer }: { offer: OfferDetail }) {
               Signaux favorables
             </p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
-              {(offer.reasons.length > 0
-                ? offer.reasons
-                : ["Peu de mots-clés communs détectés — consulte le descriptif ci-dessous."]
+              {(positives.length > 0
+                ? positives
+                : ["Peu de signaux favorables détectés — consulte les points de vigilance."]
               ).map((r, idx) => (
                 <li key={idx}>{r}</li>
               ))}
@@ -43,11 +49,12 @@ export function OfferDetailsBody({ offer }: { offer: OfferDetail }) {
               Points à vérifier
             </p>
             <ul className="mt-1.5 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
-              {(offer.gaps.length > 0 ? offer.gaps : ["Aucun écart majeur détecté."]).map(
-                (g, idx) => (
-                  <li key={idx}>{g}</li>
-                ),
-              )}
+              {(attentionItems.length > 0
+                ? attentionItems
+                : ["Aucun écart majeur détecté."]
+              ).map((g, idx) => (
+                <li key={idx}>{g}</li>
+              ))}
             </ul>
           </div>
         </div>

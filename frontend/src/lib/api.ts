@@ -26,7 +26,9 @@ import type {
   QualitySummaryResponse,
   RadarStatusResponse,
   RadarTickResponse,
+  RomeSuggestion,
   RunDetailResponse,
+  RunSummary,
   RuntimeSettingsResponse,
   RuntimeSettingsUpdateRequest,
   SetupStatusResponse,
@@ -185,6 +187,7 @@ const httpApi = {
     apiRequest<FollowupAckResponse>(`/api/v1/followups/${encodeURIComponent(offerId)}/ack`, {
       method: "POST",
     }),
+  listRuns: (limit = 5) => apiRequest<{ runs: RunSummary[] }>(`/api/v1/runs?limit=${limit}`),
   getRun: (runId: number) => apiRequest<RunDetailResponse>(`/api/v1/runs/${runId}`),
   triggerDailyRun: () =>
     apiRequest<{ run_id: number; status: string }>("/api/v1/runs/daily", {
@@ -360,12 +363,17 @@ const httpApi = {
     apiRequest<{ query: string; items: CitySuggestion[] }>(
       `/api/v1/geo/cities?q=${encodeURIComponent(q)}&limit=8`,
     ),
+  searchRome: (q: string) =>
+    apiRequest<{ query: string; items: RomeSuggestion[] }>(
+      `/api/v1/rome/search?q=${encodeURIComponent(q)}&limit=8`,
+    ),
   searchSpontaneous: (payload: {
     query: string;
     city: string;
     department?: string;
     include_lba?: boolean;
     pme_only?: boolean;
+    include_employing_ei?: boolean;
     degree_level?: "bac3_5" | "bac2" | "cap_bac";
     contract?: "stage" | "alternance" | "job_etudiant";
     limit?: number;

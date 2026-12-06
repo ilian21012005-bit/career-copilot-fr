@@ -285,13 +285,19 @@ def stage_profile(cfg: CandidateProfileConfig, source: str) -> str:
     elif cfg.facts:
         parts.extend(select_relevant_facts(cfg.facts, folded, offer_tokens, limit=3))
     else:
+        from career_copilot.letters.formatting import safe_preset_label
+
+        domain_label = safe_preset_label(cfg)
+        formation_prefix = (
+            f"Ma formation orientée {domain_label}" if domain_label else "Ma formation"
+        )
         common_skills = sorted(
             (skill for skill in cfg.owned_skills if has_word(folded, skill)),
             key=lambda s: (-cfg.skills_weights.get(s, 1), s),
         )
         if common_skills:
             parts.append(
-                f"Ma formation orientée {cfg.preset.label} m’a permis de pratiquer "
+                f"{formation_prefix} m’a permis de pratiquer "
                 f"{join_fr(common_skills[:5])}, compétences que je souhaite mobiliser concrètement au sein de votre équipe."
             )
         else:
@@ -300,7 +306,7 @@ def stage_profile(cfg: CandidateProfileConfig, source: str) -> str:
             ]
             skills_hint = f" ({join_fr(core_owned)})" if core_owned else ""
             parts.append(
-                f"Ma formation orientée {cfg.preset.label} m’apporte des bases solides{skills_hint} "
+                f"{formation_prefix} m’apporte des bases solides{skills_hint} "
                 "que je souhaite mettre en pratique avec rigueur au sein de votre équipe."
             )
 

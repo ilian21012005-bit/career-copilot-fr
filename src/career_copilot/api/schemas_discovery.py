@@ -66,6 +66,7 @@ class SpontaneousSearchRequest(BaseModel):
     include_lba: bool = True
     include_lbb: bool = True
     pme_only: bool = False
+    include_employing_ei: bool = False
     degree_level: Literal["bac3_5", "bac2", "cap_bac"] = "bac3_5"
     contract: Literal["stage", "alternance", "job_etudiant"] = "alternance"
     limit: int = Field(default=15, ge=1, le=25)
@@ -205,11 +206,13 @@ class RuntimeSettingsResponse(BaseModel):
     ai_base_url: str = ""
     ai_on_radar: bool = False
     ollama_url: str = "http://127.0.0.1:11434"
+    csp_index_url: str = ""
     ats_boards: dict[str, str] = Field(default_factory=dict)
     ats_defaults: dict[str, str] = Field(default_factory=dict)
     has_ft_credentials: bool = False
     ft_client_id_hint: str = ""
     has_ai_api_key: bool = False
+    has_lba_api_key: bool = False
 
 
 class RuntimeSettingsUpdateRequest(BaseModel):
@@ -232,6 +235,9 @@ class RuntimeSettingsUpdateRequest(BaseModel):
     clear_ft_credentials: bool = False
     ai_api_key: str | None = Field(default=None, max_length=300)
     clear_ai_api_key: bool = False
+    lba_api_key: str | None = Field(default=None, max_length=300)
+    clear_lba_api_key: bool = False
+    csp_index_url: str | None = Field(default=None, max_length=300)
 
 
 class CopilotProfileResponse(BaseModel):
@@ -330,3 +336,20 @@ class RomeoPredictResponse(BaseModel):
     ok: bool = True
     source: str
     items: list[RomeoPredictionItem] = Field(default_factory=list)
+
+
+class RomeSuggestion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    code_rome: str
+    label: str
+    title: str
+    domain: str = ""
+    score: float = Field(default=0.0, ge=0.0, le=1.0)
+
+
+class RomeSearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    items: list[RomeSuggestion] = Field(default_factory=list)

@@ -247,7 +247,7 @@ def seed_demo_workspace(data_dir: Path) -> dict[str, Any]:
         "Mobile sur les bassins Lyon et Paris.",
         "Approche rigoureuse, documentation claire et autonomie opérationnelle.",
     ]
-    profile_payload["min_score"] = 45
+    profile_payload["preferences"]["min_score"] = 45
     profile_payload["experiences"] = list(_DEMO_EXPERIENCES)
     profile_payload["projects"] = list(_DEMO_PROJECTS)
     save_profile_payload(profile_payload, path=profile_path)

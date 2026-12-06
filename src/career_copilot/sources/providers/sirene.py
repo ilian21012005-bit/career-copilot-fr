@@ -126,11 +126,11 @@ def _build_last_mile_links(
         )
     elif norm_contract in {"job", "job_etudiant"}:
         target_phrase = f"d'un job étudiant chez {name} ({city or 'France'})"
-        context_phrase = "Je suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) et motivé pour renforcer votre équipe."
+        context_phrase = "Je suis disponible à temps partiel (soirs, week-ends ou vacances scolaires) pour renforcer votre équipe."
     else:
         target_phrase = f"d'un stage chez {name} ({city or 'France'})"
         context_phrase = (
-            "Je serais ravi d'échanger sur mes compétences et de contribuer à vos projets."
+            "Je reste disponible pour échanger sur mes compétences et contribuer à vos projets."
         )
     script = (
         f"Bonjour,\n"
@@ -145,17 +145,43 @@ def _build_last_mile_links(
     }
 
 
-def _is_legal_entity_diffusible(item: dict[str, Any]) -> bool:
-    """Strictly exclude Entrepreneurs Individuels (natural persons), inactive, and non-diffusible entities."""
+_REGULATED_EI_NAF_PREFIXES: tuple[str, ...] = (
+    "47.73",  # Pharmacies
+    "69.10",  # Cabinets juridiques / avocats / notaires
+    "69.20",  # Cabinets comptables
+    "86.2",  # Cabinets médicaux / dentaires
+    "86.9",  # Paramédical / infirmiers / kinés
+    "55.10",  # Hôtels
+    "56.10",  # Restaurants
+    "10.71",  # Boulangeries-pâtisseries
+)
+
+
+def _is_legal_entity_diffusible(
+    item: dict[str, Any],
+    *,
+    include_employing_ei: bool = False,
+) -> bool:
+    """Filter active, diffusible entities; optionally allow employing/regulated EIs."""
     if str(item.get("etat_administratif") or "").upper() != "A":
         return False
     if str(item.get("statut_diffusion") or "O").upper() != "O":
         return False
-    if item.get("est_entrepreneur_individuel") is True:
-        return False
     nature = str(item.get("nature_juridique") or "").strip()
-    # INSEE `nature_juridique` 1xxx = Entrepreneur individuel (personne physique)
-    return not nature.startswith("1")
+    is_ei = item.get("est_entrepreneur_individuel") is True or nature.startswith("1")
+    if not is_ei:
+        return True
+    if not include_employing_ei:
+        return False
+    raw_siege = item.get("siege")
+    siege: dict[str, Any] = raw_siege if isinstance(raw_siege, dict) else {}
+    band = str(
+        item.get("tranche_effectif_salarie") or siege.get("tranche_effectif_salarie") or ""
+    ).strip()
+    if band and band not in {"00", "NN"}:
+        return True
+    naf = str(item.get("activite_principale") or siege.get("activite_principale") or "").upper()
+    return naf.startswith(_REGULATED_EI_NAF_PREFIXES)
 
 
 def _dept_from_establishment(est: dict[str, Any]) -> str:
@@ -209,6 +235,81 @@ def _select_establishment(
     return active_matches[0]
 
 
+def _build_sirene_company(
+    item: dict[str, Any],
+    *,
+    department: str,
+    postal_code: str,
+    pme_only: bool,
+    degree_level: str,
+    contract: str,
+) -> dict[str, Any] | None:
+    raw_siege = item.get("siege")
+    siege: dict[str, Any] = raw_siege if isinstance(raw_siege, dict) else {}
+    est = _select_establishment(item, department=department, postal_code=postal_code)
+    siren = str(item.get("siren") or "").strip()
+    siret = str(est.get("siret") or siege.get("siret") or "").strip()
+    name = str(item.get("nom_complet") or item.get("nom_raison_sociale") or "").strip()
+    if not name or not siren:
+        return None
+    band = str(
+        item.get("tranche_effectif_salarie")
+        or est.get("tranche_effectif_salarie")
+        or siege.get("tranche_effectif_salarie")
+        or ""
+    )
+    aid = alternance_aid_details_2026(band, degree_level=degree_level)
+    if pme_only and not aid["is_pme"]:
+        return None
+    city = str(est.get("libelle_commune") or siege.get("libelle_commune") or "").strip()
+    dept = _dept_from_establishment(est) or _dept_from_establishment(siege)
+    postal = str(est.get("code_postal") or siege.get("code_postal") or "").strip()
+    lat_raw = (
+        est.get("latitude") if est.get("latitude") not in (None, "") else siege.get("latitude")
+    )
+    lon_raw = (
+        est.get("longitude") if est.get("longitude") not in (None, "") else siege.get("longitude")
+    )
+    try:
+        lat = float(lat_raw) if lat_raw not in (None, "") else None
+        lon = float(lon_raw) if lon_raw not in (None, "") else None
+    except (TypeError, ValueError):
+        lat, lon = None, None
+    links = _build_last_mile_links(
+        siren=siren,
+        name=name,
+        city=city,
+        is_pme=bool(aid["is_pme"]),
+        net_aid_eur=int(aid["net_aid_eur"]),
+        contract=contract,
+    )
+    return {
+        "source": "sirene",
+        "siren": siren,
+        "siret": siret,
+        "name": name,
+        "naf": str(
+            est.get("activite_principale")
+            or item.get("activite_principale")
+            or siege.get("activite_principale")
+            or ""
+        ),
+        "city": city,
+        "department": dept,
+        "postal_code": postal,
+        "address": str(est.get("adresse") or siege.get("adresse") or "").strip(),
+        "employees_label": _BAND_LABELS.get(band, "Effectif n/c"),
+        "lat": lat,
+        "lon": lon,
+        "is_pme": bool(aid["is_pme"]),
+        "aid_amount_eur": int(aid["aid_amount_eur"]),
+        "net_aid_eur": int(aid["net_aid_eur"]),
+        **links,
+        "alternance_pitch": str(aid["pitch"]),
+        "attribution": "Source : API Recherche d'entreprises (DINUM / INSEE SIRENE, Etalab 2.0)",
+    }
+
+
 def search_companies(
     *,
     query: str = "",
@@ -217,6 +318,7 @@ def search_companies(
     naf_code: str = "",
     min_employees_band: str = "",
     pme_only: bool = False,
+    include_employing_ei: bool = False,
     degree_level: str = "bac3_5",
     contract: str = "alternance",
     limit: int = 15,
@@ -224,23 +326,20 @@ def search_companies(
 ) -> list[dict[str, Any]]:
     """Query DINUM Recherche d'Entreprises API and return active, RGPD-safe legal entities."""
     bounded = max(1, min(int(limit), 25))
-    per_page = 25 if pme_only else bounded
-    params: dict[str, str | int] = {
-        "etat_administratif": "A",
-        "est_entrepreneur_individuel": "false",
-        "per_page": per_page,
-        "page": 1,
-    }
-    if query.strip():
-        params["q"] = query.strip()[:120]
-    if department.strip():
-        params["departement"] = department.strip().upper()[:3]
-    if postal_code.strip():
-        params["code_postal"] = postal_code.strip()[:5]
-    if naf_code.strip():
-        params["activite_principale"] = naf_code.strip().upper()[:10]
-    if min_employees_band.strip():
-        params["tranche_effectif_salarie"] = min_employees_band.strip()[:4]
+    per_page = 25 if (pme_only or include_employing_ei) else bounded
+    params: dict[str, str | int] = {"etat_administratif": "A", "per_page": per_page, "page": 1}
+    if not include_employing_ei:
+        params["est_entrepreneur_individuel"] = "false"
+    for key, raw_val, cap in (
+        ("q", query, 120),
+        ("departement", department.upper(), 3),
+        ("code_postal", postal_code, 5),
+        ("activite_principale", naf_code.upper(), 10),
+        ("tranche_effectif_salarie", min_employees_band, 4),
+    ):
+        cleaned = raw_val.strip()
+        if cleaned:
+            params[key] = cleaned[:cap]
 
     url = f"{SIRENE_SEARCH_URL}?{urllib.parse.urlencode(params)}"
     http_fetch = fetcher or (
@@ -266,76 +365,20 @@ def search_companies(
 
     companies: list[dict[str, Any]] = []
     for item in rows:
-        if not isinstance(item, dict) or not _is_legal_entity_diffusible(item):
+        if not isinstance(item, dict) or not _is_legal_entity_diffusible(
+            item, include_employing_ei=include_employing_ei
+        ):
             continue
-        raw_siege = item.get("siege")
-        siege: dict[str, Any] = raw_siege if isinstance(raw_siege, dict) else {}
-        est = _select_establishment(item, department=department, postal_code=postal_code)
-        siren = str(item.get("siren") or "").strip()
-        siret = str(est.get("siret") or siege.get("siret") or "").strip()
-        name = str(item.get("nom_complet") or item.get("nom_raison_sociale") or "").strip()
-        if not name or not siren:
-            continue
-        band = str(
-            item.get("tranche_effectif_salarie")
-            or est.get("tranche_effectif_salarie")
-            or siege.get("tranche_effectif_salarie")
-            or ""
-        )
-        aid = alternance_aid_details_2026(band, degree_level=degree_level)
-        if pme_only and not aid["is_pme"]:
-            continue
-        city = str(est.get("libelle_commune") or siege.get("libelle_commune") or "").strip()
-        dept = _dept_from_establishment(est) or _dept_from_establishment(siege)
-        postal = str(est.get("code_postal") or siege.get("code_postal") or "").strip()
-        lat_raw = (
-            est.get("latitude") if est.get("latitude") not in (None, "") else siege.get("latitude")
-        )
-        lon_raw = (
-            est.get("longitude")
-            if est.get("longitude") not in (None, "")
-            else siege.get("longitude")
-        )
-        try:
-            lat = float(lat_raw) if lat_raw not in (None, "") else None
-            lon = float(lon_raw) if lon_raw not in (None, "") else None
-        except (TypeError, ValueError):
-            lat, lon = None, None
-        links = _build_last_mile_links(
-            siren=siren,
-            name=name,
-            city=city,
-            is_pme=bool(aid["is_pme"]),
-            net_aid_eur=int(aid["net_aid_eur"]),
+        built = _build_sirene_company(
+            item,
+            department=department,
+            postal_code=postal_code,
+            pme_only=pme_only,
+            degree_level=degree_level,
             contract=contract,
         )
-        companies.append(
-            {
-                "source": "sirene",
-                "siren": siren,
-                "siret": siret,
-                "name": name,
-                "naf": str(
-                    est.get("activite_principale")
-                    or item.get("activite_principale")
-                    or siege.get("activite_principale")
-                    or ""
-                ),
-                "city": city,
-                "department": dept,
-                "postal_code": postal,
-                "address": str(est.get("adresse") or siege.get("adresse") or "").strip(),
-                "employees_label": _BAND_LABELS.get(band, "Effectif n/c"),
-                "lat": lat,
-                "lon": lon,
-                "is_pme": bool(aid["is_pme"]),
-                "aid_amount_eur": int(aid["aid_amount_eur"]),
-                "net_aid_eur": int(aid["net_aid_eur"]),
-                **links,
-                "alternance_pitch": str(aid["pitch"]),
-                "attribution": "Source : API Recherche d'entreprises (DINUM / INSEE SIRENE, Etalab 2.0)",
-            }
-        )
-        if len(companies) >= bounded:
-            break
+        if built is not None:
+            companies.append(built)
+            if len(companies) >= bounded:
+                break
     return companies

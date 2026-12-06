@@ -10,7 +10,9 @@ from career_copilot.geo.distance import haversine_km
 from career_copilot.profile import CandidateProfileConfig, get_profile
 from career_copilot.scoring.job_constants import (
     BASE_EXCLUSIONS,
+    CHILDCARE_TUTORING_MARKERS,
     FULL_TIME,
+    HEALTHCARE_SOCIAL_MARKERS,
     HOLIDAY_SEASONAL_SIGNALS,
     JOB_MUST,
     JOB_REJECT,
@@ -69,10 +71,17 @@ def strip_daily_hour_ranges(folded_s: str) -> str:
     )
 
 
+def _active_job_categories(cfg: CandidateProfileConfig | None) -> set[str]:
+    avail = (cfg.job_availability if cfg is not None else None) or {}
+    return {str(c).strip().lower() for c in (avail.get("job_categories") or ()) if str(c).strip()}
+
+
 def excluded(text: str, cfg: CandidateProfileConfig | None = None) -> bool:
     profile = cfg if cfg is not None else get_profile()
     folded = fold(text)
-    exclusions = (*BASE_EXCLUSIONS, *profile.custom_exclude_keywords)
+    cats = _active_job_categories(profile)
+    base = () if "childcare_tutoring" in cats else BASE_EXCLUSIONS
+    exclusions = (*base, *profile.custom_exclude_keywords)
     return any(fold(item) in folded for item in exclusions if item)
 
 
@@ -111,9 +120,36 @@ def too_senior(text: str, cfg: CandidateProfileConfig | None = None) -> bool:
     return any(fold(word) in folded for word in SENIOR_MARKERS)
 
 
-def matches_job_reject(folded_title: str) -> bool:
+_HEALTHCARE_REJECT_OVERRIDES: frozenset[str] = frozenset(
+    {
+        "aide-soignant",
+        "aide soignant",
+        "infirmier",
+        "infirmiere",
+        "auxiliaire de puericulture",
+        "hopital",
+        "hopitaux",
+        "centre hospitalier",
+        "assistance publique",
+        "chu",
+        "ehpad",
+        "ime",
+        "centre maternel",
+        "clinique",
+        "pharmacie",
+        "auxiliaire de vie",
+        "aide a domicile",
+    }
+)
+
+
+def matches_job_reject(folded_title: str, *, job_categories: set[str] | None = None) -> bool:
+    cats = job_categories or set()
+    skip_words = _HEALTHCARE_REJECT_OVERRIDES if "healthcare_social" in cats else frozenset()
     for word in JOB_REJECT:
         folded_word = fold(word)
+        if folded_word in skip_words:
+            continue
         if len(folded_word) <= 5 and " " not in folded_word:
             if has_bounded_token(folded_title, folded_word):
                 return True
@@ -122,7 +158,7 @@ def matches_job_reject(folded_title: str) -> bool:
     return False
 
 
-def matches_job_title(title: str) -> bool:
+def matches_job_title(title: str, *, job_categories: set[str] | None = None) -> bool:
     """Return True when `title` matches targeted student-job roles without stage/alternance."""
     folded_title = fold(title)
     if not folded_title:
@@ -134,7 +170,13 @@ def matches_job_title(title: str) -> bool:
         return False
     if "alternan" in folded_title or "apprent" in folded_title:
         return False
-    for word in JOB_MUST:
+    cats = job_categories or set()
+    extra_must: list[str] = []
+    if "childcare_tutoring" in cats:
+        extra_must.extend(CHILDCARE_TUTORING_MARKERS)
+    if "healthcare_social" in cats:
+        extra_must.extend(HEALTHCARE_SOCIAL_MARKERS)
+    for word in (*JOB_MUST, *extra_must):
         folded_word = fold(word)
         if folded_word == "hote":
             if re.search(r"(?<![a-z0-9])hotes?(?:se)?(?![a-z0-9])", folded_title):
@@ -302,9 +344,10 @@ def job_candidate_ok(
     avail = profile_cfg.job_availability or {}
     folded_title = fold(title)
     folded_text = fold(f"{title} {body}".strip())
+    cats = _active_job_categories(profile_cfg)
     if excluded(f"{title} {body}", profile_cfg) or too_senior(title, profile_cfg):
         return False
-    if matches_job_reject(folded_title):
+    if matches_job_reject(folded_title, job_categories=cats):
         return False
     extra_reject = avail.get("extra_reject_keywords") or ()
     if any(fold(str(kw)) in folded_text for kw in extra_reject if kw):
@@ -316,7 +359,7 @@ def job_candidate_ok(
     target = {"title": title, "text": body, "contract_type": contract_type}
     if incompatible_job_contract(target, folded_title, folded_text, avail=avail):
         return False
-    return matches_job_title(title)
+    return matches_job_title(title, job_categories=cats)
 
 
 def within_radius(target: dict[str, Any], max_km: float, campaign: str = "stage") -> bool:

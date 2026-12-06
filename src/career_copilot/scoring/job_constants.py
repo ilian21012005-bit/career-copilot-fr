@@ -101,8 +101,44 @@ JOB_MUST: tuple[str, ...] = (
     "libre-service",
     "conseiller de vente",
     "conseiller vente",
-    "amazon",
-    "ory4",
+)
+
+CHILDCARE_TUTORING_MARKERS: tuple[str, ...] = (
+    "babysitting",
+    "baby-sitting",
+    "baby sitting",
+    "babysitter",
+    "garde d'enfant",
+    "garde d'enfants",
+    "garde enfant",
+    "soutien scolaire",
+    "aide aux devoirs",
+    "cours particuliers",
+    "periscolaire",
+    "animateur",
+    "animatrice",
+    "centre de loisirs",
+)
+
+HEALTHCARE_SOCIAL_MARKERS: tuple[str, ...] = (
+    "aide-soignant",
+    "aide soignant",
+    "aide-soignante",
+    "aide soignante",
+    "ash",
+    "agent des services hospitaliers",
+    "brancardier",
+    "etudiant infirmier",
+    "etudiante infirmiere",
+    "ifsi",
+    "ehpad",
+    "hopital",
+    "chu",
+    "clinique",
+    "pharmacie",
+    "auxiliaire de vie",
+    "aide a domicile",
+    "accompagnant educatif",
 )
 
 JOB_REJECT: tuple[str, ...] = (
@@ -244,7 +280,13 @@ FULL_TIME: tuple[str, ...] = (
     "39 h",
     "40h",
     "temps plein",
+    "temps-plein",
     "temps complet",
+    "temps-complet",
+    "full-time",
+    "full time",
+    "full_time",
+    "fulltime",
 )
 
 PART_TIME_LABELS: tuple[str, ...] = (

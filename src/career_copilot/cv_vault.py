@@ -124,7 +124,7 @@ def create_uploaded_cv(
         stored = next(it for it in saved_items if it["id"] == cv_id)
 
     profile_updated, extracted_draft = apply_cv_auto_fill(
-        extracted_text, auto_fill_profile, profile_path
+        extracted_text, auto_fill_profile, profile_path, category=cat
     )
     return {
         **_public_item(stored),
@@ -189,7 +189,7 @@ def save_uploaded_cv(
             stored = next(it for it in saved_items if it["id"] == target["id"])
 
     profile_updated, extracted_draft = apply_cv_auto_fill(
-        extracted_text, auto_fill_profile, profile_path
+        extracted_text, auto_fill_profile, profile_path, category=cat
     )
     return {
         **_public_item(stored),

@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { buildSetupUpdatePayload, DEFAULT_SETUP_FORM_DRAFT, type SetupFormDraft } from "../lib/setupDraft";
 import type { CvExtractedDraft, NotifyFn } from "../lib/types";
 import { PRESET_OPTIONS } from "./SearchCriteriaSection";
+import { RomeTitlePicker } from "./RomeTitlePicker";
 import { Badge, Button } from "./UiPrimitives";
 import { ZonePickerField } from "./ZonePickerField";
 
@@ -39,12 +40,24 @@ export function OnboardingWizard({
         }
       }
       const nextSkills = (extracted.owned_skills || []).filter(Boolean);
+      const nextContracts = [cvCategory];
+      const nextPreset =
+        cvCategory === "job"
+          ? "student_job_only"
+          : !prev.preset && extracted.preset_id
+            ? extracted.preset_id
+            : prev.preset;
+      const nextZone =
+        prev.zones.length === 0 && extracted.zone
+          ? [{ ...extracted.zone, km: cvCategory === "job" ? 15 : extracted.zone.km }]
+          : prev.zones;
       return {
         ...prev,
         cand: nextCand,
+        contracts: nextContracts,
         ownedSkills: Array.from(new Set([...prev.ownedSkills, ...nextSkills])),
-        preset: !prev.preset && extracted.preset_id ? extracted.preset_id : prev.preset,
-        zones: prev.zones.length === 0 && extracted.zone ? [extracted.zone] : prev.zones,
+        preset: nextPreset,
+        zones: nextZone,
       };
     });
   };
@@ -93,10 +106,12 @@ export function OnboardingWizard({
           : prev.contracts
         : [...prev.contracts, c];
       const onlyJob = next.length === 1 && next[0] === "job";
+      const targetKm = onlyJob ? 15 : 30;
       return {
         ...prev,
         contracts: next,
         preset: onlyJob ? "student_job_only" : prev.preset === "student_job_only" ? "" : prev.preset,
+        zones: prev.zones.map((z) => (z.km === (onlyJob ? 30 : 15) ? { ...z, km: targetKm } : z)),
       };
     });
   };
@@ -253,6 +268,14 @@ export function OnboardingWizard({
               </div>
             ) : null}
           </div>
+          {wantsAcademic && draft.preset === "general_custom" ? (
+            <RomeTitlePicker
+              inputId="onb-custom-titles"
+              label="Métiers ou spécialités visés (autocomplétion ROME 4.0 ou saisie libre)"
+              titles={draft.customTitles}
+              onChangeTitles={(next) => setDraft((p) => ({ ...p, customTitles: next }))}
+            />
+          ) : null}
           <ZonePickerField
             inputId="onb-zone-input"
             label="Ville(s) cible(s) en France *"
@@ -274,6 +297,17 @@ export function OnboardingWizard({
                   notify("Choisis ton domaine visé.", "error");
                   return;
                 }
+                if (
+                  wantsAcademic &&
+                  draft.preset === "general_custom" &&
+                  draft.customTitles.length === 0
+                ) {
+                  notify(
+                    "Ajoute au moins un métier ou une spécialité visée (ex. Juriste, Infirmier, Architecte…).",
+                    "error",
+                  );
+                  return;
+                }
                 if (draft.zones.length === 0) {
                   notify("Ajoute au moins une ville cible.", "error");
                   return;
@@ -293,7 +327,11 @@ export function OnboardingWizard({
           <div className="rounded-md border border-hairline bg-canvas p-3.5 space-y-2 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone="accent">{draft.contracts.join(" + ")}</Badge>
-              {draft.preset ? <Badge>{draft.preset}</Badge> : null}
+              {draft.preset ? (
+                <Badge>
+                  {PRESET_OPTIONS.find((p) => p.id === draft.preset)?.label || draft.preset}
+                </Badge>
+              ) : null}
               <Badge tone="ok" mono>
                 <MapPin className="mr-1 h-3 w-3 inline" />
                 {draft.zones.map((z) => `${z.name} (${z.km} km)`).join(", ")}

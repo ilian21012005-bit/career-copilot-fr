@@ -186,6 +186,34 @@ export function JobSettingsSection({
             />
             Temps plein autorisé pendant les vacances
           </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={(availability.job_categories || []).includes("childcare_tutoring")}
+              onChange={(e) => {
+                const on = e.target.checked;
+                onChangeAvailability((prev) => {
+                  const cur = (prev.job_categories || []).filter((c) => c !== "childcare_tutoring");
+                  return { ...prev, job_categories: on ? [...cur, "childcare_tutoring"] : cur };
+                });
+              }}
+            />
+            Inclure garde d&apos;enfants &amp; soutien scolaire
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={(availability.job_categories || []).includes("healthcare_social")}
+              onChange={(e) => {
+                const on = e.target.checked;
+                onChangeAvailability((prev) => {
+                  const cur = (prev.job_categories || []).filter((c) => c !== "healthcare_social");
+                  return { ...prev, job_categories: on ? [...cur, "healthcare_social"] : cur };
+                });
+              }}
+            />
+            Inclure santé, hôpital, EHPAD &amp; pharmacie (ASH/IFSI)
+          </label>
         </div>
 
         <p className="rounded border border-hairline bg-surface px-2.5 py-1.5 text-xs text-ink-secondary">

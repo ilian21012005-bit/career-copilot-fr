@@ -7,6 +7,7 @@ from typing import Any
 from career_copilot.geo.distance import locate_coordinates
 from career_copilot.profile import DEFAULT_WEEKS, CandidateProfileConfig, get_profile
 from career_copilot.profile.presets_access import get_presets_module
+from career_copilot.scoring.legal_checks import statutory_offer_notes
 from career_copilot.scoring.models import (
     IT_SOFT_KEEP_MARKERS,
     LEVEL_MARKERS,
@@ -24,7 +25,9 @@ from career_copilot.scoring.rules import (
     duration_verdict,
     exclusive_bac5_inge,
     mission_reject,
+    parse_duration_range,
 )
+from career_copilot.scoring.skills_matcher import score_skills as score_skills
 from career_copilot.scoring.student_job import evaluate_student_job
 from career_copilot.scoring.text import fold, has
 
@@ -122,25 +125,26 @@ def score_location(
     )
 
 
-def score_skills(
-    text: str,
-    *,
-    cfg: CandidateProfileConfig | None = None,
-) -> tuple[int, list[str], list[str], str]:
-    profile = cfg if cfg is not None else get_profile()
-    matched: list[str] = []
-    weight = 0
-    for skill, points in profile.skills_weights.items():
-        if has(text, skill):
-            matched.append(skill)
-            weight += points
-    matched.sort(key=lambda skill: -profile.skills_weights[skill])
-    if weight == 0:
-        return 0, [], [], "aucune compétence du profil reconnue dans l'annonce"
-    points = min(MAX_POINTS["compétences"], round(MAX_POINTS["compétences"] * weight / 40))
-    owned = {fold(item) for item in profile.owned_skills}
-    gaps = [skill for skill in matched if fold(skill) not in owned]
-    return points, matched, gaps, f"{len(matched)} compétence(s) du profil retrouvée(s)"
+_IT_PRESET_IDS: frozenset[str] = frozenset({"it_infra_cyber", "software_data"})
+
+
+def _effective_target_keywords(
+    profile: CandidateProfileConfig,
+    preset: Any,
+) -> tuple[str, ...]:
+    if preset.id == "general_custom":
+        return tuple(
+            dict.fromkeys(
+                kw
+                for kw in (
+                    *profile.custom_stage_titles,
+                    *profile.custom_stage_queries,
+                    *sorted(profile.owned_skills),
+                )
+                if str(kw or "").strip()
+            )
+        )
+    return tuple(dict.fromkeys((*preset.target_keywords, *profile.custom_stage_titles)))
 
 
 def score_level(
@@ -194,6 +198,8 @@ def apply_fit_caps(
     location: dict[str, Any],
     preset: Any,
     reasons: list[str],
+    skill_points: int = 0,
+    has_owned_skill_match: bool = True,
     cfg: CandidateProfileConfig | None = None,
 ) -> int:
     """Apply level, duration, location, contract, and preset scope score caps."""
@@ -235,27 +241,40 @@ def apply_fit_caps(
         reasons.append("contrat ciblé non confirmé : vérification nécessaire")
 
     focus_text = " ".join(part for part in (offer.title, missions_text) if part)
-    if not any(has(focus_text, keyword) for keyword in preset.target_keywords):
-        total = min(total, 55)
+    effective_targets = _effective_target_keywords(profile, preset)
+    if effective_targets and not any(has(focus_text, keyword) for keyword in effective_targets):
+        cap = 35 if skill_points < 10 else 55
+        total = min(total, cap)
         reasons.append(f"poste hors périmètre reconnu ({preset.label})")
-    else:
+    elif effective_targets:
         title_str = str(offer.title or "")
+        it_generics = (
+            ("informatique", "systeme d'information", "systemes d'information")
+            if preset.id in _IT_PRESET_IDS
+            else ()
+        )
         title_in_scope = (
-            any(has(title_str, kw) for kw in preset.target_keywords)
+            any(has(title_str, kw) for kw in effective_targets)
             or any(has(title_str, kw) for kw in preset.stage_must)
             or any(has(title_str, sk) for sk in profile.skills_weights)
-            or any(has(title_str, generic) for generic in ("informatique", "tech", "it", "si"))
+            or any(has(title_str, generic) for generic in it_generics)
         )
         if not title_in_scope:
-            total = min(total, 62)
-            reasons.append("intitulé éloigné du domaine visé (vérification recommandée)")
+            if not has_owned_skill_match:
+                total = min(total, 40)
+                reasons.append(
+                    "intitulé éloigné du domaine visé et aucune compétence de votre profil retrouvée (plafond bas)"
+                )
+            else:
+                total = min(total, 62)
+                reasons.append("intitulé éloigné du domaine visé (vérification recommandée)")
 
     keep_markers = (
         IT_SOFT_KEEP_MARKERS
         if preset.id == presets_mod.DEFAULT_PRESET_ID
         else preset.operational_keep
     )
-    if any(fold(m) in blob_all for m in preset.off_target_soft) and not any(
+    if any(has(blob_all, m) for m in preset.off_target_soft) and not any(
         has(blob_all, k) for k in keep_markers
     ):
         total = min(total, 58)
@@ -278,7 +297,10 @@ def evaluate(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> Score:
     contract_points, contract_reason, rejected_contract = score_contract(offer, cfg=profile)
     place_points, place_reason, rejected_place, location = score_location(offer, cfg=profile)
     skill_points, matched, gaps, skill_reason = score_skills(text, cfg=profile)
-    level_points, level_penalty, level_reasons = score_level(offer.profile or text, cfg=profile)
+    level_text = " ".join(
+        part for part in (offer.title, offer.profile, missions_text, offer.description) if part
+    )
+    level_points, level_penalty, level_reasons = score_level(level_text, cfg=profile)
     fresh_points, fresh_reason = score_freshness(offer)
 
     parts = {
@@ -292,12 +314,27 @@ def evaluate(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> Score:
     reasons = [item for item in (contract_reason, place_reason, skill_reason, fresh_reason) if item]
     reasons.extend(level_reasons)
 
+    dur_lo: int | None = None
+    dur_hi: int | None = None
     if campaign == "stage":
         duration_rejected, duration_reason, duration_notes = duration_verdict(offer, cfg=profile)
         reasons.extend(duration_notes)
+        dur_lo, dur_hi, _ = parse_duration_range(str(offer.title or ""))
+        if dur_lo is None:
+            dur_lo, dur_hi, _ = parse_duration_range(
+                f"{offer.description} {offer.missions} {offer.profile} {offer.benefits}"
+            )
     else:
         duration_rejected, duration_reason = False, ""
 
+    reasons.extend(
+        statutory_offer_notes(
+            offer,
+            campaign=campaign,
+            duration_lo_weeks=dur_lo,
+            duration_hi_weeks=dur_hi,
+        )
+    )
     reasons.extend(deep_fit_flags(offer, cfg=profile))
     mission_rejected, mission_reason = mission_reject(offer, cfg=profile)
     if mission_reason:
@@ -314,10 +351,35 @@ def evaluate(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> Score:
         location=location,
         preset=preset,
         reasons=reasons,
+        skill_points=skill_points,
+        has_owned_skill_match=(not profile.owned_skills) or (len(matched) > len(gaps)),
         cfg=profile,
     )
 
-    rejected = rejected_contract or rejected_place or duration_rejected or mission_rejected
+    blob_all = offer_blob(offer)
+    effective_targets = _effective_target_keywords(profile, preset)
+    out_of_scope_rejected = (
+        skill_points == 0
+        and bool(effective_targets or preset.stage_must or preset.operational_keep)
+        and not any(
+            has(blob_all, kw)
+            for kw in (*effective_targets, *preset.stage_must, *preset.operational_keep)
+        )
+        and not any(has(blob_all, sk) for sk in profile.owned_skills)
+    )
+    out_of_scope_reason = (
+        f"poste hors périmètre reconnu ({preset.label})" if out_of_scope_rejected else ""
+    )
+    if out_of_scope_rejected and out_of_scope_reason not in reasons:
+        reasons.append(out_of_scope_reason)
+
+    rejected = (
+        rejected_contract
+        or rejected_place
+        or duration_rejected
+        or mission_rejected
+        or out_of_scope_rejected
+    )
     reject_reason = (
         contract_reason
         if rejected_contract
@@ -327,6 +389,8 @@ def evaluate(offer: Any, *, cfg: CandidateProfileConfig | None = None) -> Score:
         if duration_rejected
         else mission_reason
         if mission_rejected
+        else out_of_scope_reason
+        if out_of_scope_rejected
         else ""
     )
     if rejected:

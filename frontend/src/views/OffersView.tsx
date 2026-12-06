@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
+import { ActiveScanBanner } from "../components/ActiveScanBanner";
 import { ImportOfferModal } from "../components/ImportOfferModal";
 import { OfferDetailPanel } from "../components/OfferDetailPanel";
 import { OfferListFooter, OfferListRow } from "../components/OfferListRow";
@@ -48,7 +49,7 @@ export function OffersView({
   const [zoneFilter, setZoneFilter] = useState("");
   const [hideEsn, setHideEsn] = useState(false);
   const [offset, setOffset] = useState(0);
-  const [minScoreThreshold, setMinScoreThreshold] = useState(50);
+  const [minScoreThreshold, setMinScoreThreshold] = useState(45);
 
   const [offers, setOffers] = useState<OfferSummary[]>([]);
   const [total, setTotal] = useState(0);
@@ -70,7 +71,7 @@ export function OffersView({
     api.getSetup().then((res) => {
       if (typeof res.min_score === "number" && res.min_score > 0) setMinScoreThreshold(res.min_score);
     }).catch(() => {});
-  }, []);
+  }, [refreshKey]);
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px)");
@@ -156,7 +157,7 @@ export function OffersView({
     return { priorityOffers: prio, secondaryOffers: rest };
   }, [filteredOffers, splitActive, minScoreThreshold]);
 
-  const showAllInline = !splitActive || priorityOffers.length === 0;
+  const showAllInline = !splitActive;
   const visibleOffers = useMemo(
     () =>
       showAllInline
@@ -309,6 +310,7 @@ export function OffersView({
         onOpenImport={() => setImportOpen(true)}
       />
 
+      <ActiveScanBanner refreshKey={refreshKey} onDone={onRefreshAll} />
       {error ? <ErrorBanner message={error} onRetry={() => void fetchOffers()} /> : null}
 
       {loading && offers.length === 0 ? (
@@ -330,7 +332,7 @@ export function OffersView({
       ) : (
         <div className="overflow-hidden rounded-md border border-hairline bg-surface lg:grid lg:h-[calc(100vh-13rem)] lg:min-h-[520px] lg:grid-cols-[minmax(330px,36%)_1fr]">
           <div className="flex flex-col border-hairline lg:overflow-y-auto lg:border-r">
-            <ul role="list" className="divide-y divide-hairline">
+            <ul className="divide-y divide-hairline">
               {(showAllInline ? filteredOffers : priorityOffers).map((offer) => (
                 <OfferListRow
                   key={offer.id}
@@ -341,6 +343,12 @@ export function OffersView({
                 />
               ))}
             </ul>
+
+            {!showAllInline && priorityOffers.length === 0 && secondaryOffers.length > 0 ? (
+              <p className="px-3.5 py-4 text-xs text-ink-secondary">
+                Aucune offre prioritaire (&ge; {minScoreThreshold}/100 en zone). Déplie le bloc ci-dessous pour inspecter les offres secondaires.
+              </p>
+            ) : null}
 
             {!showAllInline && secondaryOffers.length > 0 ? (
               <div className="border-t border-hairline">
@@ -357,7 +365,7 @@ export function OffersView({
                   />
                 </button>
                 {showSecondary ? (
-                  <ul role="list" className="divide-y divide-hairline border-t border-hairline">
+                  <ul className="divide-y divide-hairline border-t border-hairline">
                     {secondaryOffers.map((offer) => (
                       <OfferListRow
                         key={offer.id}

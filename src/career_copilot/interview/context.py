@@ -42,6 +42,10 @@ PRESET_PITCH_ANGLES: Mapping[str, str] = {
         "Sérieux, ponctuel et polyvalent, j'apprécie le contact client, le travail d'équipe "
         "et la tenue rigoureuse de mon poste même lors des fortes affluences."
     ),
+    "general_custom": (
+        "J'apporte une méthode rigoureuse, une capacité d'adaptation rapide "
+        "et le souci du travail bien fait sur des missions concrètes."
+    ),
 }
 
 
@@ -74,6 +78,9 @@ def build_formation(cfg: Any) -> str:
         return f"{track} — {school}"
     if level or school or track:
         return level or school or track
+    if cfg.preset_id in {"general_custom", "student_job_only"}:
+        custom = [str(t).strip() for t in (cfg.custom_stage_titles or ()) if str(t).strip()]
+        return f"Formation supérieure — {custom[0]}" if custom else "Formation supérieure"
     return f"Formation supérieure — {cfg.preset.label}"
 
 
@@ -241,7 +248,7 @@ def build_pitch_2min(
         if not second_highlight.endswith("."):
             second_highlight += "."
 
-    angle = PRESET_PITCH_ANGLES.get(cfg.preset_id, PRESET_PITCH_ANGLES["it_infra_cyber"])
+    angle = PRESET_PITCH_ANGLES.get(cfg.preset_id, PRESET_PITCH_ANGLES["general_custom"])
 
     if is_job_offer or cfg.preset_id == "student_job_only":
         closing = (
