@@ -123,7 +123,8 @@ def _validate_candidate_block(raw_cand: Any) -> dict[str, Any]:
         for key, max_len in _CANDIDATE_STRING_LIMITS.items()
     }
     if not candidate["name"] and (candidate["first_name"] or candidate["last_name"]):
-        candidate["name"] = f"{candidate['first_name']} {candidate['last_name']}".strip()
+        composed = f"{candidate['first_name']} {candidate['last_name']}".strip()
+        candidate["name"] = composed[: _CANDIDATE_STRING_LIMITS["name"]].strip()
 
     email = candidate["email"]
     if email and (
@@ -145,7 +146,10 @@ def _validate_candidate_block(raw_cand: Any) -> dict[str, Any]:
         end_iso = parse_date_iso(raw_end, "candidate.end", default=None)
     elif raw_end is None or (isinstance(raw_end, str) and not raw_end.strip()):
         start_dt = date.fromisoformat(start_iso)
-        end_iso = (start_dt + timedelta(days=max(7, int(candidate["weeks"]) * 7))).isoformat()
+        try:
+            end_iso = (start_dt + timedelta(days=max(7, int(candidate["weeks"]) * 7))).isoformat()
+        except OverflowError as exc:
+            raise ValueError("La date de début dépasse les limites autorisées.") from exc
     else:
         end_iso = parse_date_iso(raw_end, "candidate.end", default=None)
         if end_iso and date.fromisoformat(end_iso) < date.fromisoformat(start_iso):

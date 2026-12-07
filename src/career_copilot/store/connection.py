@@ -32,7 +32,9 @@ STATUSES: tuple[str, ...] = (
 MANUAL_APPLICATION_CHANNELS: frozenset[str] = frozenset(
     {"candidature-manuelle", "telegram-manuel", "hellowork-manual"}
 )
-_AUTO_CHANNELS: frozenset[str] = frozenset({"hellowork-auto", "email-auto", "auto"})
+_AUTO_CHANNELS: frozenset[str] = frozenset(
+    {"hellowork-auto", "hellowork-redirect", "email-auto", "auto"}
+)
 _MANUAL_CHANNEL_RE = re.compile(r"[^A-Za-z0-9À-ÿ ._-]+")
 
 

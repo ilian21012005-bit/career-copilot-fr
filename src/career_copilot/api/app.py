@@ -270,6 +270,7 @@ def create_app(
         profile_path=profile_path,
         daily_runner=resolved_daily_runner,
         run_timeout_seconds=run_timeout_seconds,
+        on_run_timeout=proc_tracker.terminate_all,
     )
     radar = ContinuousRadar(service)
     bootstrap_store = BootstrapCodeStore()

@@ -30,6 +30,11 @@ FORBIDDEN_XSS_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\bdocument\.write\s*\("), "document.write() interdit"),
     (re.compile(r"style=\{\{"), "style inline JSX interdit (CSP style-src 'self')"),
     (re.compile(r"javascript\s*:", re.IGNORECASE), "URI javascript: interdit"),
+    (
+        re.compile(r"@ts-(?:ignore|nocheck|expect-error)\b"),
+        "directive @ts-ignore/nocheck interdite",
+    ),
+    (re.compile(r"(?:eslint-disable|biome-ignore)\b"), "contournement linter JS/TS interdit"),
 )
 
 FORBIDDEN_EXTERNAL_REFS: tuple[str, ...] = (

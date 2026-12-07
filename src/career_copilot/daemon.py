@@ -200,7 +200,10 @@ def run_standalone_cycle(
         daily_runner=_runner,
         run_timeout_seconds=run_timeout_seconds,
     )
-    triggered = service.trigger_daily_run(DailyRunTriggerRequest(auto_submit=auto_submit))
+    try:
+        triggered = service.trigger_daily_run(DailyRunTriggerRequest(auto_submit=auto_submit))
+    except ApiServiceError as exc:
+        return {"run_id": 0, "status": "skipped", "summary": exc.detail, "error_code": exc.code}
     service.wait_for_runs(timeout=max(120.0, float(run_timeout_seconds) + 5.0))
     detail = service.get_run(triggered.run_id)
     return {
@@ -244,7 +247,9 @@ def _process_due_slots(
     ]
     if not due:
         return
-    res = run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+    res = run_standalone_cycle(
+        data_dir, auto_submit=auto_submit, prepare_kits=auto_submit, cycle_fn=cycle_fn
+    )
     if res.get("status") == "succeeded":
         for slot in due:
             _mark_slot_done(data_dir, today, slot)
@@ -316,12 +321,16 @@ def _run_continuous_loop(
 ) -> None:
     interval_sec = max(60.0, float(min(max(every_minutes, 1), 240) * 60))
     if not skip_initial and not stop_event.is_set():
-        run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+        run_standalone_cycle(
+            data_dir, auto_submit=auto_submit, prepare_kits=auto_submit, cycle_fn=cycle_fn
+        )
     while not stop_event.is_set():
         stop_event.wait(timeout=interval_sec)
         if stop_event.is_set():
             break
-        run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+        run_standalone_cycle(
+            data_dir, auto_submit=auto_submit, prepare_kits=auto_submit, cycle_fn=cycle_fn
+        )
 
 
 def _install_signal_handlers(
@@ -368,7 +377,9 @@ def main(
 
     try:
         if args.once:
-            res = run_standalone_cycle(data_dir, auto_submit=auto_submit, cycle_fn=cycle_fn)
+            res = run_standalone_cycle(
+                data_dir, auto_submit=auto_submit, prepare_kits=auto_submit, cycle_fn=cycle_fn
+            )
             print(json.dumps(res, ensure_ascii=False), flush=True)
             return 0 if res.get("status") == "succeeded" else 1
 

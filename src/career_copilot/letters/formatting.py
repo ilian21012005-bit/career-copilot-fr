@@ -151,10 +151,10 @@ def _sanitize_subject_segment(raw: str) -> str:
 
 def _clean_subject_title(short: str) -> str:
     base = _sanitize_subject_segment(short)
-    cleaned = _HF_STRIP_RE.sub("", base).strip(" -–—·")
-    cleaned = _SUBJECT_PREFIX_RE.sub("", cleaned).strip(" -–—·")
+    no_hf = _HF_STRIP_RE.sub("", base).strip(" -–—·")
+    cleaned = _SUBJECT_PREFIX_RE.sub("", no_hf).strip(" -–—·")
     cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–—·")
-    return cleaned or base
+    return cleaned or no_hf or "Poste"
 
 
 def subject_for(campaign: str, short: str, company: str) -> str:

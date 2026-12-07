@@ -104,7 +104,7 @@ class RunSummary(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: int = Field(ge=1)
-    kind: Literal["daily"]
+    kind: Literal["daily", "sync"]
     status: RunStatus
     started_at: str
     duration_seconds: float | None = Field(default=None, ge=0.0)

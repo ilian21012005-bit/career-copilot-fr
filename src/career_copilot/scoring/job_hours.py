@@ -101,7 +101,9 @@ def has_long_weekday_shift(folded_title: str, folded_text: str) -> bool:
         end_h, end_m = int(match.group(3)), int(match.group(4) or 0)
         if (
             5 <= start_h <= 12
+            and start_m < 60
             and end_h <= 21
+            and end_m < 60
             and (end_h * 60 + end_m) - (start_h * 60 + start_m) >= 360
         ):
             return True
@@ -120,6 +122,8 @@ def weekly_hours_matches(sanitized_text: str) -> list[float]:
             hrs += float(f"0.{dec_part}")
         elif min_part == "30":
             hrs += 0.5
+        if hrs <= 0.0:
+            continue
         suffix = sanitized_text[match.end() : match.end() + 24]
         if _NON_WEEKLY_SUFFIX_RE.match(suffix):
             continue

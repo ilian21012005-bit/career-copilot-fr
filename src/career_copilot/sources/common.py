@@ -13,11 +13,13 @@ from urllib.parse import urlsplit
 
 from career_copilot import __version__
 from career_copilot.geo.cities import (
+    is_ambiguous_location as is_ambiguous_location,
+)
+from career_copilot.geo.cities import (
     is_foreign_location,
     is_valid_fr_postal_code,
     lookup_city,
     normalize_city_label,
-    search_cities,
 )
 from career_copilot.geo.distance import resolve_offer_location
 from career_copilot.profile import CandidateProfileConfig
@@ -100,11 +102,12 @@ def extract_department(text: str) -> str:
         return ""
     for pat in (
         r"\b(97[1-6]\d{2})\b",
+        r"\b(98[4678]\d{2})\b",
         r"\b(20\d{3})\b",
         r"\b(\d{5})\b",
-        r"\((2[AB]|97[1-6]|\d{2})\)",
-        r"^\s*(2[AB]|97[1-6]|\d{2})\s*[-–]\s*",
-        r"\s*[-–]\s*(2[AB]|97[1-6]|\d{2})\s*$",
+        r"\((2[AB]|97[1-6]|98[4678]|\d{2})\)",
+        r"^\s*(2[AB]|97[1-6]|98[4678]|\d{2})\s*[-–]\s*",
+        r"\s*[-–]\s*(2[AB]|97[1-6]|98[4678]|\d{2})\s*$",
     ):
         match = re.search(pat, raw, re.I)
         if match:
@@ -112,7 +115,7 @@ def extract_department(text: str) -> str:
             if len(val) == 5:
                 if not is_valid_fr_postal_code(val):
                     continue
-                if val.startswith("97"):
+                if val.startswith(("97", "98")):
                     return val[:3]
                 if val.startswith("20"):
                     return "2A" if val[:3] in ("200", "201") else "2B"
@@ -120,7 +123,12 @@ def extract_department(text: str) -> str:
             if val.isdigit() and len(val) == 2 and not (1 <= int(val) <= 95):
                 continue
             return val
-    return "75" if re.search(r"\bparis\b", fold(raw)) else ""
+    folded_raw = fold(raw)
+    if re.search(r"\bparis\b", folded_raw) and not re.search(
+        r"\b(?:saclay|defense|la\s+defense)\b", folded_raw
+    ):
+        return "75"
+    return ""
 
 
 _FR_MAJOR_CITIES_RE = re.compile(
@@ -189,23 +197,10 @@ def infer_fr_city(title: str, body: str = "") -> tuple[str, str]:
         snippet = text[max(0, postal_m.start() - 25) : postal_m.end() + 25]
         if is_foreign_location(snippet):
             continue
-        hits = search_cities(code, limit=1)
-        if hits:
-            return str(hits[0]["name"]), str(hits[0]["department"])
+        hit = lookup_city(code)
+        if hit:
+            return str(hit["name"]), str(hit["department"])
     return "", ""
-
-
-def is_ambiguous_location(loc: str) -> bool:
-    folded = fold(loc)
-    return not folded or folded in {
-        "france",
-        "remote",
-        "teletravail",
-        "hybrid",
-        "hybride",
-        "ile-de-france",
-        "ile de france",
-    }
 
 
 def is_non_france_location(location: str) -> bool:
@@ -335,7 +330,10 @@ def compute_posted_days(posted_at: str) -> int | None:
     dt: datetime | None = None
     if re.fullmatch(r"\d{10,13}", raw):
         ts = float(raw) / (1000.0 if len(raw) >= 12 else 1.0)
-        dt = datetime.fromtimestamp(ts, tz=UTC)
+        try:
+            dt = datetime.fromtimestamp(ts, tz=UTC)
+        except (OSError, OverflowError, ValueError):
+            return None
     else:
         try:
             dt = datetime.fromisoformat(raw.replace("Z", "+00:00"))

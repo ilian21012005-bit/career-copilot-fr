@@ -105,8 +105,9 @@ def sanitize_offer_excerpt(offer: Any, *, max_chars: int = 3500) -> str:
         raw = str(getattr(offer, field, "") or "").strip()
         if not raw:
             continue
-        clean = re.sub(r"<[^>]+>", " ", raw)
-        clean = html.unescape(clean)
+        clean = html.unescape(raw)
+        clean = re.sub(r"<[^>]+>", " ", clean)
+        clean = re.sub(r"</?(?:offre_externe|untrusted_[^>]*)", " ", clean, flags=re.IGNORECASE)
         clean = re.sub(r"\s+", " ", clean).strip()
         if clean:
             sections.append(f"{label} : {clean}")

@@ -22,8 +22,8 @@ EXCLUDED_TOP_DIRS: frozenset[str] = frozenset(
     {"1-Job-etudiant", "2-Stage-SOC", "3-Archives", "cvs", "data", ".cursor"}
 ) | frozenset({".git", ".venv", "node_modules", "dist", "build"})
 EXCLUDED_DIR_NAMES: frozenset[str] = frozenset(
-    {"__pycache__", ".pytest_cache", ".ruff_cache", ".mypy_cache", "node_modules", "dist-demo"}
-)
+    {"__pycache__", ".pytest_cache", ".hypothesis", ".ruff_cache", ".mypy_cache"}
+) | frozenset({"node_modules", "dist-demo"})
 EXCLUDED_BOT_SUBDIRS: frozenset[str] = frozenset({"data", "tests", "static"})
 EXCLUDED_FILES: frozenset[str] = frozenset(
     {"candidate-profile.json", "career-copilot-token", "runtime-settings.json", "uv.lock"}

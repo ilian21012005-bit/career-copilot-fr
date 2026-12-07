@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any
 
+from career_copilot.api.runs_service import read_last_run_state
 from career_copilot.api.schemas import InterviewPrepBrief, SetupStatusResponse
 from career_copilot.api.schemas_ops import (
     AnalyticsFreshnessItem,
@@ -21,22 +21,9 @@ from career_copilot.api.schemas_ops import (
 )
 from career_copilot.fs_privacy import ensure_private_directory, write_private_text
 from career_copilot.interview import InterviewDeps, get_or_create_prep
-from career_copilot.paths import last_run_state_path
 from career_copilot.profile import CandidateProfileConfig
 from career_copilot.store import offers as offers_store
 from career_copilot.store.connection import DatabaseHandle, is_manual_channel, now_iso
-
-
-def read_last_run_state(data_dir: Path) -> dict[str, Any]:
-    """Read `last-run.json` safely if present and regular (non-symlink)."""
-    path = last_run_state_path(data_dir)
-    if path.is_symlink() or not path.is_file():
-        return {}
-    try:
-        parsed = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return parsed if isinstance(parsed, dict) else {}
 
 
 def _parse_iso(raw: str | None) -> datetime | None:
@@ -162,7 +149,7 @@ def build_quality_summary(handle: DatabaseHandle, data_dir: Path) -> QualitySumm
             )
         )
 
-    last_state = read_last_run_state(data_dir)
+    last_state = read_last_run_state(data_dir, handle=handle)
     cycle_age = _age_hours(last_state.get("last_run_at"))
     if cycle_age is not None and cycle_age > 36.0:
         issues.append(
@@ -272,7 +259,7 @@ def build_analytics(handle: DatabaseHandle, data_dir: Path) -> AnalyticsResponse
             "SELECT status, COUNT(*) AS n FROM offers GROUP BY status ORDER BY n DESC"
         ).fetchall()
 
-    last_state = read_last_run_state(data_dir)
+    last_state = read_last_run_state(data_dir, handle=handle)
     age = _age_hours(last_state.get("last_run_at"))
     fresh_status = "unknown" if age is None else ("fresh" if age <= 24.0 else "stale")
     status_labels = {

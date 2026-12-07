@@ -16,6 +16,7 @@ from career_copilot.profile import CandidateProfileConfig, load_profile
 from career_copilot.scoring.engine import evaluate
 from career_copilot.scoring.models import campaign_of
 from career_copilot.scoring.text import fold
+from career_copilot.scoring.tracks import is_alternance_text, is_stage_text
 from career_copilot.sources.common import (
     UA,
     NormalizedOffer,
@@ -41,13 +42,10 @@ def infer_imported_contract(
 ) -> str:
     """Infer normalized contract type for a manually imported offer."""
     if raw_contract not in ("stage", "alternance", "job", "job_etudiant"):
-        folded_all = fold(f"{raw_title} {raw_text[:600]}")
-        if any(
-            k in folded_all
-            for k in ("alternance", "alternant", "apprentissage", "apprenti", "contrat pro")
-        ):
+        snippet = f"{raw_title} {raw_text[:600]}"
+        if is_alternance_text(snippet):
             return "Alternance"
-        if any(k in folded_all for k in ("stage", "stagiaire", "intern", "internship")):
+        if is_stage_text(snippet):
             return "Stage"
         if cfg.preset_id == "student_job_only" or cfg.contracts == ("job",):
             return "job_etudiant"
@@ -66,11 +64,13 @@ def infer_imported_contract(
 _JSONLD_RE = re.compile(r'(?is)<script[^>]+type=["\']application/ld\+json["\'][^>]*>(.*?)</script>')
 
 
-def _iter_job_postings(node: Any) -> list[dict[str, Any]]:
+def _iter_job_postings(node: Any, *, _depth: int = 0) -> list[dict[str, Any]]:
+    if _depth > 12:
+        return []
     found: list[dict[str, Any]] = []
     if isinstance(node, list):
         for item in node[:20]:
-            found.extend(_iter_job_postings(item))
+            found.extend(_iter_job_postings(item, _depth=_depth + 1))
     elif isinstance(node, dict):
         raw_type = node.get("@type")
         types = raw_type if isinstance(raw_type, list) else [raw_type]
@@ -78,7 +78,7 @@ def _iter_job_postings(node: Any) -> list[dict[str, Any]]:
             found.append(node)
         graph = node.get("@graph")
         if isinstance(graph, list):
-            found.extend(_iter_job_postings(graph))
+            found.extend(_iter_job_postings(graph, _depth=_depth + 1))
     return found
 
 

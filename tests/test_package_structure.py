@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import ast
+import io
 import re
+import tokenize
 import tomllib
 import unittest
 from pathlib import Path
@@ -32,9 +34,37 @@ _MKDIR_ALLOWLIST: frozenset[str] = frozenset(
     {"src/career_copilot/fs_privacy.py", "src/career_copilot/db/migrations.py"}
 )
 _DOC_SKIP_DIRS: frozenset[str] = frozenset(
-    {".git", ".venv", "node_modules", ".pytest_cache", "dist", "build", "dist-demo"}
+    {".git", ".venv", "node_modules", ".pytest_cache", ".hypothesis", "dist", "build", "dist-demo"}
 )
 _MD_LINK_RE = re.compile(r"!?\[[^\]]*\]\(([^)]+)\)")
+_NOQA_ANY_RE = re.compile(r"#\s*(?:ruff:\s*)?noqa\b", re.IGNORECASE)
+_NOQA_VALID_RE = re.compile(r"#\s*noqa:\s*[A-Z]{1,6}\d{2,4}(?:\s*,\s*[A-Z]{1,6}\d{2,4})*\b")
+_TYPE_IGNORE_BARE_RE = re.compile(r"#\s*(?:type|ty):\s*ignore\b(?!\[[a-zA-Z0-9_,-]+\])")
+_ANY_TYPE_IGNORE_RE = re.compile(r"#\s*(?:type|ty):\s*ignore\b")
+_FORBIDDEN_SKIP_DECORATORS: frozenset[str] = frozenset(
+    {
+        "pytest.mark.skip",
+        "pytest.mark.xfail",
+        "unittest.skip",
+        "unittest.expectedFailure",
+        "skip",
+        "expectedFailure",
+    }
+)
+_CONDITIONAL_SKIP_DECORATORS: frozenset[str] = frozenset(
+    {"pytest.mark.skipif", "unittest.skipIf", "skipIf", "skipif"}
+)
+
+
+def _attr_dotted_name(node: ast.expr) -> str:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        prefix = _attr_dotted_name(node.value)
+        return f"{prefix}.{node.attr}" if prefix else node.attr
+    if isinstance(node, ast.Call):
+        return _attr_dotted_name(node.func)
+    return ""
 
 
 def _is_exception_node(node: ast.expr) -> bool:
@@ -381,6 +411,85 @@ class PackageStructureTest(unittest.TestCase):
         joined_alt = " ".join(alt_notes).lower()
         for defam in ("arnaque", "scam", "escroquerie", "fraude", "frauduleu"):
             self.assertNotIn(defam, joined_alt)
+
+    def test_golden_paths_registry_and_executable_proofs(self) -> None:
+        from tests.test_golden_paths_e2e import GOLDEN_PATHS, GoldenPathsE2ETest
+
+        self.assertGreaterEqual(len(GOLDEN_PATHS), 7)
+        seen_ids: set[str] = set()
+        for entry in GOLDEN_PATHS:
+            gp_id = str(entry["id"])
+            self.assertNotIn(gp_id, seen_ids, f"Golden path dupliqué: {gp_id}")
+            seen_ids.add(gp_id)
+            self.assertTrue(entry["entry_points"], f"entry_points manquant pour {gp_id}")
+            self.assertTrue(entry["owners"], f"owners manquant pour {gp_id}")
+            for owner_rel in entry["owners"]:
+                owner_path = JOB_ROOT / str(owner_rel)
+                self.assertTrue(
+                    owner_path.is_file(),
+                    f"Owner introuvable pour {gp_id}: {owner_rel} — mettre à jour GOLDEN_PATHS",
+                )
+            test_name = str(entry["e2e_test"])
+            method = getattr(GoldenPathsE2ETest, test_name, None)
+            self.assertTrue(
+                callable(method),
+                f"Test E2E manquant pour {gp_id}: GoldenPathsE2ETest.{test_name}",
+            )
+
+        for proof_file in ("tests/test_state_machines.py", "tests/test_fuzz_boundaries.py"):
+            self.assertTrue((JOB_ROOT / proof_file).is_file(), f"Preuve manquante: {proof_file}")
+
+    def test_no_unjustified_lint_bypasses_or_unconditional_test_skips(self) -> None:
+        violations: list[str] = []
+        for root_name in ("src", "tests", "scripts"):
+            root = JOB_ROOT / root_name
+            for path in sorted(root.rglob("*.py")):
+                rel = path.relative_to(JOB_ROOT).as_posix()
+                content = path.read_text(encoding="utf-8")
+                for tok in tokenize.generate_tokens(io.StringIO(content).readline):
+                    if tok.type != tokenize.COMMENT:
+                        continue
+                    comment = tok.string
+                    if _NOQA_ANY_RE.search(comment) and not _NOQA_VALID_RE.search(comment):
+                        violations.append(
+                            f"{rel}:{tok.start[0]} noqa nu ou invalide interdit — préciser le code (ex: # noqa: S608)"
+                        )
+                    if root_name in ("src", "scripts") and _ANY_TYPE_IGNORE_RE.search(comment):
+                        violations.append(
+                            f"{rel}:{tok.start[0]} type/ty: ignore interdit hors tests — typer explicitement"
+                        )
+                    elif root_name == "tests" and _TYPE_IGNORE_BARE_RE.search(comment):
+                        violations.append(
+                            f"{rel}:{tok.start[0]} type/ty: ignore nu interdit — préciser le code [code]"
+                        )
+                if root_name == "tests":
+                    tree = ast.parse(content, filename=rel)
+                    for node in ast.walk(tree):
+                        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                            for dec in node.decorator_list:
+                                dotted = _attr_dotted_name(dec)
+                                if dotted in _FORBIDDEN_SKIP_DECORATORS:
+                                    violations.append(
+                                        f"{rel}:{dec.lineno} @{dotted} interdit — corriger le test au lieu de le sauter"
+                                    )
+                                elif (
+                                    dotted in _CONDITIONAL_SKIP_DECORATORS
+                                    and isinstance(dec, ast.Call)
+                                    and dec.args
+                                    and isinstance(dec.args[0], ast.Constant)
+                                    and bool(dec.args[0].value) is True
+                                ):
+                                    violations.append(
+                                        f"{rel}:{dec.lineno} @{dotted}(True, ...) inconditionnel interdit"
+                                    )
+                        elif isinstance(node, ast.Call) and _attr_dotted_name(node.func) in {
+                            "pytest.skip",
+                            "pytest.xfail",
+                        }:
+                            violations.append(
+                                f"{rel}:{node.lineno} {_attr_dotted_name(node.func)}() interdit — corriger le test"
+                            )
+        self.assertEqual(violations, [], "\n".join(violations))
 
 
 if __name__ == "__main__":

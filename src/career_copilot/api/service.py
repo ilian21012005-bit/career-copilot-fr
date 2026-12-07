@@ -98,6 +98,7 @@ class CareerApiService:
         db_name: str | None = None,
         daily_runner: Callable[[int, bool], dict[str, Any] | None] | None = None,
         run_timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
+        on_run_timeout: Callable[[], None] | None = None,
     ) -> None:
         self.data_dir = Path(data_dir)
         self.db_path = resolve_db_path(self.data_dir, db_name=db_name)
@@ -107,6 +108,7 @@ class CareerApiService:
         self.handle = DatabaseHandle.for_path(self.db_path, data_dir=self.data_dir)
         self._daily_runner = daily_runner
         self._run_timeout_seconds = float(run_timeout_seconds)
+        self._on_run_timeout = on_run_timeout
         self._workers_lock = threading.Lock()
         self._active_workers: set[threading.Thread] = set()
         self._started_monotonic = time.monotonic()
@@ -184,7 +186,7 @@ class CareerApiService:
         offers_active = sum(
             by_status.get(st, 0) for st in ("new", "shortlist", "prepared", "to_finish")
         )
-        last_state = read_last_run_state(self.data_dir)
+        last_state = read_last_run_state(self.data_dir, handle=self.handle)
         raw_last = last_state.get("last_summary")
         last_summary = (
             StatusLastSummary(
@@ -285,22 +287,25 @@ class CareerApiService:
         return row_to_offer_detail(row, has_kit=kit is not None)
 
     def update_offer_status(self, offer_id: str, payload: OfferStatusUpdate) -> OfferDetail | None:
-        updated = offers_store.set_status(self.handle, offer_id, payload.status, payload.note)
-        if not updated:
-            return None
-        if payload.status in ("applied", "replied", "interview") and not apps_store.has_application(
-            self.handle, offer_id
-        ):
-            row = offers_store.get(self.handle, offer_id)
-            if row is not None:
-                apps_store.add_application(
-                    self.handle,
-                    offer_id,
-                    str(row["company"] or ""),
-                    str(row["title"] or ""),
-                    channel="candidature-manuelle",
-                    evidence=payload.note or "Statut mis à jour depuis la fiche offre",
+        from career_copilot.store import submissions as submissions_store
+
+        ok, reason = submissions_store.transition_offer_status(
+            self.handle, offer_id, payload.status, payload.note
+        )
+        if not ok:
+            if reason == "not_found":
+                return None
+            if reason == "submission_locked":
+                raise ApiServiceError(
+                    409,
+                    "Envoi en cours ou incertain : réconcilie d'abord cette offre.",
+                    code="submission_locked",
                 )
+            raise ApiServiceError(
+                409,
+                "Une candidature est active sur cette offre : annule-la d'abord.",
+                code="application_active",
+            )
         return self.get_offer(offer_id)
 
     def get_offer_letter(self, offer_id: str) -> OfferLetterResponse:
@@ -414,6 +419,7 @@ class CareerApiService:
             timeout_seconds=self._run_timeout_seconds,
             register_worker=self._register_worker,
             unregister_worker=self._unregister_worker,
+            on_timeout=self._on_run_timeout,
         )
 
     def get_interview_prep(self, offer_id: str) -> InterviewPrepBrief | None:

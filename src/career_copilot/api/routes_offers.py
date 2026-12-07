@@ -157,7 +157,15 @@ def _register_offer_and_kit_routes(
         tags=["offers"],
     )
     def update_offer_status(offer_id: str, payload: OfferStatusUpdate) -> OfferDetail:
-        updated = service.update_offer_status(offer_id, payload)
+        try:
+            updated = service.update_offer_status(offer_id, payload)
+        except ApiServiceError as exc:
+            raise raise_http_error(
+                http_exception_cls,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+            ) from exc
         if updated is None:
             raise raise_http_error(
                 http_exception_cls,

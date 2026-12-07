@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import concurrent.futures
+import json
 import logging
 import sqlite3
 import subprocess
@@ -10,6 +11,7 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any, Literal, cast
 
 from career_copilot.api.schemas_ops import (
@@ -19,6 +21,7 @@ from career_copilot.api.schemas_ops import (
     RunStatus,
     RunSummary,
 )
+from career_copilot.paths import last_run_state_path
 from career_copilot.store.connection import DatabaseHandle, now_iso
 
 DEFAULT_RUN_TIMEOUT_SECONDS = 900.0
@@ -42,9 +45,11 @@ def _normalize_timeout(timeout_seconds: float | None) -> float:
 
 
 def _row_to_run_summary(row: sqlite3.Row) -> RunSummary:
+    raw_kind = str(row["kind"] or "daily")
+    kind: Literal["daily", "sync"] = "sync" if raw_kind == "sync" else "daily"
     return RunSummary(
         id=int(row["id"]),
-        kind=cast(Literal["daily"], str(row["kind"])),
+        kind=kind,
         status=cast(RunStatus, str(row["status"])),
         started_at=str(row["started_at"]),
         duration_seconds=(
@@ -56,10 +61,12 @@ def _row_to_run_summary(row: sqlite3.Row) -> RunSummary:
 
 def _row_to_run_detail(row: sqlite3.Row) -> RunDetailResponse:
     run_id = int(row["id"])
+    raw_kind = str(row["kind"] or "daily")
+    kind: Literal["daily", "sync"] = "sync" if raw_kind == "sync" else "daily"
     return RunDetailResponse(
         id=run_id,
         run_id=run_id,
-        kind=cast(Literal["daily"], str(row["kind"])),
+        kind=kind,
         status=cast(RunStatus, str(row["status"])),
         started_at=str(row["started_at"]),
         finished_at=str(row["finished_at"]) if row["finished_at"] is not None else None,
@@ -70,6 +77,58 @@ def _row_to_run_detail(row: sqlite3.Row) -> RunDetailResponse:
         error_code=str(row["error_code"] or ""),
         synced_messages=int(row["synced_messages"] or 0),
     )
+
+
+def _parse_iso_aware(raw: str | None) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+    return dt
+
+
+def _is_newer_iso(candidate: str, current: str | None) -> bool:
+    if not current:
+        return True
+    dt_cand = _parse_iso_aware(candidate)
+    dt_curr = _parse_iso_aware(current)
+    if dt_cand is not None and dt_curr is not None:
+        return dt_cand > dt_curr
+    return candidate > current
+
+
+def read_last_run_state(data_dir: Path, *, handle: DatabaseHandle | None = None) -> dict[str, Any]:
+    """Read `last-run.json` merged with SQLite `runs` as single freshness source of truth."""
+    state: dict[str, Any] = {}
+    path = last_run_state_path(data_dir)
+    if not path.is_symlink() and path.is_file():
+        try:
+            parsed = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(parsed, dict):
+                state = dict(parsed)
+        except (OSError, ValueError):
+            state = {}
+    if handle is not None and handle.db_path.is_file() and not handle.db_path.is_symlink():
+        try:
+            with handle.db() as conn:
+                row = conn.execute(
+                    "SELECT COALESCE(finished_at, started_at) AS ts FROM runs "
+                    "WHERE kind = 'daily' AND status IN ('succeeded', 'success') "
+                    "ORDER BY id DESC LIMIT 1"
+                ).fetchone()
+        except (OSError, sqlite3.Error):
+            row = None
+        if row is not None and row["ts"]:
+            db_ts = str(row["ts"])
+            if _is_newer_iso(db_ts, str(state.get("last_run_at") or "")):
+                state["last_run_at"] = db_ts
+            if _is_newer_iso(db_ts, str(state.get("last_auto_success_at") or "")):
+                state["last_auto_success_at"] = db_ts
+    return state
 
 
 class SubprocessTracker:
@@ -125,21 +184,25 @@ def reap_orphaned_runs_on_startup(handle: DatabaseHandle) -> int:
         return 0
 
 
-def _reap_stale_running(
+def reap_stale_running(
     conn: sqlite3.Connection,
     *,
-    kind: Literal["daily", "sync"],
-    stale_after_seconds: float,
-) -> None:
+    kind: Literal["daily", "sync"] | None = "daily",
+    stale_after_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
+) -> int:
     """Transition orphaned `running` rows older than the timeout window to `timed_out`."""
-    rows = conn.execute(
-        "SELECT id, started_at FROM runs WHERE kind = ? AND status = 'running'",
-        (kind,),
-    ).fetchall()
+    if kind is None:
+        rows = conn.execute("SELECT id, started_at FROM runs WHERE status = 'running'").fetchall()
+    else:
+        rows = conn.execute(
+            "SELECT id, started_at FROM runs WHERE kind = ? AND status = 'running'",
+            (kind,),
+        ).fetchall()
     if not rows:
-        return
+        return 0
     now = datetime.now().astimezone()
     grace = timedelta(seconds=max(1.0, stale_after_seconds + 5.0))
+    reaped = 0
     for row in rows:
         try:
             started = datetime.fromisoformat(str(row["started_at"]))
@@ -149,7 +212,7 @@ def _reap_stale_running(
             started = now - grace - timedelta(seconds=1)
         if now - started >= grace:
             duration = round(max(0.0, (now - started).total_seconds()), 3)
-            conn.execute(
+            cur = conn.execute(
                 "UPDATE runs SET status = 'timed_out', finished_at = ?, duration_seconds = ?, "
                 "summary = ?, error_code = 'run_stale_timeout' WHERE id = ? AND status = 'running'",
                 (
@@ -159,6 +222,11 @@ def _reap_stale_running(
                     int(row["id"]),
                 ),
             )
+            reaped += int(cur.rowcount or 0)
+    return reaped
+
+
+_reap_stale_running = reap_stale_running
 
 
 def _finalize_run(
@@ -215,6 +283,7 @@ def _run_daily_worker(
     runner: Callable[[int, bool], dict[str, Any] | None],
     timeout_seconds: float,
     on_done: Callable[[threading.Thread], None] | None = None,
+    on_timeout: Callable[[], None] | None = None,
 ) -> None:
     t0 = time.monotonic()
     final_status: RunStatus = "failed"
@@ -233,14 +302,29 @@ def _run_daily_worker(
             final_status = "timed_out"
             final_error_code = "daily_run_timed_out"
             final_summary = f"Cycle quotidien expiré après {timeout_seconds:g}s"
+            if on_timeout is not None:
+                try:
+                    on_timeout()
+                except (OSError, RuntimeError):
+                    LOGGER.warning("on_timeout cleanup failed for run %s", run_id)
         else:
             if exc is not None:
                 if not isinstance(exc, Exception):
                     raise exc
-                LOGGER.warning("Daily run %s failed (%s)", run_id, type(exc).__name__)
-                final_status = "failed"
-                final_error_code = "daily_run_failed"
-                final_summary = str(exc) or type(exc).__name__
+                if isinstance(exc, TimeoutError):
+                    final_status = "timed_out"
+                    final_error_code = "daily_run_timed_out"
+                    final_summary = str(exc) or f"Cycle quotidien expiré après {timeout_seconds:g}s"
+                    if on_timeout is not None:
+                        try:
+                            on_timeout()
+                        except (OSError, RuntimeError):
+                            LOGGER.warning("on_timeout cleanup failed for run %s", run_id)
+                else:
+                    LOGGER.warning("Daily run %s failed (%s)", run_id, type(exc).__name__)
+                    final_status = "failed"
+                    final_error_code = "daily_run_failed"
+                    final_summary = str(exc) or type(exc).__name__
             else:
                 res = future.result(timeout=0)
                 final_status = "succeeded"
@@ -274,6 +358,7 @@ def trigger_daily_run(
     timeout_seconds: float = DEFAULT_RUN_TIMEOUT_SECONDS,
     register_worker: Callable[[threading.Thread], None] | None = None,
     unregister_worker: Callable[[threading.Thread], None] | None = None,
+    on_timeout: Callable[[], None] | None = None,
 ) -> DailyRunTriggerResponse:
     """Start an async bounded daily run (503 if unconfigured, 409 if active)."""
     if runner is None:
@@ -312,6 +397,7 @@ def trigger_daily_run(
             "runner": runner,
             "timeout_seconds": bounded_timeout,
             "on_done": unregister_worker,
+            "on_timeout": on_timeout,
         },
         name=f"career-daily-run-{run_id}",
         daemon=True,

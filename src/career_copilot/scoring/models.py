@@ -9,6 +9,7 @@ from career_copilot.profile import CandidateProfileConfig, get_profile
 from career_copilot.profile.presets_access import get_presets_module
 from career_copilot.scoring.job_filters import matches_job_title
 from career_copilot.scoring.text import fold, has, shorten
+from career_copilot.scoring.tracks import ALTERNANCE_TOKENS, is_alternance_text
 
 MAX_POINTS: dict[str, int] = {
     "contrat": 25,
@@ -30,14 +31,7 @@ BAC3_ACCEPTED: tuple[str, ...] = (
 
 LEVEL_MARKERS: tuple[str, ...] = ("bac+", "bac +", "master", "école", "ecole", "doctorat")
 
-ALTERNANCE_MARKERS: tuple[str, ...] = (
-    "alternance",
-    "apprentissage",
-    "contrat pro",
-    "professionnalisation",
-    "alternant",
-    "apprenti",
-)
+ALTERNANCE_MARKERS: tuple[str, ...] = ALTERNANCE_TOKENS
 
 LEVEL_PENALTIES: tuple[tuple[str, int, str], ...] = (
     ("bac+5", 35, "Bac+5 demandé"),
@@ -147,8 +141,7 @@ class Score:
 
 
 def has_alternance_marker(text: str) -> bool:
-    folded = fold(text)
-    return any(marker in folded for marker in ALTERNANCE_MARKERS)
+    return is_alternance_text(text)
 
 
 def offer_blob(offer: Any) -> str:

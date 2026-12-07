@@ -2,9 +2,21 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 from career_copilot.store import applications as apps_mod
 from career_copilot.store import offers as offers_mod
-from career_copilot.store.connection import DatabaseHandle, is_manual_channel
+from career_copilot.store.connection import STATUSES, DatabaseHandle, is_manual_channel
+
+_POST_APPLICATION_STATUSES: frozenset[str] = frozenset(
+    {"applied", "replied", "interview", "rejected"}
+)
+_UNCERTAIN_SUBMISSION_STATUSES: frozenset[str] = frozenset(
+    {"submission_pending", "submission_unknown"}
+)
+_DECLARABLE_OFFER_STATUSES: frozenset[str] = frozenset(
+    {"new", "shortlist", "prepared", "to_finish", "applied", "replied", "interview"}
+)
 
 
 def declare_manual_application(
@@ -21,27 +33,19 @@ def declare_manual_application(
     with handle.db() as conn:
         conn.execute("BEGIN IMMEDIATE")
         offer = offers_mod.get(handle, offer_id, conn=conn)
-        if offer is None or offer["status"] not in (
-            "new",
-            "shortlist",
-            "prepared",
-            "applied",
-            "replied",
-            "interview",
-        ):
+        if offer is None or offer["status"] not in _DECLARABLE_OFFER_STATUSES:
             return False
         if conn.execute(
             "SELECT 1 FROM email_submission_claims WHERE offer_id = ?", (offer_id,)
         ).fetchone():
             return False
-        has_active_app = (
-            conn.execute(
-                "SELECT 1 FROM applications WHERE offer_id = ? AND status != 'withdrawn' LIMIT 1",
-                (offer_id,),
-            ).fetchone()
-            is not None
-        )
-        if not has_active_app and apps_mod.add_application(
+        active_rows = conn.execute(
+            "SELECT status FROM applications WHERE offer_id = ? AND status != 'withdrawn'",
+            (offer_id,),
+        ).fetchall()
+        has_sent_app = any(str(r["status"] or "") == "sent" for r in active_rows)
+        has_to_finish = any(str(r["status"] or "") == "to_finish" for r in active_rows)
+        if not active_rows and apps_mod.add_application(
             handle,
             offer_id,
             offer["company"],
@@ -51,7 +55,21 @@ def declare_manual_application(
             applied_at=applied_at,
             conn=conn,
         ):
-            if offer["status"] in ("new", "shortlist", "prepared"):
+            if offer["status"] in ("new", "shortlist", "prepared", "to_finish"):
+                offers_mod.set_status(handle, offer_id, "applied", note, conn=conn)
+            return True
+        if has_to_finish and not has_sent_app:
+            apps_mod.add_application(
+                handle,
+                offer_id,
+                offer["company"],
+                offer["title"],
+                channel,
+                note,
+                applied_at=applied_at,
+                conn=conn,
+            )
+            if offer["status"] in ("new", "shortlist", "prepared", "to_finish"):
                 offers_mod.set_status(handle, offer_id, "applied", note, conn=conn)
             return True
         if not allow_existing:
@@ -87,13 +105,20 @@ def release_uncertain_submission(
             "SELECT 1 FROM email_submission_claims WHERE offer_id = ?", (offer_id,)
         ).fetchone():
             return False
-        return offers_mod.set_status(
+        updated = offers_mod.set_status(
             handle,
             offer_id,
             status,
             f"Absence d’envoi vérifiée manuellement. {note}".strip(),
             conn=conn,
         )
+        if updated:
+            conn.execute(
+                "UPDATE plan SET status = 'planned' WHERE offer_id = ? "
+                "AND status IN ('submission_pending', 'submission_unknown')",
+                (offer_id,),
+            )
+        return updated
 
 
 def withdraw_manual_application(handle: DatabaseHandle, offer_id: str) -> bool:
@@ -124,13 +149,105 @@ def withdraw_manual_application(handle: DatabaseHandle, offer_id: str) -> bool:
             "UPDATE applications SET status = 'withdrawn' WHERE offer_id = ? AND status = 'sent'",
             (offer_id,),
         )
-        return offers_mod.set_status(
+        updated = offers_mod.set_status(
             handle,
             offer_id,
             "prepared" if prepared else "new",
             "Déclaration annulée par l’utilisateur",
             conn=conn,
         )
+        if updated:
+            conn.execute(
+                "UPDATE plan SET status = 'planned' WHERE offer_id = ? AND status = 'applied'",
+                (offer_id,),
+            )
+        return updated
+
+
+def _sync_plan_for_status(conn: sqlite3.Connection, offer_id: str, status: str) -> None:
+    if status in _POST_APPLICATION_STATUSES:
+        conn.execute(
+            "UPDATE plan SET status = 'applied' WHERE offer_id = ? "
+            "AND status IN ('planned', 'submission_pending', 'submission_unknown')",
+            (offer_id,),
+        )
+    elif status == "ignored":
+        conn.execute(
+            "UPDATE plan SET status = 'skipped' WHERE offer_id = ? AND status = 'planned'",
+            (offer_id,),
+        )
+    elif status in ("new", "shortlist", "prepared"):
+        conn.execute(
+            "UPDATE plan SET status = 'planned' WHERE offer_id = ? AND status = 'skipped'",
+            (offer_id,),
+        )
+
+
+def transition_offer_status(
+    handle: DatabaseHandle,
+    offer_id: str,
+    status: str,
+    note: str = "",
+) -> tuple[bool, str]:
+    """Atomically transition offer status while enforcing application & submission invariants."""
+    if status not in STATUSES:
+        raise ValueError(f"statut inconnu : {status}")
+    with handle.db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        offer = offers_mod.get(handle, offer_id, conn=conn)
+        if offer is None:
+            return False, "not_found"
+        current_status = str(offer["status"] or "")
+        if current_status in _UNCERTAIN_SUBMISSION_STATUSES and status != current_status:
+            return False, "submission_locked"
+        has_sent_app = (
+            conn.execute(
+                "SELECT 1 FROM applications WHERE offer_id = ? AND status = 'sent' LIMIT 1",
+                (offer_id,),
+            ).fetchone()
+            is not None
+        )
+        if has_sent_app and status not in _POST_APPLICATION_STATUSES:
+            return False, "application_active"
+        has_claim = (
+            conn.execute(
+                "SELECT 1 FROM email_submission_claims WHERE offer_id = ?", (offer_id,)
+            ).fetchone()
+            is not None
+        )
+        if has_claim and not has_sent_app and status in ("applied", "replied", "interview"):
+            return False, "submission_locked"
+        if status in ("applied", "replied", "interview") and not has_sent_app:
+            apps_mod.add_application(
+                handle,
+                offer_id,
+                str(offer["company"] or ""),
+                str(offer["title"] or ""),
+                channel="candidature-manuelle",
+                evidence=note or "Statut mis à jour depuis la fiche offre",
+                mark_offer=False,
+                conn=conn,
+            )
+            conn.execute(
+                "UPDATE applications SET status = 'sent', channel = 'candidature-manuelle' "
+                "WHERE offer_id = ? AND status = 'to_finish'",
+                (offer_id,),
+            )
+        elif status == "rejected" and not has_sent_app:
+            conn.execute(
+                "UPDATE applications SET status = 'sent', channel = 'candidature-manuelle' "
+                "WHERE offer_id = ? AND status = 'to_finish'",
+                (offer_id,),
+            )
+        elif status in ("new", "shortlist", "prepared", "ignored"):
+            conn.execute(
+                "UPDATE applications SET status = 'withdrawn' "
+                "WHERE offer_id = ? AND status = 'to_finish'",
+                (offer_id,),
+            )
+        offers_mod.set_status(handle, offer_id, status, note, conn=conn)
+        _sync_plan_for_status(conn, offer_id, status)
+        return True, ""
 
 
 def has_unreconciled_submissions(handle: DatabaseHandle) -> bool:

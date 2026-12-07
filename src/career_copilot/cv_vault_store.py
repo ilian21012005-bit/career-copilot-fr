@@ -13,7 +13,14 @@ from career_copilot.fs_privacy import (
     write_private_bytes,
     write_private_text,
 )
-from career_copilot.letters.text_utils import fold, is_alternance_text
+from career_copilot.letters.text_utils import fold
+from career_copilot.scoring.job_filters import matches_job_title
+from career_copilot.scoring.tracks import (
+    has_job_contract_keyword,
+    is_alternance_text,
+    is_explicit_job_contract,
+    is_stage_text,
+)
 
 CV_CATEGORIES: tuple[str, ...] = ("stage", "alternance", "job")
 CV_CATEGORY_LABELS: dict[str, str] = {
@@ -86,27 +93,30 @@ def safe_download_name(raw_name: str, category: str) -> str:
     cleaned = _SAFE_FILENAME_RE.sub("-", stem).strip(".-")
     if not cleaned:
         return f"CV-{category}.pdf"
-    if not cleaned.lower().endswith(".pdf"):
-        cleaned = f"{cleaned}.pdf"
-    return cleaned[:90]
+    if cleaned.lower().endswith(".pdf"):
+        cleaned = cleaned[:-4].strip(".-")
+    if not cleaned:
+        return f"CV-{category}.pdf"
+    return f"{cleaned[:86]}.pdf"
 
 
 def resolve_offer_cv_category(offer: Any) -> str:
     """Detect the matching CV category (`stage`, `alternance`, or `job`) for an offer."""
-    contract_f = fold(str(getattr(offer, "contract", "") or ""))
-    title_f = fold(str(getattr(offer, "title", "") or ""))
-    mode_f = fold(str(getattr(offer, "apply_mode", "") or ""))
-    if is_alternance_text(f"{contract_f} {title_f}"):
+    contract_raw = str(getattr(offer, "contract", "") or "")
+    title_raw = str(getattr(offer, "title", "") or "")
+    mode_raw = str(getattr(offer, "apply_mode", "") or "")
+    if is_explicit_job_contract(contract_raw, apply_mode=mode_raw):
+        return "job"
+    combined = f"{contract_raw} {title_raw}"
+    if is_alternance_text(combined):
         return "alternance"
-    contract_norm = contract_f.replace(" ", "_")
+    if is_stage_text(combined):
+        return "stage"
+    title_f = fold(title_raw)
     if (
-        (
-            contract_norm in _JOB_CONTRACT_MARKERS
-            or "job etudiant" in title_f
-            or mode_f.endswith("_job")
-        )
-        and "stage" not in title_f
-        and "stagiaire" not in title_f
+        has_job_contract_keyword(contract_raw)
+        or "job etudiant" in title_f
+        or matches_job_title(title_raw)
     ):
         return "job"
     return "stage"

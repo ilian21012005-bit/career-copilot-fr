@@ -19,6 +19,7 @@ from career_copilot.letters.pdf_render import render_letter_preview_png
 from career_copilot.letters.storage import LetterDeps, compose
 from career_copilot.letters.text_utils import is_alternance_text, short_title
 from career_copilot.profile import load_profile
+from career_copilot.scoring.tracks import is_explicit_job_contract, is_stage_text
 from career_copilot.store import DatabaseHandle
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
@@ -38,12 +39,18 @@ def _draft_letter_in_memory(cfg: Any, offer: Any) -> tuple[str, str]:
         name_override=lambda: "",
         sender_name=lambda: "",
     )
-    contract_low = str(getattr(offer, "contract", "") or "").lower()
-    stage = (
-        ("job" not in contract_low and cfg.preset_id != "student_job_only")
-        or "stage" in contract_low
-        or is_alternance_text(str(getattr(offer, "title", "") or ""))
-    )
+    contract_raw = str(getattr(offer, "contract", "") or "")
+    title_raw = str(getattr(offer, "title", "") or "")
+    combined = f"{contract_raw} {title_raw}"
+    if is_alternance_text(combined):
+        resolved_campaign = "alternance"
+    elif is_explicit_job_contract(contract_raw):
+        resolved_campaign = "job"
+    elif is_stage_text(combined) or cfg.preset_id != "student_job_only":
+        resolved_campaign = "stage"
+    else:
+        resolved_campaign = "job"
+    stage = resolved_campaign != "job"
     source = "\n".join(
         p
         for p in (
@@ -60,12 +67,13 @@ def _draft_letter_in_memory(cfg: Any, offer: Any) -> tuple[str, str]:
     ][:3]
     subject, letter_text, _note = compose(
         deps,
-        title=str(getattr(offer, "title", "") or "Poste"),
+        title=title_raw or "Poste",
         company=str(getattr(offer, "company", "") or "Entreprise"),
         city=str(getattr(offer, "city", "") or ""),
         stage=stage,
         source=source,
         mission_items=missions,
+        campaign=resolved_campaign,
     )
     return subject, letter_text
 

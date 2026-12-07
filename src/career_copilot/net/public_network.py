@@ -35,16 +35,27 @@ def target(url: str) -> tuple[str, str, int, str]:
     """Validate and decompose an outbound public HTTP/HTTPS URL."""
     if not isinstance(url, str) or any(ord(c) <= 32 or ord(c) == 127 for c in url):
         raise NetworkPolicyError("URL invalide")
-    parsed = urlsplit(url)
+    try:
+        parsed = urlsplit(url)
+        raw_host = parsed.hostname
+        raw_port = parsed.port
+    except ValueError as exc:
+        raise NetworkPolicyError("URL invalide") from exc
     if (
         parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
+        or not raw_host
         or parsed.username is not None
         or parsed.password is not None
     ):
         raise NetworkPolicyError("URL HTTP publique requise")
-    host = parsed.hostname.rstrip(".").encode("idna").decode("ascii")
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    stripped_host = raw_host.rstrip(".")
+    if not stripped_host:
+        raise NetworkPolicyError("Hôte invalide")
+    try:
+        host = stripped_host.encode("idna").decode("ascii")
+    except UnicodeError as exc:
+        raise NetworkPolicyError("Nom d'hôte IDNA invalide") from exc
+    port = raw_port or (443 if parsed.scheme == "https" else 80)
     if (
         port not in {80, 443}
         or "%" in host

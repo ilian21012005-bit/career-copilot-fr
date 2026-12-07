@@ -327,3 +327,22 @@ def normalize_city_label(
         return (str(hit["name"]) if use_hit_name else raw), resolved_dept
     cleaned = _REGION_CODE_SUFFIX_RE.sub("", raw).strip()
     return cleaned or raw, dept
+
+
+_AMBIGUOUS_LOCATIONS: frozenset[str] = frozenset(
+    {
+        "france",
+        "remote",
+        "teletravail",
+        "hybrid",
+        "hybride",
+        "ile-de-france",
+        "ile de france",
+    }
+)
+
+
+def is_ambiguous_location(loc: str) -> bool:
+    """Return True when `loc` is blank or a non-city generic label (France, Remote, Hybride, IDF)."""
+    folded = _fold_geo(loc)
+    return not folded or folded in _AMBIGUOUS_LOCATIONS

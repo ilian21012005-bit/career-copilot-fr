@@ -9,6 +9,14 @@ import re
 import unicodedata
 from typing import Any
 
+from career_copilot.scoring.tracks import (
+    ALTERNANCE_TOKENS,
+    is_stage_text,
+)
+from career_copilot.scoring.tracks import (
+    is_alternance_text as _canonical_is_alternance_text,
+)
+
 NOISE: tuple[str, ...] = (
     "creer une alerte",
     "non merci",
@@ -25,14 +33,7 @@ NOISE: tuple[str, ...] = (
     "laissez-nous votre adresse",
 )
 
-ALTERNANCE_MARKERS: tuple[str, ...] = (
-    "alternance",
-    "apprentissage",
-    "professionnalisation",
-    "contrat pro",
-    "alternant",
-    "apprenti",
-)
+ALTERNANCE_MARKERS: tuple[str, ...] = ALTERNANCE_TOKENS
 
 FACT_STOPWORDS: frozenset[str] = frozenset(
     {
@@ -101,8 +102,7 @@ def url_key(url: str) -> str:
 
 
 def is_alternance_text(text: str) -> bool:
-    folded = fold(text)
-    return any(marker in folded for marker in ALTERNANCE_MARKERS)
+    return _canonical_is_alternance_text(text)
 
 
 def sanitize_untrusted_text(text: object) -> str:
@@ -184,12 +184,14 @@ def is_stage(target: dict[str, Any], title: str) -> bool:
         return True
     if target.get("campaign") == "job":
         return False
-    kind = fold(str(target.get("type") or ""))
-    if is_alternance_text(kind) or ("stage" in kind and "job" not in kind):
+    kind = fold(str(target.get("type") or target.get("contract") or ""))
+    if is_alternance_text(kind):
         return True
     if "job" in kind:
         return False
-    return "stage" in title.lower() or is_alternance_text(title)
+    if is_stage_text(kind):
+        return True
+    return is_stage_text(title) or is_alternance_text(title)
 
 
 _PRETTY_SKILL_MAP: dict[str, str] = {

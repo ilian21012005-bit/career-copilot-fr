@@ -82,8 +82,9 @@ def cleanup_stale_planned(
     def _apply(conn: sqlite3.Connection) -> int:
         cur1 = conn.execute(
             "UPDATE plan SET status = 'applied' "
-            "WHERE status = 'planned' AND offer_id IN ("
-            "SELECT id FROM offers WHERE status = 'applied'"
+            "WHERE status IN ('planned', 'submission_pending', 'submission_unknown') "
+            "AND offer_id IN ("
+            "SELECT id FROM offers WHERE status IN ('applied', 'replied', 'interview', 'rejected')"
             ")"
         )
         cur2 = conn.execute(

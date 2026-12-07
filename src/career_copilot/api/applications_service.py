@@ -61,8 +61,10 @@ def _latest_application_for(
 ) -> ApplicationSummary | None:
     with handle.db() as conn:
         top = conn.execute(
-            "SELECT * FROM applications WHERE offer_id = ? AND status != 'withdrawn' "
-            "ORDER BY id DESC LIMIT 1",
+            "SELECT a.*, COALESCE(o.url, '') AS url, COALESCE(o.status, '') AS offer_status "
+            "FROM applications a LEFT JOIN offers o ON o.id = a.offer_id "
+            "WHERE a.offer_id = ? AND a.status != 'withdrawn' "
+            "ORDER BY a.id DESC LIMIT 1",
             (offer_id,),
         ).fetchone()
     if top is None:
@@ -86,6 +88,11 @@ def list_applications(
         if status in ("replied", "interview", "rejected"):
             where += " AND a.status = 'sent' AND o.status = ?"
             params.append(status)
+        elif status == "sent":
+            where += (
+                " AND a.status = 'sent' "
+                "AND COALESCE(o.status, '') NOT IN ('replied', 'interview', 'rejected')"
+            )
         else:
             where += " AND a.status = ?"
             params.append(status)
@@ -165,7 +172,7 @@ def declare_manual_application(
     offer_id = str(row["id"])
     channel = sanitize_manual_channel(payload.channel)
     existing = _latest_application_for(handle, offer_id, row)
-    if existing is not None:
+    if existing is not None and existing.status != "to_finish":
         return False, ManualApplicationResponse(
             changed=False,
             reason="already_recorded",

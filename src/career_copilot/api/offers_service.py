@@ -21,20 +21,12 @@ from career_copilot.api.schemas import (
     OfferSummary,
 )
 from career_copilot.cv_vault import resolve_cv_for_offer
+from career_copilot.scoring.tracks import classify_offer_track as _canonical_classify_offer_track
 from career_copilot.store import DatabaseHandle
 from career_copilot.store import kits as kits_store
 from career_copilot.store import offers as offers_store
 
 _URL_RE = re.compile(r"https?://[^\s<>'\"()]+", re.IGNORECASE)
-_ALTERNANCE_TOKENS = (
-    "alternance",
-    "alternant",
-    "apprentissage",
-    "apprenti",
-    "professionnalisation",
-    "contrat pro",
-)
-_INTERN_RE = re.compile(r"\bintern(?:ship)?\b", re.IGNORECASE)
 _SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -58,13 +50,7 @@ def row_value(row: Any, key: str, default: Any = None) -> Any:
 
 
 def classify_offer_track(contract: str, title: str) -> tuple[bool, bool]:
-    blob = f"{contract} {title}".lower()
-    if any(tok in blob for tok in _ALTERNANCE_TOKENS):
-        return False, True
-    if "job" in contract.lower():
-        return False, False
-    is_stage = "stage" in blob or "stagiaire" in blob or bool(_INTERN_RE.search(blob))
-    return is_stage, False
+    return _canonical_classify_offer_track(contract, title)
 
 
 def extract_ats_url(partner_url: str | None, notes: str) -> str | None:

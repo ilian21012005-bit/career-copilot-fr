@@ -84,8 +84,12 @@ def export_rgpd_archive(
 def _ensure_no_active_run(handle: DatabaseHandle) -> None:
     if not handle.db_path.is_file() or handle.db_path.is_symlink():
         return
+    from career_copilot.api.runs_service import DEFAULT_RUN_TIMEOUT_SECONDS, reap_stale_running
+
     try:
         with handle.db() as conn:
+            conn.execute("BEGIN IMMEDIATE")
+            reap_stale_running(conn, kind=None, stale_after_seconds=DEFAULT_RUN_TIMEOUT_SECONDS)
             active = conn.execute("SELECT id FROM runs WHERE status = 'running' LIMIT 1").fetchone()
     except (OSError, sqlite3.Error):
         return

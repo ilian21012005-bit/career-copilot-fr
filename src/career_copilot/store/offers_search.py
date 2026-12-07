@@ -6,17 +6,14 @@ import re
 import sqlite3
 from typing import Any
 
+from career_copilot.scoring.tracks import resolve_offer_track
 from career_copilot.store.connection import DatabaseHandle
 
-_ALTERNANCE_TOKENS: tuple[str, ...] = (
-    "alternance",
-    "alternant",
-    "apprentissage",
-    "apprenti",
-    "professionnalisation",
-    "contrat pro",
-)
 _SIMPLE_WORD_RE = re.compile(r"^\w+$")
+
+
+def _sql_offer_track(contract: str | None, title: str | None) -> str:
+    return resolve_offer_track(str(contract or ""), str(title or ""))
 
 
 def _escape_like(value: str) -> str:
@@ -42,27 +39,9 @@ def _add_track_clause(clauses: list[str], params: list[Any], track: str | None) 
     if not track or track.lower() in ("all", ""):
         return
     wanted = track.lower()
-    blob = "LOWER(COALESCE(offers.contract, '') || ' ' || COALESCE(offers.title, ''))"
-    contract_low = "LOWER(COALESCE(offers.contract, ''))"
-    alt_cond = " OR ".join(f"{blob} LIKE ?" for _ in _ALTERNANCE_TOKENS)
-    alt_params = [f"%{tok}%" for tok in _ALTERNANCE_TOKENS]
-    if wanted == "alternance":
-        clauses.append(f"({alt_cond})")
-        params.extend(alt_params)
-    elif wanted == "stage":
-        clauses.append(
-            f"NOT ({alt_cond}) AND {contract_low} NOT LIKE '%job%' "
-            f"AND ({blob} LIKE '%stage%' OR {blob} LIKE '%stagiaire%' "
-            f"OR {blob} LIKE '%internship%' OR (' ' || {blob} || ' ') LIKE '% intern %')"
-        )
-        params.extend(alt_params)
-    elif wanted == "job":
-        clauses.append(
-            f"NOT ({alt_cond}) AND ({contract_low} LIKE '%job%' "
-            f"OR ({blob} NOT LIKE '%stage%' AND {blob} NOT LIKE '%stagiaire%' "
-            f"AND {blob} NOT LIKE '%internship%' AND (' ' || {blob} || ' ') NOT LIKE '% intern %'))"
-        )
-        params.extend(alt_params)
+    if wanted in ("alternance", "stage", "job"):
+        clauses.append("offer_track(COALESCE(offers.contract, ''), COALESCE(offers.title, '')) = ?")
+        params.append(wanted)
 
 
 def _build_offer_filters(
@@ -212,6 +191,7 @@ def search_offers(
         return rows, total
 
     with handle.db() as conn:
+        conn.create_function("offer_track", 2, _sql_offer_track, deterministic=True)
         if fts_expr:
             fts_clauses = ["offers_fts MATCH ?", *clauses]
             fts_params: list[Any] = [fts_expr, *params]
