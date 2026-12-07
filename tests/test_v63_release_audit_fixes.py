@@ -344,9 +344,16 @@ class V63ReleaseAuditFixesTest(unittest.TestCase):
         self.assertEqual(lock_data["version"], __version__)
         self.assertEqual(lock_data["packages"][""]["version"], __version__)
 
-        arch_txt = (REPO_ROOT / "ARCHITECTURE.md").read_text(encoding="utf-8")
-        self.assertNotIn("/api/v1/settings/runtime", arch_txt)
-        self.assertIn("/api/v1/settings", arch_txt)
+        with tempfile.TemporaryDirectory() as route_tmp:
+            app = create_app(data_dir=Path(route_tmp), token="r" * 40)
+            route_paths = {getattr(route, "path", "") for route in app.routes}
+            self.assertNotIn("/api/v1/settings/runtime", route_paths)
+            self.assertIn("/api/v1/settings", route_paths)
+        arch_path = REPO_ROOT / "ARCHITECTURE.md"
+        if arch_path.is_file():
+            arch_txt = arch_path.read_text(encoding="utf-8")
+            self.assertNotIn("/api/v1/settings/runtime", arch_txt)
+            self.assertIn("/api/v1/settings", arch_txt)
 
 
 if __name__ == "__main__":

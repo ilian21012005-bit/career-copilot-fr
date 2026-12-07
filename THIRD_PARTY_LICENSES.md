@@ -35,9 +35,7 @@ Ce document recense les ressources embarquées et principales bibliothèques ope
 - **Uvicorn** — BSD-3-Clause
 - **Typst** (Python binding + compilateur Rust) — Apache-2.0
 - **pypdf** — BSD-3-Clause
-- **BeautifulSoup4** — MIT
 - **lxml** — BSD-3-Clause
-- **openpyxl** / **et-xmlfile** — MIT
 - **requests** — Apache-2.0
 - **urllib3** — MIT
 

@@ -4,9 +4,9 @@
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `5.5.x` | :white_check_mark: Yes | Active release branch (Coffre CV PDF, Pont LDM, Extension Co-pilot v2, France Travail v2, React 19, SQLite FTS5) |
-| `5.0.x – 5.4.x` | :warning: Security fixes only | Upgrade to `5.5.x` recommended |
-| `< 5.0` | :x: No | Legacy pre-5.x branches |
+| `6.0.x` | :white_check_mark: Yes | Active release branch (Onboarding 3 étapes, ROME 4.0, Coffre multi-CV, Pont LDM, Extension Co-pilot v2, React 19, SQLite FTS5) |
+| `5.5.x` | :warning: Security fixes only | Upgrade to `6.0.x` recommended |
+| `< 5.5` | :x: No | Legacy pre-5.5 branches |
 
 ## Reporting a Vulnerability
 

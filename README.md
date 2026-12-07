@@ -119,11 +119,8 @@ DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run python scripts/verify_oss_export.py
 
 ## Documentation
 
-- [ARCHITECTURE.md](ARCHITECTURE.md) — packages, schéma SQLite WAL/FTS5 et API FastAPI.
-- [RUNBOOK.md](RUNBOOK.md) — exploitation locale, migrations, Docker et sauvegardes.
 - [SECURITY.md](SECURITY.md) — garanties zero-PII, CSP stricte et signalement.
 - [CONTRIBUTING.md](CONTRIBUTING.md) & [CLA.md](CLA.md) — contribution et accord contributeur.
 - [NOTICE](NOTICE) & [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — licence **AGPL-3.0-or-later** et double licence commerciale.
 - [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v6.0.0`).
-- [docs/research/2026-12-04-mega-plan-last-dance.md](docs/research/2026-12-04-mega-plan-last-dance.md) — feuille de route v6.0.0 & perspectives SaaS/Mobile.
 - [extension/README.md](extension/README.md) — installation locale Chrome / Firefox de l'extension ATS.

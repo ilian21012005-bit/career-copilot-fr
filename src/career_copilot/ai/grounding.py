@@ -9,14 +9,14 @@ from career_copilot.ai.pseudonymize import find_leftover_placeholders
 from career_copilot.ai.skill_guard import find_unowned_skills
 
 BANNED_AI_CLICHES_FR: tuple[str, ...] = (
-    "c'est avec un vif intérêt",
+    "vif intérêt",
     "vivement intéressé",
     "votre offre a retenu toute mon attention",
     "fort d'une solide",
     "forte d'une solide",
     "force de proposition",
     "relever un défi stimulant",
-    "exposer de vive voix mes motivations",
+    "de vive voix",
     "en constante évolution",
     "leader dans son domaine",
     "par ailleurs, force est de constater",

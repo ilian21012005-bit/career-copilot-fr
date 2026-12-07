@@ -40,7 +40,7 @@ jobs:
           uv run ruff format --check src tests scripts
 
       - name: Type check (ty)
-        run: uv run ty check src
+        run: uv run ty check src scripts
 
       - name: Unit tests (pytest)
         env:

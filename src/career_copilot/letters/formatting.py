@@ -127,29 +127,46 @@ def campaign_of_target(target: dict[str, Any], title: str) -> str:
 
 
 _SUBJECT_PREFIX_RE = re.compile(
-    r"^(?:stage|alternance|apprentissage|job\s+[ée]tudiant|emploi\s+[ée]tudiant)\s*(?:[-–—:]\s*|\s+)",
+    r"^(?:stage|alternance|apprentissage|job\s+[ée]tudiant|emploi\s+[ée]tudiant)"
+    r"(?:\s*[-–—:]\s*|\s+(?!(?:de|d['’]|du|des|en|sur|au|aux)\b))",
     re.IGNORECASE,
 )
 _HF_STRIP_RE = re.compile(
-    r"\s*(?:\(\s*[hf]\s*/\s*[hf]\s*\)|\b[hf]\s*/\s*[hf]\b)",
+    r"\s*(?:[\(\[]\s*(?:(?:[hfm]\s*/\s*[hfm](?:\s*/\s*(?:x|nb))?)|all\s+genders?)\s*[\)\]]|"
+    r"\b[hfm]\s*/\s*[hfm](?:\s*/\s*(?:x|nb))?\b)",
     re.IGNORECASE,
 )
+_INJECTED_HEADER_RE = re.compile(r"\b(?:bcc|cc|to|from|subject)\s*:.*$", re.IGNORECASE)
+_INLINE_EMAIL_RE = re.compile(r"[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}", re.IGNORECASE)
+_CTRL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+")
+
+
+def _sanitize_subject_segment(raw: str) -> str:
+    text = _CTRL_CHARS_RE.sub("", str(raw or ""))
+    first_line = next((ln.strip() for ln in re.split(r"[\r\n]+", text) if ln.strip()), "")
+    first_line = _INJECTED_HEADER_RE.sub("", first_line)
+    first_line = _INLINE_EMAIL_RE.sub("", first_line)
+    return re.sub(r"\s+", " ", first_line).strip(" -–—·")
 
 
 def _clean_subject_title(short: str) -> str:
-    cleaned = _HF_STRIP_RE.sub("", str(short or "")).strip(" -–—·")
+    base = _sanitize_subject_segment(short)
+    cleaned = _HF_STRIP_RE.sub("", base).strip(" -–—·")
     cleaned = _SUBJECT_PREFIX_RE.sub("", cleaned).strip(" -–—·")
-    return cleaned or str(short or "").strip()
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–—·")
+    return cleaned or base
 
 
 def subject_for(campaign: str, short: str, company: str) -> str:
     """Build contract-specific application subject line without redundant prefixes."""
     clean_short = _clean_subject_title(short)
+    clean_company = _sanitize_subject_segment(_HF_STRIP_RE.sub("", str(company or "")))
+    suffix = f" – {clean_company}" if clean_company else ""
     if campaign == "alternance":
-        return f"Candidature en alternance – {clean_short} – {company}"
+        return f"Candidature en alternance – {clean_short}{suffix}"
     if campaign == "stage":
-        return f"Candidature au stage – {clean_short} – {company}"
-    return f"Candidature – {clean_short} – {company}"
+        return f"Candidature au stage – {clean_short}{suffix}"
+    return f"Candidature – {clean_short}{suffix}"
 
 
 def is_candidate_bac3_or_less(cfg: CandidateProfileConfig) -> bool:
