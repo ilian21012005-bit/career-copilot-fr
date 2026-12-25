@@ -18,6 +18,12 @@ updates:
       interval: "weekly"
     cooldown:
       default-days: 3
+    groups:
+      vite-toolchain:
+        patterns:
+          - "vite"
+          - "@vitejs/plugin-react"
+          - "@tailwindcss/vite"
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

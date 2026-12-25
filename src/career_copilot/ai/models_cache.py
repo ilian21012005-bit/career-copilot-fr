@@ -6,6 +6,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
@@ -16,6 +17,7 @@ from career_copilot.net.public_network import NetworkPolicyError, get_json
 
 _MODELS_CACHE_FILENAME = "ai-models-cache.json"
 _MODELS_CACHE_TTL_SEC = 86_400
+MAX_OLLAMA_RESPONSE_BYTES = 2 * 1024 * 1024
 
 _NON_CHAT_SUBSTRINGS: tuple[str, ...] = (
     "embedding",
@@ -122,6 +124,30 @@ def _write_cached_models(
         pass
 
 
+def read_bounded_ollama_json(resp: Any, max_bytes: int | None = None) -> tuple[bool, Any]:
+    """Stream Ollama HTTP body up to `max_bytes` before JSON decoding."""
+    limit = MAX_OLLAMA_RESPONSE_BYTES if max_bytes is None else max_bytes
+    iter_fn = getattr(resp, "iter_content", None)
+    if callable(iter_fn):
+        stream = iter_fn(chunk_size=16384)
+        if hasattr(stream, "__iter__"):
+            chunks = bytearray()
+            got_bytes = False
+            for chunk in stream:
+                if not isinstance(chunk, (bytes, bytearray)):
+                    break
+                got_bytes = True
+                if len(chunks) + len(chunk) > limit:
+                    return False, None
+                chunks.extend(chunk)
+            if got_bytes:
+                return True, json.loads(chunks.decode("utf-8", errors="ignore"))
+    raw_content = getattr(resp, "content", b"")
+    if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > limit:
+        return False, None
+    return True, resp.json()
+
+
 def _query_live_models(
     provider: str,
     base_url: str,
@@ -136,17 +162,25 @@ def _query_live_models(
                 timeout=5.0,
                 allow_redirects=False,
                 proxies={"http": "", "https": ""},
+                stream=True,
             )
-            if resp.status_code == 200 and len(getattr(resp, "content", b"")) <= 2 * 1024 * 1024:
-                payload = resp.json()
-                raw = payload.get("models") if isinstance(payload, dict) else []
-                if isinstance(raw, list):
-                    return [
-                        _normalize_model_id(str(m.get("name") or ""))
-                        for m in raw
-                        if isinstance(m, dict) and m.get("name")
-                    ]
+            try:
+                if resp.status_code == 200:
+                    ok_size, payload = read_bounded_ollama_json(resp)
+                    raw = payload.get("models") if ok_size and isinstance(payload, dict) else []
+                    if isinstance(raw, list):
+                        return [
+                            _normalize_model_id(str(m.get("name") or ""))
+                            for m in raw
+                            if isinstance(m, dict) and m.get("name")
+                        ]
+            finally:
+                close_fn = getattr(resp, "close", None)
+                if callable(close_fn):
+                    close_fn()
         elif provider == "openai_compat" and api_key:
+            if urlsplit(base_url).scheme != "https":
+                raise NetworkPolicyError("CAREER_COPILOT_AI_BASE_URL doit utiliser HTTPS.")
             status, payload = get_json(
                 f"{base_url}/models",
                 headers={"Authorization": f"Bearer {api_key}"},
@@ -205,4 +239,4 @@ def discover_models_for_config(
     return merged
 
 
-__all__ = ["discover_models_for_config"]
+__all__ = ["MAX_OLLAMA_RESPONSE_BYTES", "discover_models_for_config", "read_bounded_ollama_json"]

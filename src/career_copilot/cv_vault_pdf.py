@@ -168,6 +168,10 @@ def apply_cv_auto_fill(
     return profile_updated, extracted_draft
 
 
+_MAX_PREVIEW_EDGE_PX = 2400
+_MAX_PREVIEW_PNG_BYTES = 10 * 1024 * 1024
+
+
 def _render_png_pypdfium2(pdf_path: Path) -> bytes | None:
     try:
         import importlib
@@ -181,11 +185,20 @@ def _render_png_pypdfium2(pdf_path: Path) -> bytes | None:
         if len(doc) == 0:
             return None
         page = doc[0]
-        bitmap = page.render(scale=130 / 72)
+        scale = 130 / 72
+        size_fn = getattr(page, "get_size", None)
+        if callable(size_fn):
+            width_pt, height_pt = size_fn()
+            max_dim = max(float(width_pt or 0.0), float(height_pt or 0.0))
+            if max_dim > 0.0 and max_dim * scale > _MAX_PREVIEW_EDGE_PX:
+                scale = _MAX_PREVIEW_EDGE_PX / max_dim
+        bitmap = page.render(scale=scale)
         pil_img = bitmap.to_pil()
         buf = io.BytesIO()
         pil_img.save(buf, format="PNG")
         data = buf.getvalue()
+        if len(data) > _MAX_PREVIEW_PNG_BYTES:
+            return None
         return data if data.startswith(b"\x89PNG\r\n\x1a\n") else None
     except (OSError, RuntimeError, ValueError, TypeError, AttributeError):
         return None
@@ -201,13 +214,30 @@ def render_pdf_preview_png(pdf_path: Path, pages: int) -> tuple[bytes, int] | No
         return None
     try:
         res = subprocess.run(  # noqa: S603
-            [pdftoppm_bin, "-png", "-r", "130", "-f", "1", "-l", "1", str(pdf_path)],
+            [
+                pdftoppm_bin,
+                "-png",
+                "-r",
+                "130",
+                "-scale-to",
+                str(_MAX_PREVIEW_EDGE_PX),
+                "-f",
+                "1",
+                "-l",
+                "1",
+                "--",
+                str(pdf_path),
+            ],
             capture_output=True,
             timeout=10,
             check=False,
         )
     except (subprocess.TimeoutExpired, OSError):
         return None
-    if res.returncode != 0 or not res.stdout.startswith(b"\x89PNG\r\n\x1a\n"):
+    if (
+        res.returncode != 0
+        or len(res.stdout) > _MAX_PREVIEW_PNG_BYTES
+        or not res.stdout.startswith(b"\x89PNG\r\n\x1a\n")
+    ):
         return None
     return res.stdout, max(1, pages)

@@ -129,6 +129,7 @@ export function RuntimeAiSettingsSection({
         {aiProvider === "openai_compat" || aiProvider === "anthropic" ? (
           <input
             type="password"
+            aria-label="Clé API du fournisseur IA"
             value={aiApiKey}
             onChange={(e) => onChangePresetState({ aiApiKey: e.target.value })}
             placeholder={
@@ -230,6 +231,7 @@ export function RuntimeAiSettingsSection({
           </select>
           <input
             type="text"
+            aria-label="Identifiant du modèle IA"
             value={aiModel}
             onChange={(e) => onChangePresetState({ aiModel: e.target.value })}
             disabled={aiProvider === "none"}
@@ -239,6 +241,7 @@ export function RuntimeAiSettingsSection({
           {aiProvider === "ollama" ? (
             <input
               type="url"
+              aria-label="URL locale Ollama"
               value={ollamaUrl}
               onChange={(e) => onChangePresetState({ ollamaUrl: e.target.value })}
               placeholder="http://127.0.0.1:11434"
@@ -248,6 +251,7 @@ export function RuntimeAiSettingsSection({
           {aiProvider === "openai_compat" || aiProvider === "anthropic" ? (
             <input
               type="url"
+              aria-label="URL de base HTTPS du fournisseur IA"
               value={aiBaseUrl}
               onChange={(e) => onChangePresetState({ aiBaseUrl: e.target.value })}
               placeholder="URL de base HTTPS (optionnel)"

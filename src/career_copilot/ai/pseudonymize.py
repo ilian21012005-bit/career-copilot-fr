@@ -112,8 +112,9 @@ def build_pseudonym_map(cfg: Any) -> PseudonymMap:
                 "liens",
             )
 
-    if _looks_like_street_address(cand.get("address")):
-        _register(pairs, seen, labels, "[CANDIDAT_ADRESSE]", cand.get("address"), "adresse")
+    raw_address = str(cand.get("address") or "").strip()
+    if len(raw_address) >= 4:
+        _register(pairs, seen, labels, "[CANDIDAT_ADRESSE]", raw_address, "adresse")
     _register(pairs, seen, labels, "[CANDIDAT_CP]", cand.get("postal_code"), "code postal")
     _register(pairs, seen, labels, "[ECOLE_1]", cand.get("school"), "établissement")
 
@@ -139,7 +140,7 @@ def build_pseudonym_map(cfg: Any) -> PseudonymMap:
     )
 
 
-def pseudonymize_text(text: str, pmap: PseudonymMap) -> str:
+def pseudonymize_text(text: str, pmap: PseudonymMap, *, is_external_offer: bool = False) -> str:
     """Replace sensitive personal/quasi-identifier strings and generic PII patterns with placeholders."""
     out = str(text or "")
     if not out:
@@ -159,10 +160,11 @@ def pseudonymize_text(text: str, pmap: PseudonymMap) -> str:
             else:
                 pattern = re.compile(escaped, re.IGNORECASE)
             out = pattern.sub(canonical, out)
-    out = _GENERIC_EMAIL_RE.sub("[CANDIDAT_EMAIL]", out)
-    out = _GENERIC_FR_PHONE_RE.sub("[CANDIDAT_TEL]", out)
-    out = _GENERIC_PROFILE_URL_RE.sub("[CANDIDAT_LIEN]", out)
-    out = _GENERIC_FR_POSTAL_RE.sub("[CANDIDAT_CP]", out)
+    prefix = "OFFRE" if is_external_offer else "CANDIDAT"
+    out = _GENERIC_EMAIL_RE.sub(f"[{prefix}_EMAIL]", out)
+    out = _GENERIC_FR_PHONE_RE.sub(f"[{prefix}_TEL]", out)
+    out = _GENERIC_PROFILE_URL_RE.sub(f"[{prefix}_LIEN]", out)
+    out = _GENERIC_FR_POSTAL_RE.sub(f"[{prefix}_CP]", out)
     return out
 
 

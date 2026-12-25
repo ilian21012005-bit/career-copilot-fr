@@ -35,7 +35,7 @@ jobs:
       - name: Stream DGAFP CSV into student micro-index (< 3 MiB)
         run: |
           python scripts/build_dgafp_student_index.py --output dgafp-student-index.json.gz
-          python -c "import gzip, json, pathlib; p = pathlib.Path('dgafp-student-index.json.gz'); size = p.stat().st_size; assert size < 3 * 1024 * 1024, f'index too large: {size}'; data = json.loads(gzip.decompress(p.read_bytes())); assert data.get('version') == 1 and isinstance(data.get('items'), list); print('verified items:', len(data['items']), 'bytes:', size)"
+          python -c "import gzip, json, pathlib; p = pathlib.Path('dgafp-student-index.json.gz'); size = p.stat().st_size; assert size < 3 * 1024 * 1024, f'index too large: {size}'; raw = gzip.GzipFile(p, 'rb').read(32 * 1024 * 1024 + 1); assert len(raw) <= 32 * 1024 * 1024, 'decompressed index too large'; data = json.loads(raw); assert data.get('version') == 1 and isinstance(data.get('items'), list); print('verified items:', len(data['items']), 'bytes:', size)"
 
       - name: Upload micro-index artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

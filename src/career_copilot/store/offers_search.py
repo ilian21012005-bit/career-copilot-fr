@@ -20,6 +20,9 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_MAX_FTS_TOKENS = 16
+
+
 def fts_match_expression(raw: str) -> str | None:
     """Convert raw user search text into a safe FTS5 MATCH expression."""
     tokens: list[str] = []
@@ -32,6 +35,8 @@ def fts_match_expression(raw: str) -> str | None:
             tokens.append(f'"{escaped}"*')
         else:
             tokens.append(f'"{escaped}"')
+        if len(tokens) >= _MAX_FTS_TOKENS:
+            break
     return " AND ".join(tokens) if tokens else None
 
 

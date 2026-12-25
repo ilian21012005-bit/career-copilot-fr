@@ -165,11 +165,15 @@ export function CommandPalette({
       role="dialog"
       aria-modal="true"
       aria-label="Palette de commandes rapides"
-      onClick={onClose}
+      onClick={(ev) => {
+        if (ev.target === ev.currentTarget) onClose();
+      }}
+      onKeyDown={(ev) => {
+        if (ev.key === "Escape") onClose();
+      }}
     >
       <div
         ref={boxRef}
-        onClick={(ev) => ev.stopPropagation()}
         className="w-full max-w-lg overflow-hidden rounded-md border border-hairline bg-surface shadow-xl"
       >
         <div className="flex items-center gap-2 border-b border-hairline px-3.5 py-2.5">
@@ -177,6 +181,7 @@ export function CommandPalette({
           <input
             ref={inputRef}
             type="text"
+            aria-label="Rechercher une vue ou une action"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(ev) => {
@@ -199,7 +204,7 @@ export function CommandPalette({
           </span>
         </div>
 
-        <ul className="max-h-72 overflow-y-auto py-1.5">
+        <ul className="max-h-72 overflow-y-auto py-1.5" aria-label="Commandes disponibles">
           {filtered.length === 0 ? (
             <li className="px-4 py-6 text-center text-xs text-ink-muted">
               Aucune commande correspondante.

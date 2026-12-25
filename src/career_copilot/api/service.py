@@ -249,7 +249,7 @@ class CareerApiService:
     ) -> OfferListResponse:
         normalized_status: str | None = None
         if status is not None and status != "":
-            parts = [s.strip().lower() for s in status.split(",") if s.strip()]
+            parts = list(dict.fromkeys(s.strip().lower() for s in status.split(",") if s.strip()))
             if not parts or not all(s in STATUSES for s in parts):
                 raise ApiServiceError(
                     400,
