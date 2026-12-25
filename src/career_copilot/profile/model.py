@@ -217,8 +217,13 @@ class CandidateProfileConfig:
         return tuple(dict.fromkeys((*self.preset.stage_titles, *self.custom_stage_titles)))
 
     @property
+    def extra_stage_queries(self) -> tuple[str, ...]:
+        return tuple(dict.fromkeys((*self.preset.extra_stage_queries, *self.custom_stage_queries)))
+
+    @property
     def adzuna_stage_queries(self) -> tuple[str, ...]:
-        return tuple(dict.fromkeys((*self.preset.adzuna_stage_queries, *self.custom_stage_queries)))
+        """Alias rétrocompatible vers ``extra_stage_queries``."""
+        return self.extra_stage_queries
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize back to a JSON-compatible schema v2 dictionary."""

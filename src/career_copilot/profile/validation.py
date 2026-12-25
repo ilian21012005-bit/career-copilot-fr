@@ -243,12 +243,18 @@ def _validate_preferences_block(raw_prefs: Any) -> dict[str, Any]:
             max_items=MAX_CUSTOM_TITLES,
             max_item_len=120,
         ),
-        "custom_stage_queries": validate_string_list(
-            raw_prefs.get("custom_stage_queries"),
-            "preferences.custom_stage_queries",
-            max_items=MAX_CUSTOM_QUERIES,
-            max_item_len=160,
-        ),
+        "custom_stage_queries": list(
+            dict.fromkeys(
+                v
+                for k in ("custom_stage_queries", "extra_stage_queries", "adzuna_stage_queries")
+                for v in validate_string_list(
+                    raw_prefs.get(k),
+                    f"preferences.{k}",
+                    max_items=MAX_CUSTOM_QUERIES,
+                    max_item_len=160,
+                )
+            )
+        )[:MAX_CUSTOM_QUERIES],
         "custom_exclude_keywords": validate_string_list(
             raw_prefs.get("custom_exclude_keywords"),
             "preferences.custom_exclude_keywords",

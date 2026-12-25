@@ -46,7 +46,7 @@ class CareerPreset:
     rome_codes: tuple[str, ...]
     target_domains: tuple[str, ...]
     stage_titles: tuple[str, ...]
-    adzuna_stage_queries: tuple[str, ...]
+    extra_stage_queries: tuple[str, ...]
     stage_must: tuple[str, ...]
     target_keywords: tuple[str, ...]
     skills_weights: Mapping[str, int]
@@ -60,6 +60,11 @@ class CareerPreset:
     default_cv_track: str
     default_skill_blocks: Mapping[str, tuple[str, str]]
     fit_groups: tuple[tuple[str, tuple[str, ...], str], ...]
+
+    @property
+    def adzuna_stage_queries(self) -> tuple[str, ...]:
+        """Alias rétrocompatible vers ``extra_stage_queries``."""
+        return self.extra_stage_queries
 
 
 def _fold_lookup(value: str) -> str:
@@ -161,7 +166,11 @@ def _build_career_preset(preset_id: str, raw: Mapping[str, Any]) -> CareerPreset
         rome_codes=_as_str_tuple(raw["rome_codes"]),
         target_domains=_as_str_tuple(raw["target_domains"]),
         stage_titles=_as_str_tuple(raw["stage_titles"]),
-        adzuna_stage_queries=_as_str_tuple(raw["adzuna_stage_queries"]),
+        extra_stage_queries=_as_str_tuple(
+            raw["extra_stage_queries"]
+            if "extra_stage_queries" in raw
+            else raw.get("adzuna_stage_queries", ())
+        ),
         stage_must=_as_str_tuple(raw["stage_must"]),
         target_keywords=_as_str_tuple(raw["target_keywords"]),
         skills_weights=MappingProxyType({str(k): int(v) for k, v in raw["skills_weights"].items()}),
@@ -299,7 +308,7 @@ def _serialize_preset(preset: CareerPreset) -> dict[str, Any]:
         "rome_codes": list(preset.rome_codes),
         "target_domains": list(preset.target_domains),
         "stage_titles": list(preset.stage_titles),
-        "adzuna_stage_queries": list(preset.adzuna_stage_queries),
+        "extra_stage_queries": list(preset.extra_stage_queries),
         "stage_must": list(preset.stage_must),
         "target_keywords": list(preset.target_keywords),
         "skills_weights": dict(preset.skills_weights),
