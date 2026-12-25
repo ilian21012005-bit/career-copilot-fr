@@ -1,9 +1,17 @@
 Polices embarquées pour la compilation PDF Typst (portabilité complète sans polices système) :
 
 - Source Sans 3 Variable (SourceSans3-VF.ttf, SourceSans3-Italic-VF.ttf)
+  Version embarquée : 3.052
   Auteur : Paul D. Hunt / Adobe
-  Licence : SIL Open Font License 1.1 (https://openfontlicense.org)
+  Copyright (notice embarquée TTF) : © 2023 Adobe (http://www.adobe.com/), with Reserved Font Name ‘Source’
+  Copyright (dépôt officiel adobe-fonts/source-sans) : Copyright 2010-2024 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+  Licence : SIL Open Font License, Version 1.1 (voir `OFL-1.1.txt` dans ce dossier — https://scripts.sil.org/OFL / https://openfontlicense.org)
 
 - Source Serif 4 Variable (SourceSerif4-VF.ttf, SourceSerif4-Italic-VF.ttf)
+  Version embarquée : 4.004
   Auteur : Frank Grießhammer / Adobe
-  Licence : SIL Open Font License 1.1 (https://openfontlicense.org)
+  Copyright (notice embarquée TTF) : © 2014 - 2021 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name ‘Source’.
+  Copyright (dépôt officiel adobe-fonts/source-serif) : Copyright 2014 - 2023 Adobe (http://www.adobe.com/), with Reserved Font Name ‘Source’. All Rights Reserved. Source is a trademark of Adobe in the United States and/or other countries.
+  Licence : SIL Open Font License, Version 1.1 (voir `OFL-1.1.txt` dans ce dossier — https://scripts.sil.org/OFL / https://openfontlicense.org)
+
+Le texte intégral officiel de la SIL Open Font License Version 1.1 (26 February 2007) est fourni dans `OFL-1.1.txt`.

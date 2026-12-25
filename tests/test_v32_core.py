@@ -49,6 +49,120 @@ class PublicNetworkSsrfTest(unittest.TestCase):
         ):
             public_network.connect_public("example.org", 443)
 
+    def test_build_ssl_context_is_cached(self) -> None:
+        public_network._build_ssl_context.cache_clear()
+        self.addCleanup(public_network._build_ssl_context.cache_clear)
+        sentinel = mock.MagicMock()
+        sentinel.cert_store_stats.return_value = {"x509_ca": 1}
+        with mock.patch(
+            "career_copilot.net.public_network.ssl.create_default_context",
+            return_value=sentinel,
+        ) as create_ctx:
+            first = public_network._build_ssl_context()
+            second = public_network._build_ssl_context()
+        self.assertIs(first, sentinel)
+        self.assertIs(first, second)
+        create_ctx.assert_called_once()
+
+    def test_post_same_origin_redirect_downgrade_strips_content_headers(self) -> None:
+        class _FakeResponse:
+            def __init__(self, status: int, location: str | None = None) -> None:
+                self.status = status
+                self._location = location
+                self._done = False
+
+            def getheader(self, name: str) -> str | None:
+                if name.lower() == "location":
+                    return self._location
+                return None
+
+            def read(self, _n: int = -1) -> bytes:
+                if self._done:
+                    return b""
+                self._done = True
+                return b'{"ok": true}'
+
+        def _make_conn_cls(
+            recorded_list: list[tuple[str, str, bytes | None, dict[str, str]]],
+            resp_list: list[_FakeResponse],
+        ) -> type:
+            resp_iter = iter(resp_list)
+
+            class _FakeConn:
+                def __init__(self, host: str, port: int, timeout: float = 12) -> None:
+                    self.sock = mock.MagicMock()
+
+                def request(
+                    self,
+                    method: str,
+                    path: str,
+                    body: bytes | None = None,
+                    headers: dict[str, str] | None = None,
+                ) -> None:
+                    recorded_list.append((method, path, body, dict(headers or {})))
+
+                def getresponse(self) -> _FakeResponse:
+                    return next(resp_iter)
+
+                def close(self) -> None:
+                    pass
+
+            return _FakeConn
+
+        for status_code in (301, 302, 303):
+            with self.subTest(status_code=status_code):
+                recorded: list[tuple[str, str, bytes | None, dict[str, str]]] = []
+                conn_cls = _make_conn_cls(
+                    recorded,
+                    [_FakeResponse(status_code, "/done"), _FakeResponse(200)],
+                )
+
+                caller_headers = {
+                    "Accept": "application/json",
+                    "Content-Type": "application/json",
+                    "Content-Length": "11",
+                    "Authorization": "Bearer test-token",
+                }
+                fake_ssl = mock.MagicMock()
+                fake_ssl.wrap_socket.side_effect = lambda sock, server_hostname=None: sock
+                with (
+                    mock.patch(
+                        "career_copilot.net.public_network.connect_public",
+                        return_value=mock.MagicMock(),
+                    ),
+                    mock.patch(
+                        "career_copilot.net.public_network._build_ssl_context",
+                        return_value=fake_ssl,
+                    ),
+                    mock.patch(
+                        "career_copilot.net.public_network.http.client.HTTPSConnection",
+                        conn_cls,
+                    ),
+                ):
+                    status, body = public_network.fetch(
+                        "https://example.org/submit",
+                        method="POST",
+                        body=b'{"a":true }',
+                        headers=caller_headers,
+                    )
+
+                self.assertEqual(status, 200)
+                self.assertEqual(body, b'{"ok": true}')
+                self.assertEqual(len(recorded), 2)
+                self.assertEqual(recorded[0][0], "POST")
+                self.assertEqual(recorded[0][1], "/submit")
+                self.assertEqual(recorded[0][2], b'{"a":true }')
+                self.assertEqual(recorded[1][0], "GET")
+                self.assertEqual(recorded[1][1], "/done")
+                self.assertIsNone(recorded[1][2])
+                hop2_lower = {k.lower() for k in recorded[1][3]}
+                self.assertNotIn("content-type", hop2_lower)
+                self.assertNotIn("content-length", hop2_lower)
+                self.assertIn("accept", hop2_lower)
+                self.assertIn("authorization", hop2_lower)
+                self.assertIn("Content-Type", caller_headers)
+                self.assertIn("Content-Length", caller_headers)
+
 
 class OfflineGeoTest(unittest.TestCase):
     def test_search_cities_and_lookup_offline(self) -> None:

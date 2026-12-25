@@ -4,6 +4,17 @@ All notable changes to `career-copilot-fr` are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Conformité SIL OFL 1.1 complète** : ajout du texte officiel intégral `src/career_copilot/letters/fonts/OFL-1.1.txt`, mise à jour de `LICENSES.txt` avec les notices copyright Adobe (`Source Sans 3` v3.052, `Source Serif 4` v4.004, Reserved Font Name `Source`), inclusion de `OFL-1.1.txt` dans `package-data` (`pyproject.toml`) et copie de `NOTICE` et `THIRD_PARTY_LICENSES.md` dans `Dockerfile`.
+
+### Changed & Fixed
+
+- **Durcissement transport `public_network`** : mise en cache de `_build_ssl_context()` via `@functools.lru_cache(maxsize=1)` et suppression des en-têtes `Content-Type` / `Content-Length` lors d'un downgrade `POST` → `GET` sur redirection `301`/`302`/`303` same-origin, avec tests unitaires dédiés.
+- **Préparation `6.1.0`** : alignement parité de version (`pyproject.toml`, `__init__.py`, `frontend/package*.json`, `frontend/src`, `extension/manifest*.json`, `extension/background.js`, `SECURITY.md`, bundle `src/career_copilot/web/`), sans création de tag.
+
 ## [6.0.0]
 
 ### Added

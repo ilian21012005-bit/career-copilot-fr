@@ -69,7 +69,7 @@ export function createDemoMockApi() {
     }
     return {
       service: "career-copilot-fr",
-      version: "6.0.0",
+      version: "6.1.0",
       schema_version: 2,
       workspace_label: "demo",
       candidate_name: setup.candidate.full_name || "Alex Martin",
