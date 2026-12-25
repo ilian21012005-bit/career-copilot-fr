@@ -1,6 +1,8 @@
 # career-copilot-fr
 
 [![CI](https://github.com/ilian21012005-bit/career-copilot-fr/actions/workflows/ci.yml/badge.svg)](https://github.com/ilian21012005-bit/career-copilot-fr/actions/workflows/ci.yml)
+[![PyPI](https://img.shields.io/pypi/v/career-copilot-fr.svg)](https://pypi.org/project/career-copilot-fr/)
+[![Release](https://img.shields.io/github/v/release/ilian21012005-bit/career-copilot-fr?label=release)](https://github.com/ilian21012005-bit/career-copilot-fr/releases/latest)
 [![Démo GitHub Pages](https://img.shields.io/badge/d%C3%A9mo-GitHub%20Pages%20%280%20inscription%29-0f766e.svg)](https://ilian21012005-bit.github.io/career-copilot-fr/)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776AB.svg)](https://www.python.org/downloads/)
 [![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](LICENSE)

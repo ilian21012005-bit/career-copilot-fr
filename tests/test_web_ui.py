@@ -142,6 +142,25 @@ class WebUiIntegrityTest(unittest.TestCase):
         for src in inspector.scripts + inspector.stylesheets:
             self.assertTrue(src.startswith("/static/assets/"), f"Asset hors /static/assets/: {src}")
 
+    def test_icon_paths_use_vite_base_url_and_preserve_fastapi_template(self) -> None:
+        source_html = (JOB_ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
+        for icon_ref in (
+            "%BASE_URL%icon.svg",
+            "%BASE_URL%icon-192.png",
+            "%BASE_URL%apple-touch-icon.png",
+        ):
+            self.assertIn(icon_ref, source_html)
+        self.assertNotIn("/static/icon", source_html)
+
+        built_html = (WEB_ROOT / "templates" / "index.html").read_text(encoding="utf-8")
+        for expected in (
+            "/manifest.webmanifest",
+            "/static/icon.svg",
+            "/static/icon-192.png",
+            "/static/apple-touch-icon.png",
+        ):
+            self.assertIn(expected, built_html)
+
     def test_frontend_sources_zero_xss_zero_inline_style_zero_cdn_and_modular(self) -> None:
         self.assertTrue(FRONTEND_SRC.is_dir())
         files = [
