@@ -8,8 +8,8 @@ function moveIndexHtmlToTemplates(): Plugin {
   return {
     name: "move-index-html-to-templates",
     closeBundle() {
-      const staticDir = resolve(__dirname, "../src/career_copilot/web/static");
-      const templatesDir = resolve(__dirname, "../src/career_copilot/web/templates");
+      const staticDir = resolve(import.meta.dirname, "../src/career_copilot/web/static");
+      const templatesDir = resolve(import.meta.dirname, "../src/career_copilot/web/templates");
       const builtHtml = resolve(staticDir, "index.html");
       const targetHtml = resolve(templatesDir, "index.html");
       if (existsSync(builtHtml)) {

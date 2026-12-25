@@ -18,7 +18,11 @@ from career_copilot.ai.config import (
     _validate_ollama_url,
     ai_status,
 )
-from career_copilot.ai.models_cache import discover_models_for_config
+from career_copilot.ai.models_cache import (
+    MAX_OLLAMA_RESPONSE_BYTES,
+    discover_models_for_config,
+    read_bounded_ollama_json,
+)
 from career_copilot.ai.presets import fallback_models_for
 from career_copilot.ai.pseudonymize import (
     PseudonymMap,
@@ -75,6 +79,9 @@ _JSON_OBJECT_HOSTS: frozenset[str] = frozenset(
 )
 
 
+_MAX_OLLAMA_BYTES = MAX_OLLAMA_RESPONSE_BYTES
+
+
 def _call_ollama(
     cfg: dict[str, Any],
     model: str,
@@ -101,19 +108,24 @@ def _call_ollama(
         timeout=min(max(timeout, 2.0), 60.0),
         allow_redirects=False,
         proxies={"http": "", "https": ""},
+        stream=True,
     )
-    if resp.status_code != 200:
-        code, detail = _classify_http_status(resp.status_code, model)
-        return AiCallResult(ok=False, error_code=code, detail=detail, model_used=model)
-    raw_content = getattr(resp, "content", b"")
-    if isinstance(raw_content, (bytes, bytearray)) and len(raw_content) > 2 * 1024 * 1024:
-        return AiCallResult(
-            ok=False,
-            error_code="http_error",
-            detail="Réponse Ollama trop volumineuse.",
-            model_used=model,
-        )
-    data = resp.json()
+    try:
+        if resp.status_code != 200:
+            code, detail = _classify_http_status(resp.status_code, model)
+            return AiCallResult(ok=False, error_code=code, detail=detail, model_used=model)
+        within_limit, data = read_bounded_ollama_json(resp, max_bytes=_MAX_OLLAMA_BYTES)
+        if not within_limit:
+            return AiCallResult(
+                ok=False,
+                error_code="http_error",
+                detail="Réponse Ollama trop volumineuse.",
+                model_used=model,
+            )
+    finally:
+        close_fn = getattr(resp, "close", None)
+        if callable(close_fn):
+            close_fn()
     if isinstance(data, dict):
         msg = data.get("message")
         if isinstance(msg, dict):

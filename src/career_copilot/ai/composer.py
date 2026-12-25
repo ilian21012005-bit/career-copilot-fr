@@ -63,7 +63,18 @@ def compose_offer_with_ai(
     pmap = build_pseudonym_map(cfg)
     ctx_lines = build_letter_context_lines(cfg, pmap, cv_text=cv_text)
     track_label, guidance = track_guidance(offer)
-    safe_excerpt = pseudonymize_text(sanitize_offer_excerpt(offer, max_chars=1200), pmap)
+    safe_title = pseudonymize_text(
+        str(getattr(offer, "title", "") or ""), pmap, is_external_offer=True
+    )
+    safe_company = pseudonymize_text(
+        str(getattr(offer, "company", "") or ""), pmap, is_external_offer=True
+    )
+    safe_city = pseudonymize_text(
+        str(getattr(offer, "city", "") or ""), pmap, is_external_offer=True
+    )
+    safe_excerpt = pseudonymize_text(
+        sanitize_offer_excerpt(offer, max_chars=1200), pmap, is_external_offer=True
+    )
 
     system_prompt = (
         "Tu es un rédacteur carrière français sobre et exigeant. "
@@ -79,7 +90,7 @@ def compose_offer_with_ai(
     )
     user_prompt = (
         f"Type de candidature : {track_label}. {guidance}\n"
-        f"Poste : {getattr(offer, 'title', '')} — Entreprise : {getattr(offer, 'company', '')} ({getattr(offer, 'city', '')})\n"
+        f"Poste : {safe_title} — Entreprise : {safe_company} ({safe_city})\n"
         "Profil & CV du candidat :\n"
         + "\n".join(f"- {ln}" for ln in ctx_lines)
         + f"\n<offre>{safe_excerpt}</offre>"

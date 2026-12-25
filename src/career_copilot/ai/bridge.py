@@ -115,9 +115,9 @@ def sanitize_offer_excerpt(offer: Any, *, max_chars: int = 3500) -> str:
     return joined[:max_chars]
 
 
-def _quick_chat_links(prompt: str) -> list[dict[str, Any]]:
-    encoded_q = quote(prompt)
-    can_prefill = len(encoded_q) <= 1850
+def _quick_chat_links(prompt: str, *, allow_prefill: bool = True) -> list[dict[str, Any]]:
+    encoded_q = quote(prompt) if allow_prefill else ""
+    can_prefill = allow_prefill and len(encoded_q) <= 1850
     specs = (
         (
             "chatgpt",
@@ -233,7 +233,11 @@ def build_letter_context_lines(cfg: Any, pmap: PseudonymMap, *, cv_text: str = "
     mob = str(cand.get("mobility") or "").strip()
     if mob or home:
         lines.append(f"Mobilité : {pseudonymize_text(mob or home, pmap)}")
-    skills = [str(s).strip() for s in (getattr(cfg, "owned_skills", ()) or ()) if str(s).strip()]
+    skills = [
+        pseudonymize_text(str(s).strip(), pmap)
+        for s in (getattr(cfg, "owned_skills", ()) or ())
+        if str(s).strip()
+    ]
     if skills:
         lines.append(f"Compétences : {', '.join(skills[:16])}")
 
@@ -267,7 +271,18 @@ def build_bridge_prompt(
     pmap = build_pseudonym_map(cfg)
     label, guidance = track_guidance(offer)
     ctx_lines = build_letter_context_lines(cfg, pmap, cv_text=cv_text)
-    safe_excerpt = pseudonymize_text(sanitize_offer_excerpt(offer, max_chars=1400), pmap)
+    safe_title = pseudonymize_text(
+        str(getattr(offer, "title", "") or ""), pmap, is_external_offer=True
+    )
+    safe_company = pseudonymize_text(
+        str(getattr(offer, "company", "") or ""), pmap, is_external_offer=True
+    )
+    safe_city = pseudonymize_text(
+        str(getattr(offer, "city", "") or ""), pmap, is_external_offer=True
+    )
+    safe_excerpt = pseudonymize_text(
+        sanitize_offer_excerpt(offer, max_chars=1400), pmap, is_external_offer=True
+    )
     ctx_block = "\n".join(f"- {ln}" for ln in ctx_lines) if ctx_lines else "- (profil candidat)"
     prompt = "\n".join(
         [
@@ -279,7 +294,7 @@ def build_bridge_prompt(
             "2. Conserve EXACTEMENT les jetons entre crochets ([CANDIDAT_NOM], [ENT_1], [ECOLE_1]).",
             contrastive_style_pair(cfg),
             "",
-            f"Poste : {getattr(offer, 'title', '')} — Entreprise : {getattr(offer, 'company', '')} ({getattr(offer, 'city', '')})",
+            f"Poste : {safe_title} — Entreprise : {safe_company} ({safe_city})",
             "Profil candidat :",
             ctx_block,
             "",
@@ -289,7 +304,7 @@ def build_bridge_prompt(
     return {
         "prompt": prompt,
         "masked_fields": list(pmap.masked_labels),
-        "quick_links": _quick_chat_links(prompt),
+        "quick_links": _quick_chat_links(prompt, allow_prefill=False),
     }
 
 

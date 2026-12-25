@@ -12,6 +12,7 @@ from collections.abc import AsyncGenerator, Callable
 from contextlib import aclosing, asynccontextmanager
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from career_copilot import __version__
 from career_copilot.api.auth import BootstrapCodeStore, build_auth_dependency, load_api_token
@@ -58,6 +59,9 @@ def _allowed_hosts() -> set[str]:
             cleaned = part.strip().lower()
             if cleaned:
                 allowed.add(cleaned)
+                stripped = cleaned.strip("[]")
+                if stripped:
+                    allowed.add(stripped)
     return allowed
 
 
@@ -92,11 +96,23 @@ def _is_cross_origin_exchange(request: Any, allowed_hosts: set[str]) -> bool:
         return True
     origin = str(request.headers.get("origin") or "").strip()
     if origin:
-        origin_host = _extract_host_name(origin.split("://", 1)[-1].split("/", 1)[0])
-        if not origin_host or origin_host not in allowed_hosts:
+        try:
+            parsed_origin = urlsplit(origin)
+        except ValueError:
+            return True
+        if (
+            parsed_origin.scheme not in {"http", "https"}
+            or parsed_origin.username is not None
+            or parsed_origin.password is not None
+        ):
+            return True
+        origin_host = (parsed_origin.hostname or "").strip().lower()
+        normalized_allowed = {h.strip("[]") for h in allowed_hosts}
+        if not origin_host or origin_host not in normalized_allowed:
             return True
     ctype = str(request.headers.get("content-type") or "").strip().lower()
-    return bool(ctype and not ctype.startswith("application/json"))
+    media_type = ctype.split(";", 1)[0].strip()
+    return media_type != "application/json"
 
 
 async def _read_bounded_body(request: Any, max_body: int) -> bool:

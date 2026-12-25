@@ -20,10 +20,14 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+_MAX_FTS_TOKENS = 16
+_MAX_QUERY_CHARS = 512
+
+
 def fts_match_expression(raw: str) -> str | None:
     """Convert raw user search text into a safe FTS5 MATCH expression."""
     tokens: list[str] = []
-    for part in raw.strip().split():
+    for part in raw[:_MAX_QUERY_CHARS].strip().split():
         cleaned = part.strip('"').strip()
         if not cleaned or not any(ch.isalnum() for ch in cleaned):
             continue
@@ -32,6 +36,8 @@ def fts_match_expression(raw: str) -> str | None:
             tokens.append(f'"{escaped}"*')
         else:
             tokens.append(f'"{escaped}"')
+        if len(tokens) >= _MAX_FTS_TOKENS:
+            break
     return " AND ".join(tokens) if tokens else None
 
 
@@ -148,7 +154,7 @@ def search_offers(
     sort: str | None = None,
 ) -> tuple[list[sqlite3.Row], int]:
     """Filter and paginate offers in SQL, using FTS5 BM25 when `q` is provided."""
-    cleaned_q = (q or "").strip()
+    cleaned_q = (q or "").strip()[:_MAX_QUERY_CHARS]
     fts_expr = fts_match_expression(cleaned_q) if cleaned_q else None
     if fts_expr and after is not None:
         raise ValueError("after cursor is incompatible with full-text search q")

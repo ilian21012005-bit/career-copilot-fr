@@ -25,26 +25,19 @@ EXCLUDED_DIR_NAMES: frozenset[str] = frozenset(
     {"__pycache__", ".pytest_cache", ".hypothesis", ".ruff_cache", ".mypy_cache"}
 ) | frozenset({"node_modules", "dist-demo"})
 EXCLUDED_BOT_SUBDIRS: frozenset[str] = frozenset({"data", "tests", "static"})
-EXCLUDED_FILES: frozenset[str] = frozenset(
-    {"candidate-profile.json", "career-copilot-token", "runtime-settings.json", "uv.lock"}
-) | frozenset(
-    {
-        "dashboard_post_commerce.py",
-        "bot_units.py",
-        "Dockerfile.dockerignore",
-        "mission_control.html",
-        "AGY_AUDIT_STATE.md",
-    }
+_PRIVATE_FILE_NAMES: frozenset[str] = (
+    frozenset({"candidate-profile.json", "career-copilot-token", "runtime-settings.json"})
+    | frozenset({"ai-models-cache.json", "daemon-state.json", "last-run.json", "daemon.lock"})
+    | frozenset({"dashboard_post_commerce.py", "bot_units.py"})
+)
+EXCLUDED_FILES: frozenset[str] = _PRIVATE_FILE_NAMES | frozenset(
+    {"uv.lock", "Dockerfile.dockerignore", "mission_control.html", "AGY_AUDIT_STATE.md"}
 )
 FORBIDDEN_SUFFIXES: tuple[str, ...] = (
-    ".db",
-    ".db-wal",
-    ".db-shm",
-    ".sqlite",
-    ".sqlite3",
-    ".sqlite-wal",
-    ".sqlite-shm",
-) + (".pyc", ".pyo", ".pdf", ".docx", ".png", ".jpg", ".jpeg")
+    (".db", ".db-wal", ".db-shm", ".sqlite", ".sqlite3", ".sqlite-wal", ".sqlite-shm")
+    + (".pyc", ".pyo", ".pdf", ".docx", ".png", ".jpg", ".jpeg")
+    + (".pem", ".key", ".p12", ".pfx", ".crt")
+)
 
 _MACHINE_PATH_RE = re.compile(
     r"(?:(?:/home|/Users)/[A-Za-z0-9._-]+/|[A-Za-z]:\\Users\\[A-Za-z0-9._-]+\\)"
@@ -56,13 +49,19 @@ _COUPLING_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 _PRIVATE_KEY_RE = re.compile(r"BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY")
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bghp_[A-Za-z0-9]{4,}"), "jeton GitHub"),
+    (re.compile(r"\b(?:gh[po]|github_pat)_[A-Za-z0-9_]{4,}"), "jeton GitHub"),
     (re.compile(r"\bsk-[A-Za-z0-9_-]{8,}"), "clé API privée"),
-    (re.compile(r"\bxoxb-[A-Za-z0-9-]{4,}"), "jeton Slack"),
+    (re.compile(r"\bxox[bpoa]-[A-Za-z0-9-]{4,}"), "jeton Slack"),
+    (
+        re.compile(
+            r"\b(?:AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|glpat-[A-Za-z0-9_-]{8,}|hf_[A-Za-z0-9]{16,})"
+        ),
+        "jeton cloud/API",
+    ),
 )
 _PERSONAL_EMAIL_RE = re.compile(
-    r"[A-Za-z0-9._%+-]+@(?:gmail\.com|outlook\.(?:com|fr)|hotmail\.(?:com|fr)|"
-    r"yahoo\.(?:com|fr)|proton(?:mail)?\.(?:me|com))\b",
+    r"[A-Za-z0-9._%+-]+@(?:gmail\.com|outlook\.(?:com|fr)|hotmail\.(?:com|fr)|yahoo\.(?:com|fr)|"
+    r"proton(?:mail)?\.(?:me|com)|icloud\.com|laposte\.net|orange\.fr|free\.fr|sfr\.fr|wanadoo\.fr)\b",
     re.IGNORECASE,
 )
 _FR_MOBILE_RE = re.compile(r"(?<!\d)(?:(?:\+33|0033)[\s.-]*[67]|0[67])(?:[\s.-]?\d{2}){4}(?!\d)")
@@ -165,13 +164,7 @@ def _scan_text_content(relative: Path, text: str) -> list[str]:
 def scan_tree(root: Path) -> list[str]:
     """Scan a staged OSS tree for PII, secrets, forbidden paths, and disallowed files."""
     findings: list[str] = []
-    forbidden_names = {
-        "dashboard_post_commerce.py",
-        "bot_units.py",
-        "candidate-profile.json",
-        "career-copilot-token",
-        "runtime-settings.json",
-    }
+    forbidden_names = _PRIVATE_FILE_NAMES
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         rel_str = relative.as_posix()

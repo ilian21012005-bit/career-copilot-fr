@@ -25,7 +25,15 @@ def public_address(value: str) -> bool:
             address = address.ipv4_mapped
         elif any(
             address in ipaddress.ip_network(net)
-            for net in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32")
+            for net in (
+                "::/96",
+                "::ffff:0:0/96",
+                "::ffff:0:0:0/96",
+                "64:ff9b::/96",
+                "64:ff9b:1::/48",
+                "2002::/16",
+                "2001::/32",
+            )
         ):
             return False
     return address.is_global and not address.is_multicast
@@ -52,7 +60,7 @@ def target(url: str) -> tuple[str, str, int, str]:
     if not stripped_host:
         raise NetworkPolicyError("Hôte invalide")
     try:
-        host = stripped_host.encode("idna").decode("ascii")
+        host = stripped_host.encode("idna").decode("ascii").lower()
     except UnicodeError as exc:
         raise NetworkPolicyError("Nom d'hôte IDNA invalide") from exc
     port = raw_port or (443 if parsed.scheme == "https" else 80)
@@ -91,11 +99,15 @@ def connect_public(
     answers = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not answers or any(not public_address(str(item[4][0])) for item in answers):
         raise NetworkPolicyError("Résolution DNS interne interdite")
+    deadline = time.monotonic() + max(0.5, float(timeout))
     error: OSError = OSError("Aucune connexion publique disponible")
     for family, socktype, protocol, _, address in answers:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Délai total dépassé lors de la connexion publique")
         connection = socket.socket(family, socktype, protocol)
         try:
-            connection.settimeout(timeout)
+            connection.settimeout(remaining)
             connection.connect(address)
             return connection
         except OSError as exc:
@@ -187,6 +199,8 @@ def fetch(
         if remaining <= 0:
             raise TimeoutError("Délai total dépassé pour la requête HTTP publique")
         scheme, host, port, path = target(url)
+        if sensitive_request and scheme != "https":
+            raise NetworkPolicyError("Requête sensible interdite hors HTTPS")
         conn_cls = http.client.HTTPSConnection if scheme == "https" else http.client.HTTPConnection
         connection = conn_cls(host, port, timeout=remaining)
         try:
