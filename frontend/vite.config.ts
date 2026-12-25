@@ -20,12 +20,21 @@ function moveIndexHtmlToTemplates(): Plugin {
   };
 }
 
+function stripManifestForDemo(): Plugin {
+  return {
+    name: "strip-manifest-for-demo",
+    transformIndexHtml(html) {
+      return html.replace(/^[ \t]*<link\s+rel="manifest"\s+href="\/manifest\.webmanifest"\s*\/?>\r?\n?/m, "");
+    },
+  };
+}
+
 const isDemoStatic = process.env.VITE_DEMO_STATIC === "1";
 
 export default defineConfig({
   base: isDemoStatic ? "/career-copilot-fr/" : "/static/",
   plugins: isDemoStatic
-    ? [react(), tailwindcss()]
+    ? [react(), tailwindcss(), stripManifestForDemo()]
     : [react(), tailwindcss(), moveIndexHtmlToTemplates()],
   build: {
     outDir: isDemoStatic ? "dist-demo" : "../src/career_copilot/web/static",
