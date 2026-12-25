@@ -279,7 +279,7 @@ export function App() {
         onOpenGuide={() => setGuideOpen(true)}
         onOpenPalette={() => setPaletteOpen(true)}
         onLogout={handleLogout}
-        version={status?.version || "6.0.0"}
+        version={status?.version || "6.1.0"}
         workspaceLabel={status?.workspace_label || ""}
         candidateName={status?.candidate_name || ""}
         wideContent={tab === "offers"}

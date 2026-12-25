@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import http.client
 import importlib
 import ipaddress
@@ -162,6 +163,7 @@ def _read_bounded_body(
     return b"".join(chunks)
 
 
+@functools.lru_cache(maxsize=1)
 def _build_ssl_context() -> ssl.SSLContext:
     ctx = ssl.create_default_context()
     if ctx.cert_store_stats().get("x509_ca", 0) == 0:
@@ -225,6 +227,11 @@ def fetch(
                 if method == "POST" and response.status in {301, 302, 303}:
                     method = "GET"
                     current_body = None
+                    current_headers = {
+                        k: v
+                        for k, v in current_headers.items()
+                        if k.lower() not in {"content-type", "content-length"}
+                    }
                 if (scheme, host, port) != (next_scheme, next_host, next_port):
                     if current_body is not None or sensitive_request:
                         raise NetworkPolicyError(

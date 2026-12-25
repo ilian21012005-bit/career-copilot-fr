@@ -4,9 +4,9 @@
 
 | Version | Supported | Notes |
 | --- | --- | --- |
-| `6.0.x` | :white_check_mark: Yes | Active release branch (Onboarding 3 étapes, ROME 4.0, Coffre multi-CV, Pont LDM, Extension Co-pilot v2, React 19, SQLite FTS5) |
-| `5.5.x` | :warning: Security fixes only | Upgrade to `6.0.x` recommended |
-| `< 5.5` | :x: No | Legacy pre-5.5 branches |
+| `6.1.x` | :white_check_mark: Yes | Active release branch (préparation v6.1.0 : conformité OFL 1.1, durcissement SSRF/TLS `public_network`) |
+| `6.0.x` | :warning: Security fixes only | Upgrade to `6.1.x` recommended |
+| `5.5.x` | :x: No | Legacy pre-6.0 branch |
 
 ## Reporting a Vulnerability
 

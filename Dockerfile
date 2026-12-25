@@ -17,7 +17,7 @@ RUN apt-get update \
     && mkdir -p /data \
     && chown -R copilot:copilot /data
 
-COPY pyproject.toml README.md LICENSE ./
+COPY pyproject.toml README.md LICENSE NOTICE THIRD_PARTY_LICENSES.md ./
 COPY src ./src
 
 RUN pip install --no-cache-dir --upgrade pip \

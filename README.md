@@ -92,7 +92,7 @@ Tu veux consulter tes offres ou suivre tes relances J+7 depuis ton téléphone e
 
 ---
 
-## Fonctionnalités principales (`v6.0.0`)
+## Fonctionnalités principales (`v6.1.0`)
 
 - **3 filières indépendantes ou combinées** : `Stage`, `Alternance` et `Job étudiant`, avec double périmètre géographique (`zones` vs `job_zones`) et contraintes horaires campus.
 - **Onboarding en 3 étapes & `Ctrl+K`** : assistant guidé dès le premier lancement (import CV avec pré-remplissage des champs vides, choix filière/ville, 1ère collecte) + palette de commandes rapides `Ctrl+K` / `Cmd+K` et navigation clavier (`j`/`k`/`r`/`x`).
@@ -122,5 +122,5 @@ DISABLE_AI=1 STANDALONE_CAREER_MODE=1 uv run python scripts/verify_oss_export.py
 - [SECURITY.md](SECURITY.md) — garanties zero-PII, CSP stricte et signalement.
 - [CONTRIBUTING.md](CONTRIBUTING.md) & [CLA.md](CLA.md) — contribution et accord contributeur.
 - [NOTICE](NOTICE) & [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) — licence **AGPL-3.0-or-later** et double licence commerciale.
-- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v6.0.0`).
+- [CHANGELOG.md](CHANGELOG.md) — historique des versions (`v3.0.0` à `v6.1.0`).
 - [extension/README.md](extension/README.md) — installation locale Chrome / Firefox de l'extension ATS.
