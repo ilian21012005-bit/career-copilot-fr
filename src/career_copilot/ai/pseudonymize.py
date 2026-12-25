@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 _LEFTOVER_RE = re.compile(
-    r"\[(?:CANDIDAT|ECOLE|ÉCOLE|ENT|ENTREPRISE|VILLE|NOM|PRENOM|PRÉNOM|VOTRE|TEL|TÉL|EMAIL|LIEN|"
+    r"\[(?:CANDIDAT|OFFRE|ECOLE|ÉCOLE|ENT|ENTREPRISE|VILLE|NOM|PRENOM|PRÉNOM|VOTRE|TEL|TÉL|EMAIL|LIEN|"
     r"ADRESSE|CP|DATE|DUREE|DURÉE|CRENEAU|CRÉNEAU|DISPONIBILIT|HEURES?|TODO|"
     r"[ÀA]\s*(?:compl[ée]ter|pr[ée]ciser))[^\]]{0,32}\]",
     re.IGNORECASE,
@@ -140,46 +140,88 @@ def build_pseudonym_map(cfg: Any) -> PseudonymMap:
     )
 
 
+_ALPHA_CHAR = r"A-Za-zÀ-ÖØ-öø-ÿ"
+_ALNUM_CHAR = r"A-Za-z0-9À-ÖØ-öø-ÿ"
+
+
+def _literal_pattern(real_val: str) -> str:
+    escaped = re.escape(real_val)
+    if _is_alpha_token(real_val):
+        return rf"(?<![{_ALPHA_CHAR}]){escaped}(?![{_ALPHA_CHAR}])"
+    left = rf"(?<![{_ALNUM_CHAR}])" if real_val[0].isalnum() else ""
+    right = rf"(?![{_ALNUM_CHAR}])" if real_val[-1].isalnum() else ""
+    return f"{left}{escaped}{right}"
+
+
+def _is_contact_marker(marker: str) -> bool:
+    return (
+        marker == "[CANDIDAT_EMAIL]"
+        or marker.startswith("[CANDIDAT_TEL")
+        or marker.startswith("[CANDIDAT_LIEN")
+        or marker.startswith("[PROJET_LIEN")
+    )
+
+
 def pseudonymize_text(text: str, pmap: PseudonymMap, *, is_external_offer: bool = False) -> str:
-    """Replace sensitive personal/quasi-identifier strings and generic PII patterns with placeholders."""
+    """Single-pass PII pseudonymization avoiding placeholder re-scanning and boundary bleed."""
     out = str(text or "")
     if not out:
         return out
-    if pmap.token_to_real:
-        ordered = sorted(pmap.token_to_real.items(), key=lambda kv: len(kv[1]), reverse=True)
-        for token, real_val in ordered:
-            if len(real_val) < 3:
-                continue
-            canonical = "[CANDIDAT_TEL]" if token.startswith("[CANDIDAT_TEL_V") else token
-            escaped = re.escape(real_val)
-            if _is_alpha_token(real_val):
-                pattern = re.compile(
-                    rf"(?<![A-Za-zÀ-ÖØ-öø-ÿ]){escaped}(?![A-Za-zÀ-ÖØ-öø-ÿ])",
-                    re.IGNORECASE,
-                )
-            else:
-                pattern = re.compile(escaped, re.IGNORECASE)
-            out = pattern.sub(canonical, out)
     prefix = "OFFRE" if is_external_offer else "CANDIDAT"
-    out = _GENERIC_EMAIL_RE.sub(f"[{prefix}_EMAIL]", out)
-    out = _GENERIC_FR_PHONE_RE.sub(f"[{prefix}_TEL]", out)
-    out = _GENERIC_PROFILE_URL_RE.sub(f"[{prefix}_LIEN]", out)
-    out = _GENERIC_FR_POSTAL_RE.sub(f"[{prefix}_CP]", out)
-    return out
+    ordered = sorted(
+        ((tok, val) for tok, val in pmap.token_to_real.items() if len(val) >= 3),
+        key=lambda kv: len(kv[1]),
+        reverse=True,
+    )
+    branches: list[tuple[str, str]] = []
+    # Tier 1: exact candidate contact/URL literals (longest-first)
+    for marker, real_val in ordered:
+        if not _is_contact_marker(marker):
+            continue
+        canonical = "[CANDIDAT_TEL]" if marker.startswith("[CANDIDAT_TEL_V") else marker
+        branches.append((_literal_pattern(real_val), canonical))
+    # Tier 2: generic emails, profile URLs, and French phone numbers
+    branches.extend(
+        [
+            (_GENERIC_EMAIL_RE.pattern, f"[{prefix}_EMAIL]"),
+            (_GENERIC_PROFILE_URL_RE.pattern, f"[{prefix}_LIEN]"),
+            (_GENERIC_FR_PHONE_RE.pattern, f"[{prefix}_TEL]"),
+        ]
+    )
+    # Tier 3: remaining candidate literals (map [CANDIDAT_CP] -> [OFFRE_CP] on external offers)
+    for marker, real_val in ordered:
+        if _is_contact_marker(marker):
+            continue
+        target = "[OFFRE_CP]" if (is_external_offer and marker == "[CANDIDAT_CP]") else marker
+        branches.append((_literal_pattern(real_val), target))
+    # Tier 4: generic French 5-digit postal codes
+    branches.append((_GENERIC_FR_POSTAL_RE.pattern, f"[{prefix}_CP]"))
+
+    combined = re.compile(
+        "|".join(f"(?P<b{idx}>{pat})" for idx, (pat, _) in enumerate(branches)),
+        re.IGNORECASE,
+    )
+    repl_by_group = {f"b{idx}": rep for idx, (_, rep) in enumerate(branches)}
+    return combined.sub(lambda m: repl_by_group[m.lastgroup or "b0"], out)
 
 
 def rehydrate_text(text: str, pmap: PseudonymMap) -> str:
-    """Restore reversible placeholders back into original local strings."""
+    """Restore reversible placeholders back into original local strings in a single pass."""
     out = str(text or "")
     if not out or not pmap.token_to_real:
         return out
-    for token, real_val in sorted(
-        pmap.token_to_real.items(), key=lambda kv: len(kv[0]), reverse=True
-    ):
-        if token.startswith("[CANDIDAT_TEL_V"):
-            continue
-        out = re.sub(re.escape(token), lambda _m, v=real_val: v, out, flags=re.IGNORECASE)
-    return out
+    mapping = {
+        tok.lower(): val
+        for tok, val in pmap.token_to_real.items()
+        if not tok.startswith("[CANDIDAT_TEL_V")
+    }
+    if not mapping:
+        return out
+    pattern = re.compile(
+        "|".join(re.escape(tok) for tok in sorted(mapping, key=len, reverse=True)),
+        re.IGNORECASE,
+    )
+    return pattern.sub(lambda m: mapping[m.group(0).lower()], out)
 
 
 def find_leftover_placeholders(text: str) -> tuple[str, ...]:

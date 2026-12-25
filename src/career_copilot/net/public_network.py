@@ -25,7 +25,15 @@ def public_address(value: str) -> bool:
             address = address.ipv4_mapped
         elif any(
             address in ipaddress.ip_network(net)
-            for net in ("64:ff9b::/96", "64:ff9b:1::/48", "2002::/16", "2001::/32")
+            for net in (
+                "::/96",
+                "::ffff:0:0/96",
+                "::ffff:0:0:0/96",
+                "64:ff9b::/96",
+                "64:ff9b:1::/48",
+                "2002::/16",
+                "2001::/32",
+            )
         ):
             return False
     return address.is_global and not address.is_multicast

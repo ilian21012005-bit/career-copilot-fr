@@ -87,11 +87,13 @@ def canonical_title_key(raw: str) -> str:
 
 
 def companies_match(a: str, b: str) -> bool:
-    if not a or not b:
+    a_clean = a.strip()
+    b_clean = b.strip()
+    if not a_clean or not b_clean:
         return False
-    if a == b:
+    if a_clean == b_clean:
         return True
-    short, long_ = (a, b) if len(a) <= len(b) else (b, a)
+    short, long_ = (a_clean, b_clean) if len(a_clean) <= len(b_clean) else (b_clean, a_clean)
     return len(short) >= 5 and long_.startswith(f"{short} ")
 
 

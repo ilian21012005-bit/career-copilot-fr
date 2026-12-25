@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,9 +15,14 @@ from fastapi.testclient import TestClient
 from career_copilot.ai.bridge import build_bridge_prompt
 from career_copilot.ai.client import _call_ollama
 from career_copilot.ai.models_cache import _query_live_models
-from career_copilot.ai.pseudonymize import build_pseudonym_map, pseudonymize_text, rehydrate_text
+from career_copilot.ai.pseudonymize import (
+    build_pseudonym_map,
+    find_leftover_placeholders,
+    pseudonymize_text,
+    rehydrate_text,
+)
 from career_copilot.api.app import create_app
-from career_copilot.net.public_network import NetworkPolicyError, fetch, target
+from career_copilot.net.public_network import NetworkPolicyError, fetch, public_address, target
 from career_copilot.profile import build_example_profile_v2, load_profile, save_profile_payload
 from career_copilot.store.offers_search import fts_match_expression
 
@@ -62,6 +68,46 @@ class SprintHardeningTests(unittest.TestCase):
         self.assertNotIn("alex.martin@example.org", rehydrated)
         self.assertNotIn("06 12 34 56 78", rehydrated)
         self.assertNotIn("69001", rehydrated)
+        leftovers = find_leftover_placeholders(rehydrated)
+        self.assertIn("[OFFRE_EMAIL]", leftovers)
+        self.assertIn("[OFFRE_TEL]", leftovers)
+        self.assertIn("[OFFRE_CP]", leftovers)
+        self.assertEqual(find_leftover_placeholders("Lien [OFFRE_LIEN]"), ("[OFFRE_LIEN]",))
+
+    def test_zero_pii_single_pass_prevents_placeholder_rescan_and_boundary_bleed(self) -> None:
+        cfg = SimpleNamespace(
+            candidate={
+                "name": "Alice Candidat",
+                "email": "alice@example.org",
+                "phone": "06 11 22 33 44",
+                "address": "12 rue",
+                "postal_code": "69001",
+                "school": "",
+            },
+            experiences=(),
+            projects=(),
+            educations=(),
+        )
+        pmap = build_pseudonym_map(cfg)
+        text = "Alice Candidat (alice@example.org) habite 12 rue, pas 12 rueBis ni 112 rue (69001)."
+        masked = pseudonymize_text(text, pmap)
+        self.assertNotIn("[[", masked)
+        self.assertIn("[CANDIDAT_NOM]", masked)
+        self.assertIn("[CANDIDAT_EMAIL]", masked)
+        self.assertIn("[CANDIDAT_ADRESSE]", masked)
+        self.assertIn("12 rueBis", masked)
+        self.assertIn("112 rue", masked)
+        self.assertEqual(rehydrate_text(masked, pmap), text)
+
+        ext = pseudonymize_text(
+            "Poste basé 69001, écrire à alice@recruiter.example.",
+            pmap,
+            is_external_offer=True,
+        )
+        self.assertIn("[OFFRE_CP]", ext)
+        self.assertNotIn("[CANDIDAT_CP]", ext)
+        self.assertIn("[OFFRE_EMAIL]", ext)
+        self.assertNotIn("[CANDIDAT_NOM_1]", ext)
 
     def test_bridge_prompt_masks_skills_and_offer_meta_and_disables_get_prefill(self) -> None:
         offer = SimpleNamespace(
@@ -100,6 +146,35 @@ class SprintHardeningTests(unittest.TestCase):
         )
         self.assertEqual(missing_ctype.status_code, 403)
 
+        evil_ctype = client.post(
+            "/api/v1/auth/exchange",
+            content='{"code":"' + ("a" * 32) + '"}',
+            headers={"Content-Type": "application/json-evil"},
+        )
+        self.assertEqual(evil_ctype.status_code, 403)
+
+        ipv6_ok = client.post(
+            "/api/v1/auth/exchange",
+            json={"code": "a" * 32},
+            headers={
+                "Host": "[::1]:8765",
+                "Origin": "http://[::1]:8765",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+        )
+        self.assertEqual(ipv6_ok.status_code, 401)
+
+        with patch.dict(os.environ, {"CAREER_COPILOT_ALLOWED_HOSTS": "[2001:db8::1]"}):
+            custom_ipv6 = client.post(
+                "/api/v1/auth/exchange",
+                json={"code": "a" * 32},
+                headers={
+                    "Host": "[2001:db8::1]:8765",
+                    "Origin": "http://[2001:db8::1]:8765",
+                },
+            )
+        self.assertEqual(custom_ipv6.status_code, 401)
+
     def test_public_network_blocks_uppercase_localhost_and_plaintext_sensitive_requests(
         self,
     ) -> None:
@@ -107,6 +182,10 @@ class SprintHardeningTests(unittest.TestCase):
             target("http://LOCALHOST/admin")
         with self.assertRaises(NetworkPolicyError):
             fetch("http://example.org/v1/models", headers={"Authorization": "Bearer secret"})
+        for bad_ip in ("::127.0.0.1", "::8.8.8.8", "::ffff:0:127.0.0.1", "::ffff:0:93.184.216.34"):
+            self.assertFalse(public_address(bad_ip), msg=f"bad_ip={bad_ip}")
+            with self.assertRaises(NetworkPolicyError, msg=f"bad_ip={bad_ip}"):
+                target(f"http://[{bad_ip}]/")
 
     def test_models_cache_rejects_non_https_openai_base_url(self) -> None:
         with patch("career_copilot.ai.models_cache.get_json") as mock_get:
@@ -136,6 +215,9 @@ class SprintHardeningTests(unittest.TestCase):
         expr = fts_match_expression(" ".join(f"tok{i}" for i in range(40)))
         assert expr is not None
         self.assertEqual(len(expr.split(" AND ")), 16)
+        long_expr = fts_match_expression(("a" * 600) + " tailtoken")
+        assert long_expr is not None
+        self.assertNotIn("tailtoken", long_expr)
 
     def test_verify_oss_export_catches_expanded_secrets_and_personal_domains(self) -> None:
         script = Path(__file__).resolve().parents[1] / "scripts" / "verify_oss_export.py"

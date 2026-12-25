@@ -59,6 +59,9 @@ def _allowed_hosts() -> set[str]:
             cleaned = part.strip().lower()
             if cleaned:
                 allowed.add(cleaned)
+                stripped = cleaned.strip("[]")
+                if stripped:
+                    allowed.add(stripped)
     return allowed
 
 
@@ -103,11 +106,13 @@ def _is_cross_origin_exchange(request: Any, allowed_hosts: set[str]) -> bool:
             or parsed_origin.password is not None
         ):
             return True
-        origin_host = _extract_host_name(parsed_origin.hostname)
-        if not origin_host or origin_host not in allowed_hosts:
+        origin_host = (parsed_origin.hostname or "").strip().lower()
+        normalized_allowed = {h.strip("[]") for h in allowed_hosts}
+        if not origin_host or origin_host not in normalized_allowed:
             return True
     ctype = str(request.headers.get("content-type") or "").strip().lower()
-    return not ctype.startswith("application/json")
+    media_type = ctype.split(";", 1)[0].strip()
+    return media_type != "application/json"
 
 
 async def _read_bounded_body(request: Any, max_body: int) -> bool:
