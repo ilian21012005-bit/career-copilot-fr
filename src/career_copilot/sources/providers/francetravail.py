@@ -241,7 +241,7 @@ def _build_queries(campaign: str, cfg: CandidateProfileConfig) -> tuple[str, ...
         return tuple(dict.fromkeys(cat_queries or ["employe polyvalent", "vendeur"]))[:5]
     ordered = tuple(
         dict.fromkeys(
-            (*cfg.custom_stage_queries, *cfg.custom_stage_titles, *cfg.preset.adzuna_stage_queries)
+            (*cfg.custom_stage_queries, *cfg.custom_stage_titles, *cfg.preset.extra_stage_queries)
         )
     )
     base = ordered[:3] or ("stage",)

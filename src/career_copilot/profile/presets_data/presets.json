@@ -200,7 +200,7 @@
         "sécurité réseau",
         "exploitation infrastructure IT"
       ],
-      "adzuna_stage_queries": [
+      "extra_stage_queries": [
         "stage administration systèmes",
         "stage administrateur systèmes réseaux",
         "stage technicien informatique systèmes réseaux",
@@ -1157,7 +1157,7 @@
         "ingénieur machine learning junior",
         "ingénieur QA automatisation tests"
       ],
-      "adzuna_stage_queries": [
+      "extra_stage_queries": [
         "stage développeur fullstack",
         "stage développeur python",
         "stage développeur backend",
@@ -1760,7 +1760,7 @@
         "ingénieur énergie thermique",
         "assistant conducteur de travaux BTP"
       ],
-      "adzuna_stage_queries": [
+      "extra_stage_queries": [
         "stage systèmes embarqués C C++",
         "stage ingénieur électronique",
         "stage conception mécanique solidworks catia",
@@ -2331,7 +2331,7 @@
         "chargé de recrutement RH",
         "assistant ressources humaines"
       ],
-      "adzuna_stage_queries": [
+      "extra_stage_queries": [
         "stage marketing digital SEO SEA",
         "stage assistant chef de produit marketing",
         "stage chargé de communication réseaux sociaux",
@@ -2873,7 +2873,7 @@
         "hôte d'accueil événementiel",
         "renfort vente week-end"
       ],
-      "adzuna_stage_queries": [
+      "extra_stage_queries": [
         "job étudiant temps partiel",
         "employé polyvalent magasin",
         "mise en rayon temps partiel",
@@ -3266,7 +3266,7 @@
         "tous domaines étudiants (droit, santé, hôtellerie, lettres, sciences humaines, social, culture, agro, transport, artisanat)"
       ],
       "stage_titles": [],
-      "adzuna_stage_queries": [],
+      "extra_stage_queries": [],
       "stage_must": [],
       "target_keywords": [],
       "skills_weights": {},
